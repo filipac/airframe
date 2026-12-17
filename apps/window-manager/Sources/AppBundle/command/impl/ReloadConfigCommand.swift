@@ -64,6 +64,7 @@ struct ReloadConfigResult {
         configUrl = result.configUrl
         if !automatic || previous.desks != config.desks { DeskActions.configure() }
         if !isUnitTest {
+            GroupDrag.shared.cancel()
             if !automatic || previous.agentTerminal != config.agentTerminal || previous.autoReloadConfig != config.autoReloadConfig {
                 AgentTerminal.shared.configure()
             }

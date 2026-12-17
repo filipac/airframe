@@ -74,6 +74,7 @@ public enum RefreshSessionEvent: Sendable, CustomStringConvertible {
     case configAutoReload
     case globalObserver(String)
     case globalObserverLeftMouseUp
+    case groupDragEnded(OpaqueWindowId)
     case menuBarButton
     case hotkeyBinding
     case startup
@@ -96,6 +97,7 @@ public enum RefreshSessionEvent: Sendable, CustomStringConvertible {
             case .configAutoReload: "configAutoReload"
             case .globalObserver(let str): "globalObserver(\(str))"
             case .globalObserverLeftMouseUp: "globalObserverLeftMouseUp"
+            case .groupDragEnded: "groupDragEnded"
             case .hotkeyBinding: "hotkeyBinding"
             case .menuBarButton: "menuBarButton"
             case .resetManipulatedWithMouse: "resetManipulatedWithMouse"

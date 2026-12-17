@@ -19,6 +19,7 @@ struct ConfigCommand: Command {
                     desks
                     switcher
                     auto-reload-config
+                    option-drag-groups
                     show-reload-hud
                     startup-workspace
                     \(config.modes.keys.lazy.map { "mode.\($0).binding" }.joined(separator: "\n"))
@@ -157,6 +158,7 @@ extension Shell<any Command> {
             "small-width": .scalar(.int(config.centerFocus.smallWidth)),
         ]),
         "startup-workspace": .scalar(.string(config.startupWorkspace ?? "")),
+        "option-drag-groups": .scalar(.bool(config.optionDragGroups)),
         "show-reload-hud": .scalar(.bool(config.showReloadHUD)),
         "auto-reload-config": .scalar(.bool(config.autoReloadConfig)),
         "desks": .map([

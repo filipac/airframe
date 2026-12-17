@@ -62,7 +62,7 @@ private struct ConfigReport: Encodable {
     }
     let switcher: Switcher
     let effects: Effects
-    let autoReload, reloadHUD: Bool
+    let autoReload, reloadHUD, optionDragGroups: Bool
     let deskNames: [String]
     let agentTerminal: [String: Int]
     let centerFocus: [String: Int]
@@ -91,6 +91,7 @@ func checkConfiguration() -> Never {
                             hideWindowlessApps: effective.switcher.hideWindowlessApps),
             effects: .init(enabled: effective.effects.enabled, motion: effective.effects.motion.rawValue, durationMS: effective.effects.durationMS),
             autoReload: effective.autoReloadConfig, reloadHUD: effective.showReloadHUD,
+            optionDragGroups: effective.optionDragGroups,
             deskNames: effective.desks.enabled ? effective.desks.names : [],
             agentTerminal: ["width-percent": effective.agentTerminal.widthPercent,
                             "height-percent": effective.agentTerminal.heightPercent,

@@ -18,6 +18,7 @@ func movedObs(_: AXObserver, ax: AXUIElement, notif: CFString, _: UnsafeMutableR
             return
         }
         if let mac = window as? MacWindow, mac.macApp.geometryChanged(mac.windowId, dragging: isLeftMouseButtonDown) { return }
+        if GroupDrag.shared.ownsMove(window) { return }
         guard try await isManipulatedWithMouse(window) else {
             scheduleCancellableCompleteRefreshSession(.ax(notif))
             return
@@ -57,6 +58,7 @@ private func moveFloatingWindow(_ window: Window) async throws {
 
 @MainActor
 private func moveTilingWindow(_ window: Window) {
+    guard isLeftMouseButtonDown, !GroupDrag.shared.ownsMove(window) else { return }
     currentlyManipulatedWithMouseWindowId = window.windowId
     window.lastAppliedLayoutPhysicalRect = nil
     let mouseLocation = mouseLocation

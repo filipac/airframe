@@ -238,16 +238,15 @@ extension TilingContainer {
 
     @MainActor
     fileprivate func layoutTiles(_ point: Point, width: CGFloat, height: CGFloat, virtual: Rect, _ context: LayoutContext) async throws {
-        var point = point
-        var virtualPoint = virtual.topLeftCorner
-
+        let bounds = Rect(topLeftX: point.x, topLeftY: point.y, width: width, height: height)
+        var offset: CGFloat = 0
         let inhabitedChildren = inhabitedChildren
 
         let available = orientation == .h ? width : height
         let total = CGFloat(inhabitedChildren.sumOfDouble { $0.getWeight(orientation) })
         guard let delta = (available - total).div(inhabitedChildren.count) else { return }
 
-        let lastIndex = inhabitedChildren.indices.last
+        let gap = CGFloat(context.resolvedGaps.inner.get(orientation))
         for (i, child) in inhabitedChildren.enumerated() {
             let weight = child.getWeight(orientation)
             // Project the original proportions during zoom and after moving a layout
@@ -255,27 +254,13 @@ extension TilingContainer {
             let scale = context.zoom != nil || context.workspace.scaleWeightsOnNextLayout
             let extent = scale && total > 0 ? weight * available / total : weight + delta
             if context.zoom == nil { child.setWeight(orientation, extent) }
-            let rawGap = context.resolvedGaps.inner.get(orientation).toDouble()
-            // Gaps. Consider 4 cases:
-            // 1. Multiple children. Layout first child
-            // 2. Multiple children. Layout last child
-            // 3. Multiple children. Layout child in the middle
-            // 4. Single child   let rawGap = gaps.inner.get(orientation).toDouble()
-            let gap = rawGap - (i == 0 ? rawGap / 2 : 0) - (i == lastIndex ? rawGap / 2 : 0)
-            try await child.layoutRecursive(
-                i == 0 ? point : point.addingOffset(orientation, rawGap / 2),
-                width: orientation == .h ? extent - gap : width,
-                height: orientation == .v ? extent - gap : height,
-                virtual: Rect(
-                    topLeftX: virtualPoint.x,
-                    topLeftY: virtualPoint.y,
-                    width: orientation == .h ? extent : width,
-                    height: orientation == .v ? extent : height,
-                ),
-                context,
-            )
-            virtualPoint = virtualPoint.addingOffset(orientation, extent)
-            point = point.addingOffset(orientation, extent)
+            let frame = bounds.tile(orientation, index: i, count: inhabitedChildren.count,
+                                    offset: offset, extent: extent, gap: gap)
+            let slot = Rect(topLeftX: virtual.minX, topLeftY: virtual.minY, width: width, height: height)
+                .slice(orientation, offset: offset, extent: extent)
+            try await child.layoutRecursive(frame.topLeftCorner, width: frame.width, height: frame.height,
+                                            virtual: slot, context)
+            offset += extent
         }
     }
 
@@ -284,34 +269,12 @@ extension TilingContainer {
         let inhabitedChildren = inhabitedChildren
 
         guard let mruIndex: Int = mostRecentInhabitedChild?.ownIndex(in: .inhabitedOnly) else { return }
+        let bounds = Rect(topLeftX: point.x, topLeftY: point.y, width: width, height: height)
         for (index, child) in inhabitedChildren.enumerated() {
-            let padding = CGFloat(config.accordionPadding)
-            let (lPadding, rPadding): (CGFloat, CGFloat) = switch index {
-                case 0 where inhabitedChildren.count == 1: (0, 0)
-                case 0:                                (0, padding)
-                case inhabitedChildren.indices.last:   (padding, 0)
-                case mruIndex - 1:                     (0, 2 * padding)
-                case mruIndex + 1:                     (2 * padding, 0)
-                default:                               (padding, padding)
-            }
-            switch orientation {
-                case .h:
-                    try await child.layoutRecursive(
-                        point + Point(x: lPadding, y: 0),
-                        width: width - rPadding - lPadding,
-                        height: height,
-                        virtual: virtual,
-                        context,
-                    )
-                case .v:
-                    try await child.layoutRecursive(
-                        point + Point(x: 0, y: lPadding),
-                        width: width,
-                        height: height - lPadding - rPadding,
-                        virtual: virtual,
-                        context,
-                    )
-            }
+            let frame = bounds.accordion(orientation, index: index, count: inhabitedChildren.count,
+                                         active: mruIndex, padding: CGFloat(config.accordionPadding))
+            try await child.layoutRecursive(frame.topLeftCorner, width: frame.width, height: frame.height,
+                                            virtual: virtual, context)
         }
     }
 }

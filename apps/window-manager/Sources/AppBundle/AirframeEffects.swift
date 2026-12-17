@@ -10,6 +10,14 @@ extension Rect {
     }
 }
 
+extension EffectsConfig {
+    var outlineColor: NSColor {
+        let color = UInt32(focusColor.dropFirst(), radix: 16) ?? 0x61C9BB
+        return NSColor(srgbRed: CGFloat(color >> 16) / 255, green: CGFloat(color >> 8 & 255) / 255,
+                       blue: CGFloat(color & 255) / 255, alpha: 1)
+    }
+}
+
 /// A bounded motion curve. Never overshoot another display or a parked window.
 struct FrameTransition: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
@@ -20,7 +28,7 @@ struct FrameTransition: Equatable, Sendable {
     let kind: Kind
     let settings: EffectsConfig
 
-    func origin(previous: CGRect?, target: CGRect, display: CGRect? = nil) -> CGRect? {
+    func origin(previous: CGRect?, target: CGRect, display: CGRect? = nil, fromDrag: Bool = false) -> CGRect? {
         guard !target.isEmpty, !target.isInfinite, !target.isNull,
               settings.enabled, settings.motion != .none else { return nil }
         switch kind {
@@ -30,6 +38,9 @@ struct FrameTransition: Equatable, Sendable {
                 // Never interpolate across a parking corner or a disconnected screen.
                 if let display {
                     guard display.contains(CGPoint(x: target.midX, y: target.midY)) else { return nil }
+                    // A tall window grabbed by its title bar can hang below the
+                    // screen even when the pointer is over the intended tile.
+                    if fromDrag, display.intersects(previous) { return previous }
                     if !display.contains(CGPoint(x: previous.midX, y: previous.midY)) {
                         // Cross-display moves enter from the nearest edge on the destination.
                         // Interpolating through the gap can drag the window across a third monitor.
@@ -209,9 +220,7 @@ final class AirframeEffects: ObservableObject {
         self.panel = panel
         let bounds = from.union(to).insetBy(dx: -10, dy: -10)
         panel.setFrame(bounds, display: false)
-        let color = UInt32(settings.focusColor.dropFirst(), radix: 16) ?? 0x61C9BB
-        let tint = NSColor(srgbRed: CGFloat(color >> 16) / 255, green: CGFloat(color >> 8 & 255) / 255,
-                           blue: CGFloat(color & 255) / 255, alpha: 1)
+        let tint = settings.outlineColor
         let width = CGFloat(settings.borderWidth)
         func path(_ rect: CGRect) -> CGPath {
             let frame = rect.offsetBy(dx: -bounds.minX, dy: -bounds.minY).insetBy(dx: width / 2, dy: width / 2)

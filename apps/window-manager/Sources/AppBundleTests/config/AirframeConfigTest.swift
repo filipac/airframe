@@ -27,6 +27,19 @@ struct AirframeConfigTest {
         #expect(parseConfig("{'start-at-login':false}", json5: true).config.airframeLogin == false)
     }
 
+    @Test func groupDraggingDefaultsToAirframeOnlyAndCanBeReloaded() {
+        let template = parseConfig(airframeConfigTemplate, json5: true)
+        #expect(template.config.optionDragGroups)
+        let before = parseConfig("{}", json5: true).config
+        #expect(before.optionDragGroups)
+        #expect(!parseConfig("").config.optionDragGroups)
+        #expect(parseConfig("option-drag-groups = true").config.optionDragGroups)
+        let after = parseConfig("{'option-drag-groups':false}", json5: true).config
+        #expect(!after.optionDragGroups)
+        #expect(ConfigChanges.describe(from: before, to: after) == ["Option-drag between groups off"])
+        #expect(!parseConfig("{'option-drag-groups':'yes'}", json5: true).errors.isEmpty)
+    }
+
     @Test func terminalCommandCanBeBoundButNeverLaunchesInTests() async {
         let template = parseConfig(airframeConfigTemplate, json5: true)
         let binding = template.config.modes["main"]?.bindings["alt-backtick"]
@@ -58,6 +71,7 @@ struct AirframeConfigTest {
         let toml = parseConfig("""
             config-version = 2
             auto-reload-config = true
+            option-drag-groups = true
             [gaps]
             outer.right = [{ monitor."retina" = 6 }, 40]
             [mode.main.binding]

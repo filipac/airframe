@@ -274,6 +274,7 @@ enum DeskActions {
         guard target != name else { return }
         invalidateLayout()
         if !isUnitTest {
+            GroupDrag.shared.cancel()
             WindowDeck.shared.dismiss()
             AirframeEffects.shared.reset()
             for app in MacApp.allAppsMap.values { app.cancelPendingGeometry() }
@@ -401,6 +402,7 @@ enum DeskActions {
         moved = []
         invalidateLayout()
         if !isUnitTest {
+            GroupDrag.shared.cancel()
             WindowDeck.shared.dismiss()
             AirframeEffects.shared.reset()
             for app in MacApp.allAppsMap.values { app.cancelPendingGeometry() }

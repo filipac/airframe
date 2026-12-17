@@ -14,6 +14,7 @@ enum GlobalObserver {
             if notifName == NSWorkspace.activeSpaceDidChangeNotification.rawValue ||
                 notifName == NSApplication.didChangeScreenParametersNotification.rawValue ||
                 notifName == NSWorkspace.didWakeNotification.rawValue {
+                GroupDrag.shared.cancel()
                 DeskActions.nativeDisplayChanged()
             }
             if notifName == NSWorkspace.didActivateApplicationNotification.rawValue {
@@ -60,7 +61,11 @@ enum GlobalObserver {
         nc.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main, using: onNotif)
         nc.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main, using: onNotif)
 
-        NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { _ in
+        NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { event in
+            GroupDrag.shared.mouseDown(event)
+        }
+        NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { event in
+            if GroupDrag.shared.mouseUp(event) { return }
             guard let token: RunSessionGuard = .isServerEnabled else { return }
             // todo reduce number of refreshSession in the callback
             //  resetManipulatedWithMouseIfPossible might call its own refreshSession

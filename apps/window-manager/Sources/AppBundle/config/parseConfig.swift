@@ -153,6 +153,7 @@ private let configParser: [String: any ParserProtocol<Config>] = [
     "show-reload-hud": Parser(\.showReloadHUD, parseBool),
     "automatically-unhide-macos-hidden-apps": Parser(\.automaticallyUnhideMacosHiddenApps, parseBool),
     "accordion-padding": Parser(\.accordionPadding, parseInt),
+    "option-drag-groups": Parser(\.optionDragGroups, parseBool),
     persistentWorkspacesKey: Parser(\.persistentWorkspaces, parsePersistentWorkspaces),
     "exec-on-workspace-change": Parser(\.execOnWorkspaceChange, parseArrayOfStrings),
     "exec": Parser(\.execConfig, parseExecConfig),
@@ -278,6 +279,7 @@ struct ParseConfigResult {
     let shortcuts = rawTable.removeValue(forKey: "workspace-shortcuts")
     var defaults = Config()
     defaults.autoReloadConfig = json5
+    defaults.optionDragGroups = json5
     var config = rawTable.parseTable(defaults, configParser, .emptyRoot, &c, allowEmpty: true)
     config.configVersion = configVersion
 

@@ -23,6 +23,22 @@ struct AirframeEffectsTest {
         #expect(animation.origin(previous: next, target: next.offsetBy(dx: 3840, dy: 0), display: screen) == nil)
     }
 
+    @Test func droppingATallWindowStartsAtItsActualReleaseFrame() throws {
+        let display = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let release = CGRect(x: 686, y: 640, width: 932, height: 1014)
+        let tile = CGRect(x: 968, y: 548, width: 932, height: 512)
+        let animation = FrameTransition(kind: .reflow, settings: .init())
+        #expect(!display.contains(CGPoint(x: release.midX, y: release.midY)))
+        #expect(animation.origin(previous: release, target: tile, display: display, fromDrag: true) == release)
+        let otherWindow = try #require(animation.origin(previous: release, target: tile, display: display))
+        #expect(tile.contains(otherWindow))
+        let outside = release.offsetBy(dx: 1920, dy: 0)
+        let edge = try #require(animation.origin(previous: outside, target: tile, display: display, fromDrag: true))
+        #expect(tile.contains(edge))
+        let off = FrameTransition(kind: .reflow, settings: EffectsConfig(motion: .none))
+        #expect(off.origin(previous: release, target: tile, display: display, fromDrag: true) == nil)
+    }
+
     @Test func disabledMotionSuppressesBothReflowAndIncomingEdges() {
         for kind in [FrameTransition.Kind.reflow, .expand, .restore, .reveal(horizontal: false, forward: true)] {
             for settings in [EffectsConfig(enabled: false), EffectsConfig(motion: .none)] {

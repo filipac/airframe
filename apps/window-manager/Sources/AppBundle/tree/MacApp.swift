@@ -228,7 +228,10 @@ final class MacApp: AbstractApp {
         // never the previous (possibly distant) destination.
         let previous = running?.presented ?? old.map { CGRect(origin: $0.topLeftCorner.asCGPoint, size: $0.size) }
         let bounds = CGRect(origin: display.topLeftCorner.asCGPoint, size: display.size)
-        guard let start = transition.origin(previous: previous, target: target, display: bounds) else {
+        let releasedHere: Bool
+        if case .groupDragEnded(let window) = refreshSessionEvent { releasedHere = window == id }
+        else { releasedHere = false }
+        guard let start = transition.origin(previous: previous, target: target, display: bounds, fromDrag: releasedHere) else {
             setAxFrame(id, new.topLeftCorner, new.size)
             return
         }

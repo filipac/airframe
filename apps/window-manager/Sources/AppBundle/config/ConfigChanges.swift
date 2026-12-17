@@ -92,6 +92,7 @@ enum ConfigChanges {
             old.enableNormalizationOppositeOrientationForNestedContainers != new.enableNormalizationOppositeOrientationForNestedContainers {
             lines.append("Layout normalization changed")
         }
+        toggle("Option-drag between groups", old.optionDragGroups, new.optionDragGroups)
         toggle("Focus follows mouse", old.focusFollowsMouse.enabled, new.focusFollowsMouse.enabled)
         toggle("Unhide apps", old.automaticallyUnhideMacosHiddenApps, new.automaticallyUnhideMacosHiddenApps)
         if old.startAtLogin != new.startAtLogin || old.airframeLogin != new.airframeLogin { lines.append("Login settings changed") }
