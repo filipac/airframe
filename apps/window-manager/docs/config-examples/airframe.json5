@@ -67,6 +67,7 @@
     // 'workspace' limits windows to the active workspace on this desk.
     // 'all' includes all workspaces and known windows on other Airframe desks.
     scope:                  'workspace',
+    'show-badges':          true,  // App badges from the Dock, while the deck is open
     'include-running-apps': true,
 
     // Hide these apps from Window Deck and Quit Windowless Apps while they

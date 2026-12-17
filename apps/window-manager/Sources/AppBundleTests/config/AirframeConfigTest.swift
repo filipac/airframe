@@ -129,6 +129,19 @@ struct AirframeConfigTest {
         }
     }
 
+    @Test func dockBadgeSettingDefaultsOnAndCanBeDisabled() {
+        let template = parseConfig(airframeConfigTemplate, json5: true)
+        let enabled = parseConfig("{switcher:{}}", json5: true)
+        #expect(template.config.switcher.showBadges && enabled.config.switcher.showBadges)
+        let disabled = parseConfig("{switcher:{'show-badges':false}}", json5: true)
+        let toml = parseConfig("[switcher]\nshow-badges = false")
+        #expect(disabled.errors.isEmpty && toml.errors.isEmpty)
+        #expect(!disabled.config.switcher.showBadges && disabled.config.switcher == toml.config.switcher)
+        #expect(ConfigChanges.describe(from: enabled.config, to: disabled.config) == ["Dock badges off"])
+        let invalid = parseConfig("{switcher:{'show-badges':'yes'}}", json5: true)
+        #expect(invalid.errors.first?.backtrace.description == "switcher.show-badges")
+    }
+
     @Test func windowDeckDefaultsToWorkspaceAndSupportsAllDesks() {
         #expect(parseConfig("{}", json5: true).config.switcher.scope == .workspace)
         #expect(parseConfig("{switcher:{enabled:true}}", json5: true).config.switcher.scope == .workspace)

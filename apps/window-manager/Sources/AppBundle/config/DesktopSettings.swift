@@ -56,6 +56,7 @@ struct WindowDeckConfig: Equatable, Sendable {
     var holdMS = 1300
     var placement = Placement.center
     var scope: Scope = .workspace
+    var showBadges = true
     var includeRunningApps = true
     var hideWindowlessApps: [String] = []
     var allDisplays = false
@@ -105,6 +106,8 @@ func parseWindowDeck(_ raw: OrderedJson, _ c: inout ConfigParserContext) -> Wind
             case "scope":
                 if let scope = value.asStringOrNil.flatMap(WindowDeckConfig.Scope.init(rawValue:)) { config.scope = scope }
                 else { c.errors.append(.init(field, "Expected 'workspace' or 'all'")) }
+            case "show-badges":
+                config.showBadges = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.showBadges
             case "include-running-apps":
                 config.includeRunningApps = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.includeRunningApps
             case "hide-windowless-apps":

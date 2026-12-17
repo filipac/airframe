@@ -247,10 +247,18 @@ struct WindowDeckView: View {
                     LazyVStack(spacing: 2) {
                         ForEach(apps, id: \.self) { app in
                             HStack(spacing: 10) {
-                                if let icon = icons.icon(pid: app.pid, bundleID: app.bundleID) {
-                                    Image(nsImage: icon).resizable().frame(width: 28, height: 28).accessibilityHidden(true)
-                                } else {
-                                    Image(systemName: "app.dashed").font(.title2).frame(width: 28, height: 28)
+                                Group {
+                                    if let icon = icons.icon(pid: app.pid, bundleID: app.bundleID) {
+                                        Image(nsImage: icon).resizable().accessibilityHidden(true)
+                                    } else {
+                                        Image(systemName: "app.dashed").font(.title2)
+                                    }
+                                }
+                                .frame(width: 28, height: 28)
+                                .overlay(alignment: .topTrailing) {
+                                    if let badge = model.badges[app.pid, app.bundleID] {
+                                        DeckBadgeView(badge: badge, compact: true)
+                                    }
                                 }
                                 Text(app.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
                                 Spacer(minLength: 4)
@@ -304,11 +312,12 @@ struct WindowDeckView: View {
                           spacing: metrics.spacing) {
                     ForEach(model.entries) { entry in
                         let selected = entry.id == model.selection
+                        let badge = model.badges[entry.pid, entry.bundleID]
                         Button {
                             model.activate(id: entry.id)
                         } label: {
                             DeckRow(entry: entry, icon: icons.icon(pid: entry.pid, bundleID: entry.bundleID), selected: selected,
-                                    display: model.displayName, rail: model.isRail, showDesk: model.scope == .all)
+                                    display: model.displayName, rail: model.isRail, showDesk: model.scope == .all, badge: badge)
                                 .frame(height: metrics.row)
                                 .contentShape(Rectangle())
                         }
@@ -316,7 +325,8 @@ struct WindowDeckView: View {
                         .onContinuousHover { phase in
                             if case .active = phase, !selected { model.select(id: entry.id) }
                         }
-                        .help(entry.title.isEmpty ? entry.applicationName : entry.title)
+                        .help([entry.title.isEmpty ? entry.applicationName : entry.title, badge?.accessibilityLabel]
+                            .compactMap { $0 }.joined(separator: " · "))
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .id(entry.id)
                     }
@@ -396,6 +406,34 @@ private struct DeckReviewButtonStyle: ButtonStyle {
     }
 }
 
+private struct DeckBadgeView: View {
+    let badge: WindowDeckBadge
+    let compact: Bool
+
+    var body: some View {
+        let diameter: CGFloat = compact ? 16 : 18
+        Group {
+            if let caption = badge.caption {
+                Text(verbatim: caption)
+                    .font(.system(size: compact ? 10 : 11, weight: .bold, design: .rounded))
+                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 4)
+                    .frame(minWidth: diameter, minHeight: diameter)
+            } else {
+                Color.clear.frame(width: 11, height: 11)
+            }
+        }
+        .background(Color(red: 0.84, green: 0.09, blue: 0.19), in: Capsule())
+        .overlay { Capsule().stroke(.white, lineWidth: 1.4) }
+        .shadow(color: .black.opacity(0.18), radius: 1.5, y: 1)
+        .offset(x: badge == .dot ? 0 : 4, y: badge == .dot ? 0 : -3)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(badge.accessibilityLabel)
+    }
+}
+
 private struct DeckRow: View {
     let entry: WindowDeckEntry
     let icon: NSImage?
@@ -403,6 +441,7 @@ private struct DeckRow: View {
     let display: String
     let rail: Bool
     let showDesk: Bool
+    let badge: WindowDeckBadge?
 
     private var title: String { entry.title.isEmpty || entry.isApp ? entry.applicationName : entry.title }
     private var detail: String {
@@ -460,6 +499,9 @@ private struct DeckRow: View {
         }
         .frame(width: size, height: size)
         .scaleEffect(selected ? 1 : 0.94)
+        .overlay(alignment: .topTrailing) {
+            if let badge { DeckBadgeView(badge: badge, compact: rail) }
+        }
         .overlay(alignment: .bottomTrailing) {
             if entry.isFocused {
                 Circle().fill(Color.mint)

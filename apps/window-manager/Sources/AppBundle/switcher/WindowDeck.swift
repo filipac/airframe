@@ -24,6 +24,7 @@ final class WindowDeck: NSObject {
     private weak var keyboardPanel: WindowDeckPanel?
     private var pointer = WindowDeckPointer()
     private var delay: Task<Void, Never>?
+    private var badgeRefresh: Task<Void, Never>?
     private var firstModifierAt: TimeInterval = 0
     private var modifierMonitors: [Any] = []
     private var contactMonitors: [Any] = []
@@ -333,10 +334,27 @@ final class WindowDeck: NSObject {
         for panel in panels where panel !== keyboardPanel { panel.orderFrontRegardless() }
         keyboardPanel?.makeKeyAndOrderFront(nil)
         quit?.refresh()
+        if settings.showBadges, serverArgs.onlyPID == nil {
+            // Share one refresh loop across displays. The inventory already
+            // knows the relevant processes, including windowless candidates.
+            badgeRefresh = Task.startUnstructured { @MainActor [weak self] in
+                while let self, !Task.isCancelled, self.presentationID == token, self.isVisible {
+                    var pids = Set(self.running.keys)
+                    pids.formUnion(self.entries.lazy.map(\.pid))
+                    if case .reviewing(let apps) = self.quit?.state { pids.formUnion(apps.lazy.map(\.pid)) }
+                    let badges = await WindowDeckBadges.read(for: pids)
+                    guard !Task.isCancelled, self.presentationID == token, self.isVisible else { return }
+                    for panel in self.panels where panel.model.badges != badges { panel.model.badges = badges }
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                }
+            }
+        }
     }
 
     private func finish(activate: Bool) {
         let shouldActivate = activate && quit?.blocksSwitching != true
+        badgeRefresh?.cancel()
+        badgeRefresh = nil
         quit?.close()
         quit = nil
         let selected = entries.first { $0.id == selection.id }

@@ -65,6 +65,7 @@ enum ConfigChanges {
         setting("Window Deck", deck.placement.rawValue, next.placement.rawValue)
         setting("Window Deck ·", deck.scope.label, next.scope.label)
         toggle("Deck on all displays", deck.allDisplays, next.allDisplays)
+        toggle("Dock badges", deck.showBadges, next.showBadges)
         toggle("Show running apps", deck.includeRunningApps, next.includeRunningApps)
         if deck.hideWindowlessApps != next.hideWindowlessApps {
             lines.append("Windowless app exclusions updated · \(next.hideWindowlessApps.count) total")

@@ -49,6 +49,7 @@ private struct ConfigReport: Encodable {
         let enabled: Bool
         let trigger: String
         let allWindowsTrigger: String
+        let showBadges: Bool
         let holdMS: Int
         let placement: String
         let scope: String
@@ -84,6 +85,7 @@ func checkConfiguration() -> Never {
             path: result.configUrl.path, startupWorkspace: effective.preferredStartupWorkspace,
             switcher: .init(enabled: effective.switcher.enabled, trigger: effective.switcher.trigger.rawValue,
                             allWindowsTrigger: effective.switcher.allWindowsTrigger?.rawValue ?? "off",
+                            showBadges: effective.switcher.showBadges,
                             holdMS: effective.switcher.holdMS, placement: effective.switcher.placement.rawValue,
                             scope: effective.switcher.scope.rawValue,
                             hideWindowlessApps: effective.switcher.hideWindowlessApps),
@@ -124,6 +126,7 @@ func checkConfiguration() -> Never {
     if deck.enabled {
         print("Window Deck · hold \(deck.trigger.label) \(deck.holdMS) ms · \(deck.placement.rawValue) · \(deck.scope.label)")
         if let all = deck.allWindowsTrigger { print("  All Windows · hold \(all.label) \(deck.holdMS) ms") }
+        print("  Dock badges · \(deck.showBadges ? "on" : "off")")
     }
     for mode in effective.modes.keys.sorted() {
         guard let bindings = effective.modes[mode]?.bindings else { continue }

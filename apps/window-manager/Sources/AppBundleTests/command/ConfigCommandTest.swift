@@ -84,7 +84,7 @@ struct ConfigCommandTest {
                 "mode.main", "mode.main.binding", "mode.main.binding.alt-h", "show-reload-hud",
                 "startup-workspace", "switcher", "switcher.all-displays", "switcher.all-windows-trigger", "switcher.enabled",
                 "switcher.hide-windowless-apps", "switcher.hold-ms",
-                "switcher.include-running-apps", "switcher.placement", "switcher.scope", "switcher.trigger",
+                "switcher.include-running-apps", "switcher.placement", "switcher.scope", "switcher.show-badges", "switcher.trigger",
             ].joined(separator: "\n")],
         )
     }
@@ -147,7 +147,7 @@ struct ConfigCommandTest {
                 "names": .array([.scalar(.string("Home")), .scalar(.string("Work"))]),
             ]),
             "switcher": .map([
-                "all-windows-trigger": .scalar(.string("off")),
+                "all-windows-trigger": .scalar(.string("off")), "show-badges": .scalar(.bool(true)),
                 "enabled": .scalar(.bool(false)), "hold-ms": .scalar(.int(1300)), "trigger": .scalar(.string("option")),
                 "placement": .scalar(.string("center")), "include-running-apps": .scalar(.bool(true)),
                 "scope": .scalar(.string("workspace")), "all-displays": .scalar(.bool(false)), "hide-windowless-apps": .array([]),

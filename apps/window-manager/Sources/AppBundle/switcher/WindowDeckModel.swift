@@ -34,6 +34,7 @@ final class WindowDeckModel: ObservableObject {
     @Published var scope = WindowDeckConfig.Scope.workspace
     @Published var contextLabel = ""
     var onToggleScope: () -> Void = {}
+    @Published var badges = WindowDeckBadges()
     @Published var entries: [WindowDeckEntry]
     @Published var selection: String?
     var onSelect: (String) -> Void = { _ in }
