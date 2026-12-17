@@ -1,5 +1,55 @@
 import AppKit
 
+struct AgentTerminalDisplay: Equatable, Sendable {
+    let id: String
+    let bounds: CGRect
+
+    init(id: String, bounds: CGRect) {
+        self.id = id
+        self.bounds = bounds
+    }
+
+    @MainActor init(_ monitor: MonitorInfo) {
+        let screens = NSScreen.screens
+        let index = monitor.monitorAppKitNsScreenScreensId - 1
+        let uuid = screens.indices.contains(index) ? screens[index].airframeDisplayUUID : nil
+        let rect = monitor.visibleRect
+        self.init(
+            id: uuid ?? "display:\(monitor.name):\(index)",
+            bounds: CGRect(origin: rect.topLeftCorner.asCGPoint, size: rect.size),
+        )
+    }
+}
+
+/// A physical display keeps its size even if it is unplugged, reordered or
+/// temporarily scaled. Displays of the same model can have different sizes.
+struct AgentTerminalSizes: Sendable {
+    private(set) var preferred: [String: CGSize] = [:]
+
+    init() {}
+
+    init(stored: Data?, legacy: Data?, main: AgentTerminalDisplay) {
+        if let stored, let sizes = try? JSONDecoder().decode([String: CGSize].self, from: stored) {
+            preferred = sizes.compactMapValues { AgentTerminalGeometry(preferred: $0).preferred }
+        } else if let legacy, let old = try? JSONDecoder().decode(CGSize.self, from: legacy),
+                  old.width <= main.bounds.width, old.height <= main.bounds.height {
+            // The first trial had one preference. Never apply it to every display.
+            preferred[main.id] = AgentTerminalGeometry(preferred: old).preferred
+        }
+    }
+
+    func target(on display: AgentTerminalDisplay, settings: AgentTerminalConfig) -> CGRect {
+        AgentTerminalGeometry(preferred: preferred[display.id]).target(on: display.bounds, settings: settings)
+    }
+
+    mutating func recordResize(to actual: CGSize, from displayed: CGSize, on display: AgentTerminalDisplay) -> Bool {
+        var geometry = AgentTerminalGeometry(preferred: preferred[display.id])
+        guard geometry.recordResize(to: actual, from: displayed) else { return false }
+        preferred[display.id] = geometry.preferred
+        return true
+    }
+}
+
 /// All frames use AX coordinates: positive y points down from the primary display.
 struct AgentTerminalGeometry: Sendable {
     private(set) var preferred: CGSize?
@@ -48,7 +98,7 @@ struct AgentTerminalGeometry: Sendable {
 
 /// A dedicated Ghostty process owns the session. A PID or bundle ID alone
 /// cannot distinguish an ordinary terminal after a restart or PID reuse.
-struct AgentTerminalIdentity: Equatable, Codable, Sendable {
+struct AgentTerminalIdentity: Hashable, Codable, Sendable {
     static let bundleID = "com.mitchellh.ghostty"
     static let identifier = bundleID + ".quickTerminal"
     let pid: pid_t

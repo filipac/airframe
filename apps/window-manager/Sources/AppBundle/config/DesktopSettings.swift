@@ -1,6 +1,38 @@
 import Common
 import Foundation
 
+struct AgentTerminalConfig: Equatable, Sendable {
+    var widthPercent = 64
+    var heightPercent = 65
+    var durationMS = 160
+}
+
+func parseAgentTerminal(_ raw: OrderedJson, _ c: inout ConfigParserContext) -> AgentTerminalConfig {
+    var result = AgentTerminalConfig()
+    let path = ConfigBacktrace.rootKey("agent-terminal")
+    guard let settings = raw.asDictOrNil else {
+        c.errors.append(.init(path, "Expected an object"))
+        return result
+    }
+    for (name, value) in settings {
+        let field = path + .key(name)
+        switch name {
+            case "width-percent", "height-percent":
+                guard let amount = value.asIntOrNil, (20...100).contains(amount) else {
+                    c.errors.append(.init(field, "Choose an integer from 20 to 100"))
+                    continue
+                }
+                if name == "width-percent" { result.widthPercent = amount }
+                else { result.heightPercent = amount }
+            case "duration-ms":
+                if let ms = value.asIntOrNil, (0...600).contains(ms) { result.durationMS = ms }
+                else { c.errors.append(.init(field, "Choose 0–600 milliseconds")) }
+            default: c.errors.append(unknownKeyDiagnostic(field))
+        }
+    }
+    return result
+}
+
 struct WindowDeckConfig: Equatable, Sendable {
     enum Trigger: String {
         case option, optionCommand = "option-command"

@@ -270,6 +270,7 @@ struct ParseConfigResult {
     var c = ConfigParserContext(configVersion: configVersion, errors: errors.consume(), warnings: [ConfigParseDiagnostic]())
 
     let startup = rawTable.removeValue(forKey: "startup-workspace")
+    let agentTerminal = rawTable.removeValue(forKey: "agent-terminal")
     let centerFocus = rawTable.removeValue(forKey: "center-focus")
     let effects = rawTable.removeValue(forKey: "effects")
     let switcher = rawTable.removeValue(forKey: "switcher")
@@ -299,6 +300,7 @@ struct ParseConfigResult {
             c.errors.append(.init(path, "Choose a workspace name, for example 'Z'"))
         }
     }
+    if let agentTerminal { config.agentTerminal = parseAgentTerminal(agentTerminal, &c) }
     if let centerFocus { config.centerFocus = parseCenterFocus(centerFocus, &c) }
     if let effects { config.effects = parseEffects(effects, &c) }
     if let switcher { config.switcher = parseWindowDeck(switcher, &c) }

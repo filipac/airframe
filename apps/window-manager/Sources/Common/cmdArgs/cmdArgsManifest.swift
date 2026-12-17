@@ -1,6 +1,7 @@
 public enum CmdKind: String, CaseIterable, Equatable, Sendable {
     // Sorted
 
+    case agentTerminal = "agent-terminal"
     case balanceSizes = "balance-sizes"
     case centerFocus = "center-focus"
     case close
@@ -61,6 +62,8 @@ func initSubcommands() -> [String: any SubCommandParserProtocol] {
     var result: [String: any SubCommandParserProtocol] = [:]
     for kind in CmdKind.allCases {
         switch kind {
+            case .agentTerminal:
+                result[kind.rawValue] = SubCommandParser(AgentTerminalCmdArgs.init)
             case .balanceSizes:
                 result[kind.rawValue] = SubCommandParser(BalanceSizesCmdArgs.init)
             case .centerFocus:

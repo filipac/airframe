@@ -2,6 +2,7 @@
 // Regenerate with ./script/generate-subcommand-descriptions.sh
 
 let subcommandDescriptions = [
+    ["  agent-terminal", "Show or hide the persistent Ghostty terminal above the current workspace"],
     ["  balance-sizes", "Balance sizes of all windows in the current workspace"],
     ["  center-focus", "Center one window and temporarily hide the other windows on its display"],
     ["  close-all-windows-but-current", "On the focused workspace, close all windows but current"],

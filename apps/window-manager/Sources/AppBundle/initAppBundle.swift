@@ -3,8 +3,25 @@ import AppKit
 import Common
 import Foundation
 
+/// Airframe can be started by a shell inside Herdr, but none of its child
+/// terminals are that pane. NSWorkspace merges a launch configuration with
+/// the caller’s environment, so omitting these from its dictionary is not
+/// sufficient. Clear just the inherited pane identity before AppKit starts.
+func detachFromLauncherPane(environment: [String: String], remove: (String) -> Void) {
+    // A noninteractive runner can disable color for its build output. Let
+    // interactive terminals and the user's shell choose their own palette.
+    if environment["TERM"] == "dumb", environment["NO_COLOR"] != nil {
+        remove("NO_COLOR")
+    }
+    for key in ["HERDR_ENV", "HERDR_BIN_PATH", "HERDR_SOCKET_PATH",
+                "HERDR_WORKSPACE_ID", "HERDR_TAB_ID", "HERDR_PANE_ID"] {
+        remove(key)
+    }
+}
+
 /// Resolve CLI modes before SwiftUI creates a menu or requests Accessibility.
 @MainActor public func prepareAirframe() {
+    detachFromLauncherPane(environment: ProcessInfo.processInfo.environment) { key in unsafe _ = unsetenv(key) }
     unsafe _isUnitTest = false
     initServerArgs()
     if serverArgs.checkConfig { checkConfiguration() }

@@ -64,6 +64,7 @@ final class MacApp: AbstractApp {
         let pid = nsApp.processIdentifier
         // AX requests crash if you send them to yourself
         if pid == myPid { return nil }
+        if nsApp.bundleIdentifier == KnownBundleId.ghostty.rawValue, AgentTerminal.shared.owns(pid: pid) { return nil }
 
         if let existing = allAppsMap[pid] { return existing }
         try checkCancellation()

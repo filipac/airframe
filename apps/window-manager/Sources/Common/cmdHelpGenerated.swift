@@ -1,6 +1,9 @@
 // FILE IS GENERATED FROM docs/aerospace-*.adoc files
 // Regenerate with ./script/generate-cmd-help.sh
 
+let agent_terminal_help_generated = """
+    USAGE: agent-terminal [-h|--help] [new-tab|next|prev|1..9|rename|reload-config]
+    """
 let balance_sizes_help_generated = """
     USAGE: balance-sizes [-h|--help] [--workspace <workspace>]
     """

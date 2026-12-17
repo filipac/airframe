@@ -27,7 +27,12 @@ struct EnableCommand: Command {
             return .fail(io.err(issue))
         }
         TrayMenuModel.shared.isEnabled = newState
-        if !isUnitTest { WindowDeck.shared.dismiss(); WindowDeck.shared.configure() }
+        if !isUnitTest {
+            WindowDeck.shared.dismiss()
+            WindowDeck.shared.configure()
+            if newState { AgentTerminal.shared.configure() }
+            else { AgentTerminal.shared.shutdown() }
+        }
         if newState {
             if !isUnitTest { DeskActions.configure() }
             for workspace in Workspace.all {

@@ -69,6 +69,9 @@ enum ConfigChanges {
             lines.append("Windowless app exclusions updated · \(next.hideWindowlessApps.count) total")
         }
 
+        setting("Agent terminal width", old.agentTerminal.widthPercent, new.agentTerminal.widthPercent, "%")
+        setting("Agent terminal height", old.agentTerminal.heightPercent, new.agentTerminal.heightPercent, "%")
+        setting("Agent terminal zoom", old.agentTerminal.durationMS, new.agentTerminal.durationMS, " ms")
         setting("Center Focus", old.centerFocus.percent, new.centerFocus.percent, "%")
         setting("Center Focus on small screens", old.centerFocus.smallPercent, new.centerFocus.smallPercent, "%")
         setting("Small display limit", old.centerFocus.smallWidth, new.centerFocus.smallWidth, " pt")

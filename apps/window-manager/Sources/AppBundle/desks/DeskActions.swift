@@ -225,6 +225,7 @@ enum DeskActions {
 
     /// Incoming AX registrations must not pull inactive windows into the foreground desk.
     static func accepts(_ id: OpaqueWindowId, in app: MacApp) -> Bool {
+        if app.appId == .ghostty && AgentTerminal.shared.owns(pid: app.pid) { return false }
         guard enabled else { return true }
         if trees.values.contains(where: { $0 !== DeskTree.active && $0.windows[id] != nil }) { return false }
         if suspended { return false }

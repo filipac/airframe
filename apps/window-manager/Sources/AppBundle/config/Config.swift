@@ -47,6 +47,7 @@ struct Config: Withable {
     var airframeLogin: Bool?
     var effects = EffectsConfig()
     var centerFocus = CenterFocusConfig()
+    var agentTerminal = AgentTerminalConfig()
     var switcher = WindowDeckConfig()
     var desks = DesksConfig()
     var autoReloadConfig: Bool = false

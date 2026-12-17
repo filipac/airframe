@@ -75,7 +75,18 @@
     ],
   },
 
-  // 05   Desks  ───────────────────────────────────────────────────────────────
+  // 05   Agent Terminal  ──────────────────────────────────────────────────────
+  // ⌥ + backtick   Show or hide a dedicated Ghostty session above your tiles.
+  // ⌘T   New tab. Use ⌃Tab or ⌘1…9 to switch. ⌘W asks before closing a tab.
+  // ⌘⇧R  Rename a tab. Clear its name to restore the number.
+  // The panel stays centered. Each display remembers its own size.
+  'agent-terminal': {
+    'width-percent':  64,      // Initial width on the active display
+    'height-percent': 65,      // Initial height before the first manual resize
+    'duration-ms':   160,      // Zoom in and out. Set to 0 for instant toggles.
+  },
+
+  // 06   Desks  ───────────────────────────────────────────────────────────────
   // Give each context its own set of virtual workspaces.
   // Link a second native desktop from Airframe’s Desks menu to follow a swipe.
   // Each desk remembers its own workspaces, split ratios and zoom on every screen.
@@ -86,7 +97,7 @@
     'follow-native-spaces': true,
   },
 
-  // 06   Workspaces ───────────────────────────────────────────────────────────
+  // 07   Workspaces ───────────────────────────────────────────────────────────
   // One line per key family. Follow moves a window and switches with it.
   'workspace-shortcuts': [
     { keys: '123456789', focus: 'alt', move: 'alt-shift', follow: 'ctrl-shift' },
@@ -96,7 +107,7 @@
   //   '2': ['secondary', 'main'],
   // },
 
-  // 07   Keyboard ─────────────────────────────────────────────────────────────
+  // 08   Keyboard ─────────────────────────────────────────────────────────────
   mode: {
     main: {
       binding: {
@@ -125,6 +136,7 @@
         'alt-shift-semicolon':     'mode service',
 
         // The Airframe bundle includes both companion views.
+        'alt-backtick':            'agent-terminal',
         'alt-enter':               'exec-and-forget aerospace-companion toggle',
         'alt-shift-enter':         'exec-and-forget aerospace-companion browser',
 
@@ -149,7 +161,7 @@
     },
   },
 
-  // 08   App rules ────────────────────────────────────────────────────────────
+  // 09   App rules ────────────────────────────────────────────────────────────
   // Order matters. The first matching rule normally ends the search.
   'on-window-detected': [
     { if: { 'app-id': 'com.apple.finder' }, run: 'layout floating' },

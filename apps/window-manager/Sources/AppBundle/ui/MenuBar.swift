@@ -27,6 +27,15 @@ private struct AirframeMenu: View {
                 if let overview = model.overview {
                     groupControls(overview)
                 }
+                if serverArgs.onlyPID == nil {
+                    Button("Toggle Agent Terminal", systemImage: "terminal") {
+                        Task.startUnstructured {
+                            if let issue = await AgentTerminal.shared.toggle() {
+                                ConfigReloadHUD.shared.show(title: "Agent Terminal", details: [issue], isError: true)
+                            }
+                        }
+                    }
+                }
                 Button("Workspace Inspector…", systemImage: "macwindow.on.rectangle") {
                     WorkspaceInspectorPanel.shared.show()
                 }

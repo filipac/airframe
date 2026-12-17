@@ -7,8 +7,20 @@ import Common
 final class AgentTerminal: NSObject {
     static let shared = AgentTerminal()
     private static let sessionKey = "airframe.agentTerminal.session"
-    private static let sizeKey = "airframe.agentTerminal.size"
-    private var geometry = AgentTerminalGeometry()
+    private static let namesKey = "airframe.agentTerminal.tabNames"
+    private static let tabsKey = "airframe.agentTerminal.tabs"
+    private let strip = AgentTerminalTabStrip()
+    private let shortcuts = AgentTerminalShortcuts()
+    private var tabs = AgentTerminalTabs()
+    private var closePrompt: AgentTerminalIdentity?
+    private var terminating: AgentTerminalIdentity?
+    private var closeTimeout: Task<Void, Never>?
+    private var exitSources: [pid_t: DispatchSourceProcess] = [:]
+    private var pendingExits: [AgentTerminalIdentity] = []
+    private var configWatchers: [ConfigFileWatcher] = []
+    private static let legacySizeKey = "airframe.agentTerminal.size"
+    private static let sizesKey = "airframe.agentTerminal.sizesByDisplay"
+    private var sizes = AgentTerminalSizes()
     private var process: NSRunningApplication?
     private var owner: AgentTerminalIdentity?
     private var panel: AgentTerminalPanel?
@@ -17,7 +29,7 @@ final class AgentTerminal: NSObject {
     private var observer: AXObserver?
     private var pendingResize: Task<Void, Never>?
     private var displayed: CGRect?
-    private var bounds: CGRect?
+    private var display: AgentTerminalDisplay?
     private var transitioning = false
     private var configured = false
 
@@ -29,8 +41,16 @@ final class AgentTerminal: NSObject {
             // The workspace launch notification may arrive ahead of its completion.
             return true
         }
-        guard let owner, owner.pid == pid, let process else { return false }
-        return AgentTerminalIdentity(process) == owner
+        guard let id = tabs.order.first(where: { $0.pid == pid }) else { return false }
+        // Launch Services can return the new application before the PID
+        // lookup catches up. The original process handle has a launch date.
+        if id == owner, let process { return AgentTerminalIdentity(process) == id }
+        return Self.application(for: id) != nil
+    }
+
+    private static func application(for id: AgentTerminalIdentity) -> NSRunningApplication? {
+        guard let app = NSRunningApplication(processIdentifier: id.pid), AgentTerminalIdentity(app) == id else { return nil }
+        return app
     }
 
     private var permitted: Bool {
@@ -43,36 +63,252 @@ final class AgentTerminal: NSObject {
         if !configured {
             configured = true
             let defaults = UserDefaults.standard
-            if let stored = defaults.data(forKey: Self.sizeKey), let size = try? JSONDecoder().decode(CGSize.self, from: stored) {
-                geometry = AgentTerminalGeometry(preferred: size)
+            let legacy = defaults.data(forKey: Self.legacySizeKey)
+            sizes = AgentTerminalSizes(stored: defaults.data(forKey: Self.sizesKey), legacy: legacy,
+                                       main: AgentTerminalDisplay(mainMonitorInfo))
+            if legacy != nil, saveSizes() { defaults.removeObject(forKey: Self.legacySizeKey) }
+            let saved = defaults.data(forKey: Self.sessionKey).flatMap {
+                try? JSONDecoder().decode(AgentTerminalIdentity.self, from: $0)
             }
-            if let stored = defaults.data(forKey: Self.sessionKey),
-               let id = try? JSONDecoder().decode(AgentTerminalIdentity.self, from: stored),
-               let application = NSRunningApplication(processIdentifier: id.pid), AgentTerminalIdentity(application) == id {
-                attach(application, owner: id)
-            }
+            let order = defaults.data(forKey: Self.tabsKey).flatMap {
+                try? JSONDecoder().decode([AgentTerminalIdentity].self, from: $0)
+            } ?? [saved].compactMap { $0 }
+            let names = defaults.data(forKey: Self.namesKey).flatMap {
+                try? JSONDecoder().decode([AgentTerminalIdentity: String].self, from: $0)
+            } ?? [:]
+            tabs = AgentTerminalTabs(order: order, selected: saved, names: names)
+            reconnect()
+            syncExitObservers()
+            strip.onClose = { [weak self] in self?.closeKey(.prompt) }
+            strip.onRespond = { [weak self] in self?.closeKey($0 ? .confirm : .cancel) }
+            strip.onRename = { [weak self] in self?.renameTab(at: $0) }
+            strip.onNew = { [weak self] in self?.request(.newTab) }
+            strip.onSelect = { [weak self] in self?.request(.select($0)) }
+            let center = NSWorkspace.shared.notificationCenter
+            center.addObserver(self, selector: #selector(applicationChanged(_:)),
+                name: NSWorkspace.didDeactivateApplicationNotification, object: nil)
+            center.addObserver(self, selector: #selector(applicationChanged(_:)),
+                name: NSWorkspace.didTerminateApplicationNotification, object: nil)
+            center.addObserver(self, selector: #selector(screenChanged),
+                name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
             NotificationCenter.default.addObserver(self, selector: #selector(screenChanged),
                 name: NSApplication.didChangeScreenParametersNotification, object: nil)
         }
+        watchConfiguration()
         scheduleRecenter(saveSize: false)
     }
 
     func shutdown() {
         configured = false
+        exitSources.values.forEach { $0.cancel() }
+        exitSources.removeAll()
+        configWatchers.forEach { $0.stop() }
+        configWatchers.removeAll()
+        pendingExits.removeAll()
+        terminating = nil
+        closeTimeout?.cancel()
         NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        clearPresentation()
+        process = nil
+        panel = nil
+        owner = nil
         pendingResize?.cancel()
         stopObserving()
         // The helper deliberately remains alive. The next manager validates
         // both its launch date and its PID before adopting it.
     }
 
+    private func reconnect(excluding ended: AgentTerminalIdentity? = nil) {
+        let oldOrder = tabs.order
+        tabs.prune { $0 != ended && Self.application(for: $0) != nil }
+        if owner != tabs.selected {
+            clearPresentation()
+            if let id = tabs.selected, let app = Self.application(for: id) {
+                attach(app, owner: id)
+            } else {
+                stopObserving()
+                owner = nil
+                process = nil
+                panel = nil
+            }
+        }
+        if oldOrder != tabs.order { saveTabs() }
+    }
+
+    private func saveTabs() {
+        syncExitObservers()
+        watchConfiguration()
+        let defaults = UserDefaults.standard
+        if let data = try? JSONEncoder().encode(tabs.names) { defaults.set(data, forKey: Self.namesKey) }
+        if let data = try? JSONEncoder().encode(tabs.order) { defaults.set(data, forKey: Self.tabsKey) }
+        if let selected = tabs.selected, let data = try? JSONEncoder().encode(selected) {
+            defaults.set(data, forKey: Self.sessionKey)
+        } else {
+            defaults.removeObject(forKey: Self.sessionKey)
+        }
+    }
+
+    /// Ghostty can be an accessory app. Its AX window disappears before
+    /// NSWorkspace necessarily reports termination. Watch the process as well.
+    private func syncExitObservers() {
+        for (pid, source) in exitSources where !tabs.order.contains(where: { $0.pid == pid }) {
+            source.cancel()
+            exitSources.removeValue(forKey: pid)
+        }
+        for id in tabs.order where exitSources[id.pid] == nil {
+            let source = DispatchSource.makeProcessSource(identifier: id.pid, eventMask: .exit, queue: .main)
+            source.setEventHandler { [weak self] in
+                MainActor.assumeIsolated { self?.sessionEnded(id) }
+            }
+            exitSources[id.pid] = source
+            source.activate()
+        }
+    }
+
+    @objc private func applicationChanged(_ notification: Notification) {
+        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              let id = tabs.order.first(where: { $0.pid == app.processIdentifier }) else { return }
+        if notification.name == NSWorkspace.didTerminateApplicationNotification {
+            sessionEnded(id)
+        } else if owner == id {
+            closePrompt = nil
+            scheduleRecenter(saveSize: false)
+        }
+    }
+
+    private func sessionEnded(_ id: AgentTerminalIdentity) {
+        guard configured, tabs.order.contains(id) else { return }
+        if transitioning {
+            if !pendingExits.contains(id) { pendingExits.append(id) }
+            return
+        }
+        let wasDisplayed = owner == id && (displayed != nil || terminating == id)
+        let destination = display
+        if terminating == id {
+            terminating = nil
+            closeTimeout?.cancel()
+        }
+        reconnect(excluding: id)
+        guard wasDisplayed else { refreshStrip(); return }
+        if let next = tabs.selected, let destination, permitted, !DeskActions.suspended {
+            transitioning = true
+            Task { @MainActor in
+                defer { endTransition() }
+                guard configured, permitted, owner == next else { return }
+                if let issue = await show(next, on: destination, duration: 0) {
+                    ConfigReloadHUD.shared.show(title: "Agent Terminal", details: [issue], isError: true)
+                }
+            }
+        } else {
+            if let previousApp, !previousApp.isTerminated { previousApp.activate() }
+            previousApp = nil
+        }
+    }
+
+    private func endTransition() {
+        transitioning = false
+        let ended = pendingExits
+        pendingExits.removeAll()
+        for id in ended { sessionEnded(id) }
+    }
+
+    var isConfirmingClose: Bool { closePrompt != nil && closePrompt == owner && displayed != nil }
+
+    func closeKey(_ key: TerminalCloseKey) {
+        guard configured, permitted, !transitioning, displayed != nil, let owner else { return }
+        switch key {
+            case .prompt:
+                closePrompt = owner
+            case .cancel:
+                closePrompt = nil
+            case .confirm:
+                guard isConfirmingClose, let process, AgentTerminalIdentity(process) == owner else { return }
+                closePrompt = nil
+                terminating = owner
+                // Ask this one dedicated instance to quit normally. Ghostty can
+                // still present its own prompt for a running foreground job.
+                closeTimeout?.cancel()
+                if process.terminate() {
+                    // Ghostty may cancel a normal quit, e.g. after presenting its
+                    // own confirmation. Do not leave a stale pending request.
+                    closeTimeout = Task { @MainActor in
+                        do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                        guard self.terminating == owner else { return }
+                        self.terminating = nil
+                        if process.isTerminated { sessionEnded(owner) }
+                        else { scheduleRecenter(saveSize: false) }
+                    }
+                } else {
+                    terminating = nil
+                    ConfigReloadHUD.shared.show(title: "Agent Terminal",
+                        details: ["Ghostty declined the tab close request."], isError: true)
+                }
+        }
+        refreshStrip()
+    }
+
+    private func renameTab(at index: Int) {
+        guard configured, permitted, !transitioning, displayed != nil, tabs.order.indices.contains(index) else { return }
+        let id = tabs.order[index]
+        closePrompt = nil
+        refreshStrip()
+        strip.rename(current: tabs.names[id], placeholder: "Shell \(index + 1)") { [weak self] name in
+            guard let self, self.configured, self.tabs.order.contains(id) else { return }
+            if let name {
+                self.tabs.rename(id, to: name)
+                self.saveTabs()
+            }
+            self.refreshStrip()
+        }
+    }
+
+    private func refreshStrip() {
+        guard configured, permitted, let display, let displayed, let selected = tabs.index else {
+            strip.hide()
+            return
+        }
+        let visible = strip.show(above: displayed, in: display.bounds, titles: tabs.titles,
+                                 selected: selected, confirming: isConfirmingClose)
+        if !visible, isConfirmingClose {
+            closePrompt = nil
+            ConfigReloadHUD.shared.show(title: "Agent Terminal",
+                details: ["Make the terminal smaller to see the close confirmation."], isError: true)
+        }
+        refreshShortcuts()
+    }
+
+    func refreshShortcuts() {
+        if configured, permitted, displayed != nil, let owner, owns(pid: owner.pid) {
+            shortcuts.start(for: owner.pid)
+        }
+    }
+
+    private func clearPresentation() {
+        closePrompt = nil
+        strip.hide()
+        shortcuts.stop()
+        display = nil
+        displayed = nil
+    }
+
+    func request(_ action: AgentTerminalAction) {
+        guard !transitioning else { return }
+        Task { @MainActor in
+            if let issue = await toggle(action) {
+                ConfigReloadHUD.shared.show(title: "Agent Terminal", details: [issue], isError: true)
+            }
+        }
+    }
+
     private func attach(_ application: NSRunningApplication, owner: AgentTerminalIdentity) {
         process = application
         self.owner = owner
         displayed = nil
-        bounds = nil
+        display = nil
         panel = AgentTerminalPanel(pid: owner.pid)
-        if let data = try? JSONEncoder().encode(owner) { UserDefaults.standard.set(data, forKey: Self.sessionKey) }
+        tabs.select(owner)
+        saveTabs()
         observe(pid: owner.pid)
     }
 
@@ -90,11 +326,58 @@ final class AgentTerminal: NSObject {
         }) else { return }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.18)
-        for key in [kAXResizedNotification, kAXMovedNotification] {
+        for key in [kAXResizedNotification, kAXMovedNotification, kAXUIElementDestroyedNotification,
+                    kAXWindowCreatedNotification, kAXFocusedWindowChangedNotification] {
             AXObserverAddNotification(observer, app, key as CFString, nil)
         }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
         self.observer = observer
+    }
+
+    static func configurationFiles(home: URL, xdgConfigHome: String?) -> [URL] {
+        let configDirectory = xdgConfigHome.flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil }
+            ?? home.appendingPathComponent(".config")
+        return [configDirectory.appendingPathComponent("ghostty"),
+                home.appendingPathComponent("Library/Application Support/com.mitchellh.ghostty")].flatMap { url in
+            ["config", "config.ghostty"].map { url.appendingPathComponent($0) }
+        }
+    }
+
+    private func watchConfiguration() {
+        guard configured, config.autoReloadConfig, !tabs.order.isEmpty else {
+            configWatchers.forEach { $0.stop() }
+            configWatchers.removeAll()
+            return
+        }
+        guard configWatchers.isEmpty else { return }
+        let paths = Self.configurationFiles(home: FileManager.default.homeDirectoryForCurrentUser,
+                                            xdgConfigHome: ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"])
+        configWatchers = paths.map { path in
+            ConfigFileWatcher(url: path) { [weak self] _ in
+                guard let self, self.configured, config.autoReloadConfig else { return }
+                let problem = await self.reloadConfiguration()
+                if config.showReloadHUD {
+                    let count = self.tabs.order.count
+                    let message = count == 1 ? "Sent reload to one terminal tab" : "Sent reload to \(count) terminal tabs"
+                    ConfigReloadHUD.shared.show(title: problem == nil ? "Ghostty settings" : "Ghostty reload",
+                                                details: [problem ?? message], isError: problem != nil)
+                }
+            }
+        }
+    }
+
+    private func reloadConfiguration() async -> String? {
+        guard configured, permitted else { return "Enable Airframe before reloading Ghostty." }
+        let owners = tabs.order
+        guard !owners.isEmpty else { return "Open an agent terminal first." }
+        var missed = 0
+        for id in owners {
+            guard configured, permitted, tabs.order.contains(id), Self.application(for: id) != nil else { continue }
+            let target = AgentTerminalPanel(pid: id.pid)
+            if !(await target.reloadConfiguration()) { missed += 1 }
+        }
+        scheduleRecenter(saveSize: false)
+        return missed == 0 ? nil : "Some tabs were unavailable. Use ⌘⇧, inside the terminal."
     }
 
     private func launch(initial: CGSize, screen: CGSize) async -> String? {
@@ -128,58 +411,103 @@ final class AgentTerminal: NSObject {
         }
     }
 
-    func toggle() async -> String? {
+    func toggle(_ action: AgentTerminalAction = .toggle) async -> String? {
         guard permitted, !DeskActions.suspended else { return "Enable Airframe with Accessibility on an ordinary desktop first." }
         guard !transitioning else { return "The agent terminal is still switching." }
+        if action == .rename {
+            guard let index = tabs.index, displayed != nil else { return "Show the terminal before renaming a tab." }
+            renameTab(at: index)
+            return nil
+        }
         configure()
         pendingResize?.cancel()
         transitioning = true
-        defer { transitioning = false }
-        let monitor = globalFocus.workspace.workspaceMonitorInfo.visibleRect
-        let screen = CGRect(origin: monitor.topLeftCorner.asCGPoint, size: monitor.size)
-        let full = geometry.target(on: screen, settings: config.agentTerminal)
+        defer { endTransition() }
+        closePrompt = nil
+        reconnect()
+        if action == .reloadConfig { return await reloadConfiguration() }
+        let next = tabs.target(action)
+        if case .select = action, next == nil { return "That terminal tab is no longer available." }
+        if action == .newTab, tabs.order.count >= AgentTerminalTabs.limit { return "All nine terminal tabs are in use." }
+        let old = owner
+        let current = AgentTerminalDisplay(globalFocus.workspace.workspaceMonitorInfo)
+        var destination = current
+        var switching = false
         let duration = AirframeEffects.shared.motionAllowed ? config.agentTerminal.durationMS : 0
-        if process?.isTerminated != false {
-            let initial = AgentTerminalGeometry.zoom(full, progress: duration > 0 ? 0 : 1)
-            if let issue = await launch(initial: initial.size, screen: screen.size) { return issue }
+        if let panel {
+            guard let before = await waitForPanel(panel, visible: nil) else {
+                return "Ghostty is still starting. Try the agent terminal shortcut again."
+            }
+            if case .visible(let frame) = before {
+                if action != .toggle, next == owner {
+                    process?.activate()
+                    refreshStrip()
+                    return nil
+                }
+                rememberResize(frame)
+                switching = action != .toggle
+                destination = display ?? current
+                if let issue = await hide(frame, duration: switching ? 0 : duration) { return issue }
+                if !switching {
+                    if process?.isActive == true, let previousApp, !previousApp.isTerminated { previousApp.activate() }
+                    previousApp = nil
+                    return nil
+                }
+            }
         }
-        guard let process, let owner, let panel, owns(pid: owner.pid), configured else {
+        if !switching { previousApp = NSWorkspace.shared.frontmostApplication }
+        let problem = await show(next, on: destination, duration: switching ? 0 : duration)
+        if let problem {
+            // A failed tab launch must not strand the original shell offscreen.
+            if switching, let old, Self.application(for: old) != nil {
+                _ = await show(old, on: destination, duration: 0)
+            } else if process?.isActive == true { previousApp?.activate() }
+            return problem
+        }
+        return nil
+    }
+
+    private func hide(_ frame: CGRect, duration: Int) async -> String? {
+        guard let panel, let process, let owner else { return "The terminal has closed." }
+        strip.hide()
+        shortcuts.stop()
+        if duration > 0 { await panel.animate(frame, from: frame, opening: false, durationMS: duration) }
+        guard configured, permitted, await AgentTerminalPanel.requestToggle(process, owner: owner, panel: panel),
+              await waitForPanel(panel, visible: false) != nil else {
+            await panel.apply(frame, from: nil)
+            refreshStrip()
+            return "Ghostty didn’t hide the terminal. Check Accessibility and close any secure input fields."
+        }
+        clearPresentation()
+        return nil
+    }
+
+    private func show(_ target: AgentTerminalIdentity?, on destination: AgentTerminalDisplay, duration: Int) async -> String? {
+        let full = sizes.target(on: destination, settings: config.agentTerminal)
+        if let target {
+            guard let app = Self.application(for: target) else { return "That terminal tab has closed." }
+            if owner != target { attach(app, owner: target) }
+        } else {
+            let initial = AgentTerminalGeometry.zoom(full, progress: duration > 0 ? 0 : 1)
+            if let issue = await launch(initial: initial.size, screen: destination.bounds.size) { return issue }
+        }
+        guard let process, let owner, let panel, configured, permitted,
+              let state = await waitForPanel(panel, visible: nil), AgentTerminalIdentity(process) == owner else {
             return "Couldn’t verify the agent terminal’s Ghostty process."
         }
-
-        // Ghostty installs its app-level key handler during launch. Do not send
-        // a key until the process is ready to answer Accessibility requests.
-        guard let before = await waitForPanel(panel, visible: nil), permitted, configured else {
-            return "Ghostty is still starting. Try the agent terminal shortcut again."
+        if state == .hidden {
+            guard await AgentTerminalPanel.requestToggle(process, owner: owner, panel: panel) else {
+                return "Couldn’t reach the Ghostty panel. Check Accessibility and close any secure input fields."
+            }
         }
-        let opening = before == .hidden
-        if case .visible(let frame) = before {
-            rememberResize(frame)
-            if duration > 0 { await panel.animate(frame, from: frame, opening: false, durationMS: duration) }
-        } else {
-            previousApp = NSWorkspace.shared.frontmostApplication
-        }
-        guard configured, permitted, await AgentTerminalPanel.requestToggle(process, owner: owner, panel: panel) else {
-            if case .visible(let frame) = before { await panel.apply(frame, from: nil) }
-            if opening, process.isActive { previousApp?.activate() }
-            return "Couldn’t reach the Ghostty panel. Check Accessibility and close any secure input fields."
-        }
-
-        guard let after = await waitForPanel(panel, visible: opening) else {
-            if case .visible(let frame) = before { await panel.apply(frame, from: nil) }
-            if opening, process.isActive { previousApp?.activate() }
+        guard case .visible(let frame) = await waitForPanel(panel, visible: true) else {
             return "Ghostty didn’t confirm the Quick Terminal toggle. Check that Ghostty 1.4 or newer is installed."
         }
-        switch after {
-            case .visible(let frame):
-                bounds = screen
-                await panel.animate(full, from: frame, opening: true, durationMS: duration)
-                displayed = full
-            case .hidden:
-                displayed = nil
-                if process.isActive, let previousApp, !previousApp.isTerminated { previousApp.activate() }
-                previousApp = nil
-        }
+        display = destination
+        if !process.isActive { process.activate() }
+        await panel.animate(full, from: frame, opening: true, durationMS: duration)
+        displayed = full
+        refreshStrip()
         return nil
     }
 
@@ -195,14 +523,20 @@ final class AgentTerminal: NSObject {
         return nil
     }
 
+    @discardableResult private func saveSizes() -> Bool {
+        guard let data = try? JSONEncoder().encode(sizes.preferred) else { return false }
+        UserDefaults.standard.set(data, forKey: Self.sizesKey)
+        return true
+    }
+
     private func rememberResize(_ frame: CGRect) {
-        guard let displayed, geometry.recordResize(to: frame.size, from: displayed.size),
-              let size = geometry.preferred, let data = try? JSONEncoder().encode(size) else { return }
-        UserDefaults.standard.set(data, forKey: Self.sizeKey)
+        guard let displayed, let display,
+              sizes.recordResize(to: frame.size, from: displayed.size, on: display) else { return }
+        saveSizes()
     }
 
     @objc private func screenChanged() {
-        bounds = nil
+        display = nil
         scheduleRecenter(saveSize: false)
     }
 
@@ -215,20 +549,26 @@ final class AgentTerminal: NSObject {
             repeat {
                 do { try await Task.sleep(for: .milliseconds(90)) } catch { return }
             } while isLeftMouseButtonDown
-            guard !Task.isCancelled, case .visible(let frame) = await panel.state(),
+            guard !Task.isCancelled, let state = await panel.state(),
                   !Task.isCancelled, !transitioning, permitted, self.panel === panel else { return }
-            if saveSize, bounds != nil { rememberResize(frame) }
-            let screen = bounds ?? globalUnsortedMonitorInfos.map {
-                CGRect(origin: $0.visibleRect.topLeftCorner.asCGPoint, size: $0.visibleRect.size)
-            }.max { lhs, rhs in
-                let a = lhs.intersection(frame), b = rhs.intersection(frame)
+            guard case .visible(let frame) = state else {
+                // A close and the AX disappearance may arrive in either order.
+                if let owner, process?.isTerminated == true { sessionEnded(owner); return }
+                guard terminating == nil else { return }
+                clearPresentation()
+                return
+            }
+            if saveSize { rememberResize(frame) }
+            let screen = display ?? globalUnsortedMonitorInfos.map { AgentTerminalDisplay($0) }.max { lhs, rhs in
+                let a = lhs.bounds.intersection(frame), b = rhs.bounds.intersection(frame)
                 return a.width * a.height < b.width * b.height
             }
             guard let screen else { return }
-            let target = geometry.target(on: screen, settings: config.agentTerminal)
-            bounds = screen
+            let target = sizes.target(on: screen, settings: config.agentTerminal)
+            display = screen
             displayed = target
             if target != frame { await panel.apply(target, from: frame) }
+            if !Task.isCancelled, self.panel === panel { refreshStrip() }
         }
     }
 }

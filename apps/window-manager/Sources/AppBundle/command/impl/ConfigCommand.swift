@@ -14,6 +14,7 @@ struct ConfigCommand: Command {
                     .
                     mode
                     effects
+                    agent-terminal
                     center-focus
                     desks
                     switcher
@@ -145,6 +146,11 @@ extension Shell<any Command> {
     let fx = config.effects
     return .map([
         "mode": .map(mode),
+        "agent-terminal": .map([
+            "width-percent": .scalar(.int(config.agentTerminal.widthPercent)),
+            "height-percent": .scalar(.int(config.agentTerminal.heightPercent)),
+            "duration-ms": .scalar(.int(config.agentTerminal.durationMS)),
+        ]),
         "center-focus": .map([
             "percent": .scalar(.int(config.centerFocus.percent)),
             "small-percent": .scalar(.int(config.centerFocus.smallPercent)),

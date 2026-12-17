@@ -64,6 +64,9 @@ struct ReloadConfigResult {
         configUrl = result.configUrl
         if !automatic || previous.desks != config.desks { DeskActions.configure() }
         if !isUnitTest {
+            if !automatic || previous.agentTerminal != config.agentTerminal || previous.autoReloadConfig != config.autoReloadConfig {
+                AgentTerminal.shared.configure()
+            }
             if !automatic || previous.effects != config.effects { AirframeEffects.shared.isEnabled = config.effects.enabled }
             if !automatic || previous.switcher != config.switcher { WindowDeck.shared.configure() }
         }

@@ -66,6 +66,13 @@ final class LazyMonitorInfo: MonitorInfo {
 // 2. It's inaccurate because NSScreen.main doesn't work correctly from NSWorkspace.didActivateApplicationNotification &
 //    kAXFocusedWindowChangedNotification callbacks.
 extension NSScreen {
+    var airframeDisplayUUID: String? {
+        guard let display = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
+              let uuid = unsafe CGDisplayCreateUUIDFromDisplayID(display)?.takeRetainedValue(),
+              let id = CFUUIDCreateString(nil, uuid) else { return nil }
+        return id as String
+    }
+
     fileprivate func toMonitorInfo(monitorAppKitNsScreenScreensId: Int) -> MonitorInfo {
         MonitorInfoImpl(
             monitorAppKitNsScreenScreensId: monitorAppKitNsScreenScreensId,

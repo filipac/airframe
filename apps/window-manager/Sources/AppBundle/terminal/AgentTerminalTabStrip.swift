@@ -7,33 +7,65 @@ import SwiftUI
 final class AgentTerminalTabStrip {
     var onSelect: (Int) -> Void = { _ in }
     var onNew: () -> Void = {}
+    var onRename: (Int) -> Void = { _ in }
+    private var editor: AgentTerminalNameEditor?
+    var onClose: () -> Void = {}
+    var onRespond: (Bool) -> Void = { _ in }
 
     private var window: TabStripPanel?
     private var previous: TabStripContent?
 
-    func show(above panel: CGRect, in visible: CGRect, titles: [String], selected: Int) {
+    func show(above panel: CGRect, in visible: CGRect, titles: [String], selected: Int, confirming: Bool = false) -> Bool {
+        let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        let longest = titles.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        let width = confirming ? 94 : min(200, max(94, ceil(longest) + 40))
         guard titles.indices.contains(selected),
-              let layout = AgentTerminalTabLayout(above: panel, in: visible, count: titles.count),
-              let primaryHeight = NSScreen.screens.first?.frame.maxY else { hide(); return }
+              let layout = AgentTerminalTabLayout(above: panel, in: visible, count: confirming ? 3 : titles.count,
+                                                 tabWidth: width),
+              let primaryHeight = NSScreen.screens.first?.frame.maxY else { hide(); return false }
         let frame = layout.appKitFrame(primaryHeight: primaryHeight)
-        let content = TabStripContent(titles: titles, selected: selected, width: layout.frame.width)
+        let content = TabStripContent(titles: titles, selected: selected, width: layout.frame.width, confirming: confirming)
         let strip = window ?? TabStripPanel()
         window = strip
         if strip.frame != frame { strip.setFrame(frame, display: false) }
         if previous != content {
             previous = content
-            let root = TabStripView(content: content) { [weak self] index in
+            let root = TabStripView(content: content) { [weak self] action in
                 guard let self, self.previous == content else { return }
-                if let index { self.onSelect(index) }
-                else { self.onNew() }
+                switch action {
+                    case .select(let index): self.onSelect(index)
+                    case .rename(let index): self.onRename(index)
+                    case .newTab: self.onNew()
+                    case .close: self.onClose()
+                    case .respond(let confirmed): self.onRespond(confirmed)
+                }
             }
             if let host = strip.contentView as? TabStripHost { host.rootView = root }
             else { strip.contentView = TabStripHost(rootView: root) }
         }
         if !strip.isVisible { strip.orderFrontRegardless() }
+        return strip.isVisible
+    }
+
+    static func isRenameClick(_ event: NSEvent?) -> Bool {
+        // AppKit raises an exception if clickCount is read on a key event.
+        guard let event, event.type == .leftMouseUp || event.type == .leftMouseDown else { return false }
+        return event.clickCount == 2
+    }
+
+    func rename(current: String?, placeholder: String, completion: @escaping (String?) -> Void) {
+        guard let window, window.isVisible, editor == nil else { return }
+        let editor = AgentTerminalNameEditor(anchor: window, current: current, placeholder: placeholder)
+        self.editor = editor
+        editor.begin { [weak self] name in
+            self?.editor = nil
+            completion(name)
+        }
     }
 
     func hide() {
+        editor?.dismiss()
+        editor = nil
         window?.orderOut(nil)
         previous = nil
     }
@@ -70,7 +102,7 @@ struct AgentTerminalTabLayout: Equatable, Sendable {
     static let maxTabs = 9
     let frame: CGRect
 
-    init?(above panel: CGRect, in visible: CGRect, count: Int) {
+    init?(above panel: CGRect, in visible: CGRect, count: Int, tabWidth: CGFloat = 94) {
         guard (1...Self.maxTabs).contains(count), !panel.isEmpty, !visible.isEmpty,
               visible.height >= Self.height, visible.intersects(panel) else { return nil }
 
@@ -78,7 +110,7 @@ struct AgentTerminalTabLayout: Equatable, Sendable {
         // divider and three points between each pair of controls.
         let controls = CGFloat(39 + (count + 1) * 3)
         let minimum = controls + 24 * CGFloat(count)
-        let ideal = controls + CGFloat(count) * (count < 5 ? 94 : 80)
+        let ideal = controls + CGFloat(count) * tabWidth
         let gap = Self.gap, height = Self.height
         guard visible.width >= minimum else { return nil }
         let width = min(ideal, visible.width)
@@ -105,15 +137,20 @@ struct AgentTerminalTabLayout: Equatable, Sendable {
     }
 }
 
+private enum StripAction {
+    case select(Int), rename(Int), newTab, close, respond(Bool)
+}
+
 private struct TabStripContent: Equatable {
     let titles: [String]
     let selected: Int
     let width: CGFloat
+    let confirming: Bool
 }
 
 private struct TabStripView: View {
     let content: TabStripContent
-    let activate: (Int?) -> Void
+    let activate: (StripAction) -> Void
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.colorScheme) private var scheme
@@ -122,19 +159,30 @@ private struct TabStripView: View {
         let surface = RoundedRectangle(cornerRadius: 13, style: .continuous)
         let limit = content.titles.count == AgentTerminalTabLayout.maxTabs
         HStack(spacing: 3) {
-            ForEach(content.titles.indices, id: \.self) { index in
-                tab(index)
+            if content.confirming {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).padding(.leading, 7)
+                Text("End \(content.titles[content.selected])?")
+                    .font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Spacer(minLength: 2)
+                Button("Cancel") { activate(.respond(false)) }
+                    .keyboardShortcut(.cancelAction).help("Keep this shell (Esc)")
+                Button("End Tab", role: .destructive) { activate(.respond(true)) }
+                    .buttonStyle(.borderedProminent).tint(.red).help("End the shell and its running commands (Return)")
+            } else {
+                ForEach(content.titles.indices, id: \.self) { index in
+                    tab(index)
+                }
+                Rectangle().fill(.primary.opacity(contrast == .increased ? 0.6 : 0.16)).frame(width: 1, height: 16)
+                Button { activate(.newTab) } label: {
+                    Image(systemName: "plus").font(.system(size: 13, weight: .semibold))
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(TabButtonStyle(selected: false))
+                .disabled(limit)
+                .opacity(limit ? 0.4 : 1)
+                .help(limit ? "Nine shells open" : "New shell (⌘T)")
+                .accessibilityLabel("New shell")
             }
-            Rectangle().fill(.primary.opacity(contrast == .increased ? 0.6 : 0.16)).frame(width: 1, height: 16)
-            Button { activate(nil) } label: {
-                Image(systemName: "plus").font(.system(size: 13, weight: .semibold))
-                    .frame(width: 28, height: 28)
-            }
-            .buttonStyle(TabButtonStyle(selected: false))
-            .disabled(limit)
-            .opacity(limit ? 0.4 : 1)
-            .help(limit ? "Nine shells open" : "New shell (⌘T)")
-            .accessibilityLabel("New shell")
         }
         .padding(5)
         .frame(width: content.width, height: AgentTerminalTabLayout.height)
@@ -153,22 +201,43 @@ private struct TabStripView: View {
     private func tab(_ index: Int) -> some View {
         let selected = index == content.selected
         let title = content.titles[index].isEmpty ? "Shell \(index + 1)" : content.titles[index]
-        return Button { activate(index) } label: {
+        return Button {
+            activate(AgentTerminalTabStrip.isRenameClick(NSApp.currentEvent) ? .rename(index) : .select(index))
+        } label: {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) {
-                    Image(systemName: "terminal").font(.system(size: 11, weight: .semibold))
+                    if !selected { Image(systemName: "terminal").font(.system(size: 11, weight: .semibold)) }
                     Text(title)
                 }.fixedSize()
-                Text("Shell \(index + 1)").fixedSize()
-                Text("\(index + 1)")
+                Text(title).truncationMode(.tail)
             }
             .font(.system(size: 12, weight: selected ? .semibold : .medium, design: .rounded))
             .monospacedDigit()
             .lineLimit(1)
             .frame(maxWidth: .infinity, minHeight: 28)
+            .padding(.trailing, selected ? 19 : 0)
         }
         .buttonStyle(TabButtonStyle(selected: selected))
-        .help(title)
+        .overlay(alignment: .trailing) {
+            if selected {
+                Button { activate(.close) } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 18, height: 18)
+                        .background(.white.opacity(0.16), in: Circle())
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Close \(title) (⌘W)")
+                .accessibilityLabel("Close \(title)")
+                .padding(.trailing, 5)
+            }
+        }
+        .contextMenu {
+            Button("Rename Tab…") { activate(.rename(index)) }
+            if selected { Button("Close Tab…", role: .destructive) { activate(.close) } }
+        }
+        .help("\(title) · Double-click to rename")
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

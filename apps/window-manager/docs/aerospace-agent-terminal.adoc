@@ -1,0 +1,34 @@
+= aerospace-agent-terminal(1)
+include::util/man-attributes.adoc[]
+:manname: aerospace-agent-terminal
+// tag::purpose[]
+:manpurpose: Show or hide the persistent Ghostty terminal above the current workspace
+// end::purpose[]
+
+== Synopsis
+[verse]
+// tag::synopsis[]
+aerospace agent-terminal [-h|--help] [new-tab|next|prev|1..9|rename|reload-config]
+
+// end::synopsis[]
+
+== Description
+
+// tag::body[]
+{manpurpose}
+
+The first invocation starts a dedicated Ghostty session. Invoke the command again
+to hide the terminal and return focus. The shell and its running programs continue
+while the terminal is hidden. Quitting Ghostty or exiting the shell ends that session.
+
+The agent-terminal config section sets the initial width-percent and height-percent
+and the zoom duration-ms. Each display remembers its own size.
+
+Use new-tab or Command-T for a new shell. Use next, prev or Control-Tab to cycle.
+A number selects the corresponding tab. Each tab owns a separate Ghostty process.
+The selected shell and scrollback survive hiding the panel or restarting Airframe.
+Double-click a tab or use Command-Shift-R to rename it. Clear the name to restore
+the numbered label. A name lasts as long as that Ghostty session.
+Use Command-W or the close button and confirm to end only the selected tab.
+Use reload-config to request a Ghostty configuration reload in every agent tab.
+// end::body[]

@@ -65,15 +65,23 @@ actor AgentTerminalPanel {
     /// Ghostty exposes View → Quick Terminal through the application's AX
     /// menu. Resolve it inside this process only. The View menu may also be
     /// localized or absent when the helper has no Dock icon.
+    func reloadConfiguration() -> Bool {
+        pressMenuItem(menuTitle: "Ghostty", itemTitle: "Reload Configuration")
+    }
+
     private func pressQuickTerminal() -> Bool {
+        pressMenuItem(menuTitle: "View", itemTitle: "Quick Terminal")
+    }
+
+    private func pressMenuItem(menuTitle: String, itemTitle: String) -> Bool {
         var value: AnyObject?
         guard unsafe AXUIElementCopyAttributeValue(app, kAXMenuBarAttribute as CFString, &value) == .success,
               let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return false }
         let menuBar = value as! AXUIElement
         let children = Ax.ReadableAttrImpl<[AXUIElement]>(key: kAXChildrenAttribute, getter: { $0 as? [AXUIElement] })
-        guard let view = menuBar.get(children)?.first(where: { $0.get(Ax.titleAttr) == "View" }),
+        guard let view = menuBar.get(children)?.first(where: { $0.get(Ax.titleAttr) == menuTitle }),
               let menu = view.get(children)?.first,
-              let item = menu.get(children)?.first(where: { $0.get(Ax.titleAttr) == "Quick Terminal" }),
+              let item = menu.get(children)?.first(where: { $0.get(Ax.titleAttr) == itemTitle }),
               item.pid == pid, item.get(Ax.enabledAttr) != false else { return false }
         let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
         // A timeout may mean the request was delivered. Never send two toggles.

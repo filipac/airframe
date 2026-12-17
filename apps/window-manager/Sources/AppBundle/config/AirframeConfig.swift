@@ -62,6 +62,7 @@ private struct ConfigReport: Encodable {
     let effects: Effects
     let autoReload, reloadHUD: Bool
     let deskNames: [String]
+    let agentTerminal: [String: Int]
     let centerFocus: [String: Int]
     let version: Int
     let workspaces: [String]
@@ -87,6 +88,9 @@ func checkConfiguration() -> Never {
             effects: .init(enabled: effective.effects.enabled, motion: effective.effects.motion.rawValue, durationMS: effective.effects.durationMS),
             autoReload: effective.autoReloadConfig, reloadHUD: effective.showReloadHUD,
             deskNames: effective.desks.enabled ? effective.desks.names : [],
+            agentTerminal: ["width-percent": effective.agentTerminal.widthPercent,
+                            "height-percent": effective.agentTerminal.heightPercent,
+                            "duration-ms": effective.agentTerminal.durationMS],
             centerFocus: ["percent": effective.centerFocus.percent, "small-percent": effective.centerFocus.smallPercent,
                           "small-width": effective.centerFocus.smallWidth], version: effective.configVersion.rawValue,
             workspaces: effective.persistentWorkspaces.sorted(),
@@ -121,6 +125,7 @@ func checkConfiguration() -> Never {
         print("\(mode) · \(bindings.count) shortcuts")
         for binding in bindings.values.sorted(by: { $0.descriptionWithKeyCode < $1.descriptionWithKeyCode }) {
             for command in binding.commands.flatten() {
+                if command.info.kind.rawValue == "agent-terminal" { print("  Agent Terminal · \(binding.descriptionWithKeyNotation)") }
                 if command.info.kind.rawValue == "center-focus" { print("  Center Focus · \(binding.descriptionWithKeyNotation)") }
                 if command.info.kind.rawValue == "group-zoom" {
                     print("  Group Zoom · \(binding.descriptionWithKeyNotation)")

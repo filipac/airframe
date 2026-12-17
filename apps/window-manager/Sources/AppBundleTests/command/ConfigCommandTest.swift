@@ -61,7 +61,7 @@ struct ConfigCommandTest {
         // The whole listing comes back as one stdout entry separated by newlines.
         // Dict iteration order isn't stable, so sort before asserting.
         let lines = (result.stdout.singleOrNil() ?? "").split(separator: "\n").map(String.init).sorted()
-        assertEquals(lines, [".", "auto-reload-config", "center-focus", "desks", "effects", "mode", "mode.main.binding", "mode.service.binding", "show-reload-hud", "startup-workspace", "switcher"])
+        assertEquals(lines, [".", "agent-terminal", "auto-reload-config", "center-focus", "desks", "effects", "mode", "mode.main.binding", "mode.service.binding", "show-reload-hud", "startup-workspace", "switcher"])
     }
 
     @Test func testAllKeys() async {
@@ -76,7 +76,8 @@ struct ConfigCommandTest {
         assertEquals(
             result.stdout,
             [[
-                ".", "auto-reload-config", "center-focus", "center-focus.percent", "center-focus.small-percent",
+                ".", "agent-terminal", "agent-terminal.duration-ms", "agent-terminal.height-percent", "agent-terminal.width-percent",
+                "auto-reload-config", "center-focus", "center-focus.percent", "center-focus.small-percent",
                 "center-focus.small-width", "desks", "desks.display", "desks.enabled", "desks.follow-native-spaces",
                 "desks.names", "desks.names.0", "desks.names.1", "effects", "effects.border-width",
                 "effects.duration-ms", "effects.enabled", "effects.focus-color", "effects.motion", "mode",
@@ -116,7 +117,7 @@ struct ConfigCommandTest {
         let result = await parseCommand("config --get . --keys").cmdOrDie.run(.defaultEnv, .emptyStdin)
         assertEquals(result.exitCode.rawValue, 0)
         assertEquals(result.stderr, [])
-        assertEquals(result.stdout, ["auto-reload-config\ncenter-focus\ndesks\neffects\nmode\nshow-reload-hud\nstartup-workspace\nswitcher"])
+        assertEquals(result.stdout, ["agent-terminal\nauto-reload-config\ncenter-focus\ndesks\neffects\nmode\nshow-reload-hud\nstartup-workspace\nswitcher"])
     }
 
     @Test func testGetRoot_json() async {
@@ -124,6 +125,9 @@ struct ConfigCommandTest {
         let expectedMap: ConfigMapValue = .map([
             "mode": .map(["main": .map(["binding": .map([:])])]),
             "auto-reload-config": .scalar(.bool(false)),
+            "agent-terminal": .map([
+                "width-percent": .scalar(.int(64)), "height-percent": .scalar(.int(65)), "duration-ms": .scalar(.int(160)),
+            ]),
             "center-focus": .map([
                 "percent": .scalar(.int(60)), "small-percent": .scalar(.int(90)), "small-width": .scalar(.int(1920)),
             ]),
@@ -157,7 +161,7 @@ struct ConfigCommandTest {
         config.modes = ["main": Mode(bindings: [:])]
         // --keys converts the map into an array of string-scalar keys, which is then JSON-encoded.
         let expected = JSONEncoder.aeroSpaceDefault.encodeToString(
-            ConfigMapValue.array(["auto-reload-config", "center-focus", "desks", "effects", "mode", "show-reload-hud", "startup-workspace", "switcher"]
+            ConfigMapValue.array(["agent-terminal", "auto-reload-config", "center-focus", "desks", "effects", "mode", "show-reload-hud", "startup-workspace", "switcher"]
                 .map { .scalar(.string($0)) }),
         )
 

@@ -25,6 +25,33 @@ struct AirframeConfigTest {
         #expect(parseConfig("{'start-at-login':false}", json5: true).config.airframeLogin == false)
     }
 
+    @Test func terminalCommandCanBeBoundButNeverLaunchesInTests() async {
+        let template = parseConfig(airframeConfigTemplate, json5: true)
+        let binding = template.config.modes["main"]?.bindings["alt-backtick"]
+        #expect(binding?.commands.flatten().first?.info.kind == .agentTerminal)
+        #expect(parseCommand("agent-terminal --window-id 4").errorOrNil != nil)
+        for value in ["exec", "0", "10", "next 2", "new-tab prev"] {
+            #expect(parseCommand("agent-terminal \(value)").errorOrNil != nil)
+        }
+        for value in ["new-tab", "next", "prev", "1", "9", "rename", "reload-config"] {
+            #expect(parseCommand("agent-terminal \(value)").errorOrNil == nil)
+        }
+        let outcome = await parseCommand("agent-terminal").cmdOrDie.run(.defaultEnv, .emptyStdin)
+        #expect(outcome.exitCode.rawValue != 0)
+    }
+
+    @Test func agentTerminalGeometryAndAnimationAreValidatedAndReloadable() {
+        let before = parseConfig("{}", json5: true)
+        let updated = parseConfig("{'agent-terminal':{'width-percent':72,'height-percent':80,'duration-ms':0}}", json5: true)
+        #expect(updated.errors.isEmpty)
+        #expect(updated.config.agentTerminal == AgentTerminalConfig(widthPercent: 72, heightPercent: 80, durationMS: 0))
+        #expect(ConfigChanges.describe(from: before.config, to: updated.config).count == 3)
+        for value in ["{'width-percent':19}", "{'height-percent':101}", "{'duration-ms':-1}", "{'duration-ms':601}",
+                      "{size:50}", "false"] {
+            #expect(!parseConfig("{'agent-terminal':\(value)}", json5: true).errors.isEmpty)
+        }
+    }
+
     @Test func migrationKeepsRealHotkeysAndFallbackGap() {
         let toml = parseConfig("""
             config-version = 2

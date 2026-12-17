@@ -39,6 +39,56 @@ struct AgentTerminalTests {
         #expect(abs(larger.midX - external.midX) <= 0.5 && abs(larger.midY - external.midY) <= 0.5)
     }
 
+    @Test func rememberedSizesFollowDisplaysAcrossReorderingAndRelaunch() throws {
+        let main = AgentTerminalDisplay(id: "main", bounds: CGRect(x: 0, y: 30, width: 3840, height: 2130))
+        let secondary = AgentTerminalDisplay(id: "left", bounds: CGRect(x: -1920, y: 764, width: 1920, height: 1080))
+        let original = CGSize(width: 1969, height: 1287)
+        var sizes = AgentTerminalSizes(stored: nil, legacy: try JSONEncoder().encode(original), main: main)
+        #expect(sizes.target(on: main, settings: .init()).size == original)
+        let first = sizes.target(on: secondary, settings: .init())
+        #expect(first.size == CGSize(width: 1229, height: 702))
+        let smaller = CGSize(width: 1160, height: 666)
+        let didResize = sizes.recordResize(to: smaller, from: first.size, on: secondary)
+        #expect(didResize)
+        let saved = try JSONEncoder().encode(sizes.preferred)
+        let restored = AgentTerminalSizes(stored: saved, legacy: nil, main: secondary)
+        let moved = AgentTerminalDisplay(id: "left", bounds: secondary.bounds.offsetBy(dx: 5760, dy: -610))
+        let target = restored.target(on: moved, settings: .init())
+        #expect(target.size == smaller)
+        #expect(target.midX == moved.bounds.midX)
+        #expect(target.midY == moved.bounds.midY)
+        #expect(restored.target(on: main, settings: .init()).size == original)
+        let sameModel = AgentTerminalDisplay(id: "right", bounds: secondary.bounds)
+        #expect(restored.target(on: sameModel, settings: .init()) == first)
+    }
+
+    @Test func oversizedLegacySizeDoesNotFillASmallerMainDisplay() throws {
+        let display = AgentTerminalDisplay(id: "small", bounds: laptop)
+        let large = try JSONEncoder().encode(CGSize(width: 1969, height: 1287))
+        let sizes = AgentTerminalSizes(stored: nil, legacy: large, main: display)
+        #expect(sizes.preferred.isEmpty)
+        #expect(sizes.target(on: display, settings: .init()).width == (laptop.width * 0.64).rounded())
+    }
+
+    @Test func launcherPaneDoesNotMakeAnIndependentLoginShellLookNested() {
+        var environment = [
+            "HERDR_ENV": "1", "HERDR_BIN_PATH": "/bin/herdr", "HERDR_SOCKET_PATH": "socket",
+            "HERDR_WORKSPACE_ID": "w1", "HERDR_TAB_ID": "w1:t1", "HERDR_PANE_ID": "w1:p1",
+            "PATH": "/bin", "SHELL": "/bin/zsh", "HERDR_CONFIG_DIR": "custom",
+        ]
+        detachFromLauncherPane(environment: environment) { environment.removeValue(forKey: $0) }
+        #expect(environment == ["PATH": "/bin", "SHELL": "/bin/zsh", "HERDR_CONFIG_DIR": "custom"])
+    }
+
+    @Test func noninteractiveBuildColorSettingStaysOutOfTheTerminal() {
+        var runner = ["TERM": "dumb", "NO_COLOR": "1"]
+        detachFromLauncherPane(environment: runner) { runner.removeValue(forKey: $0) }
+        #expect(runner["NO_COLOR"] == nil)
+        var interactive = ["TERM": "xterm-ghostty", "NO_COLOR": "1"]
+        detachFromLauncherPane(environment: interactive) { interactive.removeValue(forKey: $0) }
+        #expect(interactive["NO_COLOR"] == "1")
+    }
+
     @Test func transientAndInvalidSizesDoNotReplaceTheSavedPreference() {
         let saved = CGSize(width: 1000, height: 750)
         var geometry = AgentTerminalGeometry(preferred: saved)

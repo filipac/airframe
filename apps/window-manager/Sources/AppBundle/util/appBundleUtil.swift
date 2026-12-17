@@ -35,6 +35,7 @@ private struct AppServerTerminationHandler: TerminationHandler {
     func beforeTermination() {
         guard !serverArgs.isReadOnly, TrayMenuModel.shared.isEnabled else { return }
         WindowDeck.shared.dismiss()
+        AgentTerminal.shared.shutdown()
         let restoration = WindowRestoration.current
         for window in DeskActions.allWindows {
             guard let frame = restoration.frame(for: window, current: window.macApp.getAxRectForTermination(window.windowId)) else {
