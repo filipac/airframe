@@ -179,6 +179,8 @@ struct HeaderView: View {
                 if snapshot.supportsGroups, let workspace = snapshot.focusedWorkspace,
                    workspace.zoomed, let active = workspace.activeGroup {
                     Tag(text: "Zoom · \(active + 1) of \(workspace.groups.count)", accent: true)
+                } else if let viewport = snapshot.focusedWorkspace?.viewport, !window.isFloating {
+                    Tag(text: viewport.label)
                 } else {
                     Tag(text: layoutLabel(window.layout))
                 }
@@ -678,8 +680,8 @@ struct ParkedIcon: View {
     var body: some View {
         Image(systemName: "rectangle.dashed")
             .font(.system(size: 11)).foregroundStyle(Theme.dim)
-            .help("Outside the expanded group. Focus to switch groups.")
-            .accessibilityLabel("Outside the expanded group")
+            .help("Outside the current view. Focus this window to reveal it.")
+            .accessibilityLabel("Outside the current view")
     }
 }
 

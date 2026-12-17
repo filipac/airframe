@@ -543,14 +543,16 @@ final class Store: ObservableObject {
         deskSwitch = nil
     }
 
-    func setScreenMode(_ mode: DeskScreenMode, scope: DeskScreenModeState.Scope, from state: DeskScreenModeState) {
+    func setScreenMode(_ mode: DeskScreenMode, scope: DeskScreenModeState.Scope,
+                       columns: Int? = nil, from state: DeskScreenModeState) {
         guard !awaitingSnapshot, busyDesk == nil, !browserMode else { return }
         guard state.revision >= (lastEventRevision ?? 0), state == DeskScreenModeState(snap),
-              let command = state.command(mode, scope: scope), let target = state.target(scope) else {
+              let command = state.command(mode, scope: scope, columns: columns), let target = state.target(scope) else {
             status = Status(command: "Screen mode", error: "The desk, workspace or display changed. Choose a mode again.")
             return
         }
-        let label = "\(scope.actionTitle(mode)) · \(target)"
+        let action = columns.map(ScrollingColumns.label) ?? scope.actionTitle(mode)
+        let label = "\(action) · \(target)"
         execMany([command], label: label, undoable: false, screenMode: state)
     }
 

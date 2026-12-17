@@ -33,6 +33,7 @@ struct AWorkspace: Identifiable, Equatable {
     var zoomed = false
     var screenMode: DeskScreenMode?
     var viewport: ScrollingViewport?
+    var scrollingCapacity: Int?
     var id: String { name }
 }
 
@@ -228,7 +229,8 @@ final class ManagerClient: Sendable {
             return AWorkspace(name: $0.name, monitorId: $0.monitor, focused: $0.focused, visible: $0.visible,
                               rootLayout: $0.layout, session: session, groups: $0.groups, activeGroup: $0.activeGroup,
                               zoomed: $0.zoomed, screenMode: mode == .config ? nil : mode,
-                              viewport: hasScreenModes ? ScrollingViewport($0) : nil)
+                              viewport: hasScreenModes ? ScrollingViewport($0) : nil,
+                              scrollingCapacity: mode == .scrolling ? $0.scrollingCapacity : nil)
         }
         // A parked sibling must remain selectable. Never filter Airframe by CGWindow on-screen state.
         snap.windows = try state.windows.map { window in

@@ -39,6 +39,29 @@ struct ScrollingViewport: Equatable {
     }
 }
 
+/// Capacity is a workspace preference. The actual viewport can be smaller
+/// (for example two columns on a workspace set to show three). A stack still
+/// occupies a single column. Neither value can be inferred from window count.
+struct ScrollingColumns: Equatable {
+    static let choices = 1...5
+    let capacity: Int?
+    let viewport: ScrollingViewport?
+
+    init?(_ workspace: AWorkspace, in snapshot: Snapshot) {
+        guard workspace.screenMode == .scrolling, snapshot.capabilities.contains("scrolling-columns") else { return nil }
+        if let count = workspace.scrollingCapacity, !Self.choices.contains(count) { return nil }
+        capacity = workspace.scrollingCapacity
+        viewport = workspace.viewport
+    }
+
+    static func label(_ count: Int) -> String {
+        count == 1 ? "Show 1 column" : "Show \(count) columns"
+    }
+
+    var title: String { capacity.map(Self.label) ?? "Custom widths" }
+    var details: String { viewport.map { title + ". " + $0.label } ?? title }
+}
+
 /// A menu action is tied to the exact manager, desk and display mapping on
 /// which the menu opened. A missing focused display never means “all”.
 struct DeskScreenModeState: Equatable {
@@ -60,6 +83,7 @@ struct DeskScreenModeState: Equatable {
     let focusedDisplay: AMonitor?
     let workspace: String?
     let effectiveMode: DeskScreenMode?
+    let columns: ScrollingColumns?
     private let displays: [AMonitor]
 
     init?(_ snapshot: Snapshot) {
@@ -77,9 +101,11 @@ struct DeskScreenModeState: Equatable {
         if let current, current.session == picker.session, !current.name.isEmpty {
             workspace = current.name
             effectiveMode = current.screenMode
+            columns = ScrollingColumns(current, in: snapshot)
         } else {
             workspace = nil
             effectiveMode = nil
+            columns = nil
         }
     }
 
@@ -99,9 +125,14 @@ struct DeskScreenModeState: Equatable {
         }
     }
 
-    func command(_ mode: DeskScreenMode, scope: Scope) -> [String]? {
+    func command(_ mode: DeskScreenMode, scope: Scope, columns count: Int? = nil) -> [String]? {
         guard !picker.desks.suspended else { return nil }
         let args = ["desk", "mode", mode.rawValue]
+        if let count {
+            guard mode == .scrolling, scope == .workspace, let workspace, columns != nil,
+                  ScrollingColumns.choices.contains(count) else { return nil }
+            return args + ["--workspace", workspace, "--columns", String(count)]
+        }
         switch scope {
         case .workspace: return workspace.map { args + ["--workspace", $0] }
         case .focusedDisplay: return focusedDisplay.map { args + ["--monitor", String($0.id)] }
@@ -120,27 +151,50 @@ struct DeskScreenModeMenu: View {
         let shown = store.switchingDesk == nil ? state : DeskScreenModeState(store.displayedSnapshot)
         let title = shown?.title ?? "Screen mode"
         let active = shown?.effectiveMode
-        Menu {
-            choices(.workspace)
-            choices(.focusedDisplay)
-            choices(.deskDefault)
-        } label: {
-            Label(title, systemImage: active?.icon ?? "rectangle.3.group")
+        HStack(spacing: 6) {
+            Menu {
+                choices(.workspace)
+                choices(.focusedDisplay)
+                choices(.deskDefault)
+            } label: {
+                Label(title, systemImage: active?.icon ?? "rectangle.3.group")
+            }
+            .deskMenuStyle(accent: active == .scrolling)
+            .help("Workspace overrides take priority. A desk default replaces display overrides. Resetting the desk restores its configuration.")
+            .accessibilityLabel("Screen mode")
+            .accessibilityValue(shown?.workspace.map { $0 + " · " + (active?.title ?? "Screen mode") } ?? title)
+            if let shown, let columns = shown.columns, let workspace = shown.workspace {
+                columnMenu(columns, target: "\(workspace) on \(shown.picker.desks.active)")
+            }
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.visible)
-        .menuOrder(.fixed)
-        .font(.system(size: 12, weight: .semibold))
-        .foregroundStyle(.white)
-        .fixedSize()
-        .padding(.horizontal, 10)
-        .frame(height: 28)
-        .background(Capsule().fill(active == .scrolling ? Theme.accent.opacity(0.13) : Theme.line))
-        .overlay(Capsule().stroke(active == .scrolling ? Theme.accent.opacity(0.34) : Theme.line))
         .disabled(state.picker.desks.suspended || store.busyDesk != nil || store.awaitingSnapshot)
-        .help("Workspace overrides take priority. A desk default replaces display overrides. Resetting the desk restores its configuration.")
-        .accessibilityLabel("Screen mode")
-        .accessibilityValue(shown?.workspace.map { $0 + " · " + (active?.title ?? "Screen mode") } ?? title)
+    }
+
+    private func columnMenu(_ columns: ScrollingColumns, target: String) -> some View {
+        Menu {
+            Section("Visible columns · \(target)") {
+                ForEach(ScrollingColumns.choices, id: \.self) { count in
+                    let selected = columns.capacity == count
+                    Button {
+                        store.setScreenMode(.scrolling, scope: .workspace, columns: count, from: state)
+                    } label: {
+                        if selected {
+                            Label(ScrollingColumns.label(count), systemImage: "checkmark")
+                        } else {
+                            Text(ScrollingColumns.label(count))
+                        }
+                    }
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        } label: {
+            Text(columns.title)
+        }
+        .deskMenuStyle(accent: false)
+        .help("\(columns.details). Choose equal column widths for \(target). A stack counts as one column.")
+        .accessibilityLabel("Visible columns for \(target)")
+        .accessibilityValue(columns.details)
+        .accessibilityHint("Choose one to five equal columns. A stack counts as one column.")
     }
 
     @ViewBuilder private func choices(_ scope: DeskScreenModeState.Scope) -> some View {
@@ -158,6 +212,21 @@ struct DeskScreenModeMenu: View {
                 }
             }
         }
+    }
+}
+
+private extension View {
+    func deskMenuStyle(accent: Bool) -> some View {
+        menuStyle(.borderlessButton)
+            .menuIndicator(.visible)
+            .menuOrder(.fixed)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.white)
+            .fixedSize()
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(Capsule().fill(accent ? Theme.accent.opacity(0.13) : Theme.line))
+            .overlay(Capsule().stroke(accent ? Theme.accent.opacity(0.34) : Theme.line))
     }
 }
 

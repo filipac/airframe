@@ -122,7 +122,14 @@ private struct GroupFace: View {
                         BranchGlyph(group: group).padding(.leading, 3)
                     }
                 }
-                Text("\(index + 1)").font(.system(size: 11, weight: .semibold, design: .monospaced))
+                if group.windows.count > 1 {
+                    HStack(spacing: 5) {
+                        Text("×\(group.windows.count)").font(.system(size: 11, design: .monospaced))
+                        BranchGlyph(group: group)
+                    }
+                }
+                Text(group.windows.count > 1 ? "×\(group.windows.count)" : "\(index + 1)")
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
                 Color.clear.frame(width: 0)
             }
             if expanded { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 10)) }

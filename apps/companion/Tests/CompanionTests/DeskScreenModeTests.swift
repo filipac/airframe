@@ -5,7 +5,8 @@ import XCTest
 
 final class DeskScreenModeTests: XCTestCase {
     private static func desktop(focusedMode: String? = "scrolling", otherMode: String? = "tiling",
-                                revision: UInt64 = 10, suspended: Bool = false) -> DesktopSnapshot {
+                                revision: UInt64 = 10, suspended: Bool = false,
+                                capacity: Int? = 2, visible: Int = 2) -> DesktopSnapshot {
         var state = DeskPickerTests.state(active: "Studio", names: ["Home", "Work", "Studio"],
                                           suspended: suspended, revision: revision)
         state.monitors = [
@@ -16,7 +17,8 @@ final class DeskScreenModeTests: XCTestCase {
         state.workspaces = [
             .init(name: "C", monitor: 7, focused: true, visible: true, layout: "h_tiles",
                   groups: state.workspaces[0].groups, activeGroup: 0, zoomed: false,
-                  screenMode: focusedMode, scrollingFirst: 1, scrollingVisibleCount: 2, scrollingColumnCount: 5),
+                  screenMode: focusedMode, scrollingFirst: 1, scrollingVisibleCount: visible, scrollingColumnCount: 5,
+                  scrollingCapacity: capacity),
             .init(name: "Notes", monitor: 1, focused: false, visible: true, layout: "v_tiles",
                   groups: [], activeGroup: nil, zoomed: false, screenMode: otherMode),
             .init(name: "Archive", monitor: 7, focused: false, visible: false, layout: "h_tiles",
@@ -69,6 +71,81 @@ final class DeskScreenModeTests: XCTestCase {
         XCTAssertNil(range(-1, 2, 5))
         XCTAssertNil(range(4, 2, 5))
         XCTAssertNil(range(Int.max, Int.max, Int.max))
+    }
+
+    func testColumnMenuUsesCapacityEvenWhenViewportAndWindowCountsDiffer() throws {
+        let snapshot = Fixtures.airframeClient(Self.desktop(capacity: 4)).fetch()
+        let state = try XCTUnwrap(DeskScreenModeState(snapshot))
+        XCTAssertEqual(snapshot.windows.count, 3)
+        XCTAssertEqual(state.columns?.capacity, 4)
+        XCTAssertEqual(state.columns?.details, "Show 4 columns. Columns 2–3 of 5")
+        XCTAssertEqual(ScrollingColumns.label(1), "Show 1 column")
+        XCTAssertEqual(Array(ScrollingColumns.choices), [1, 2, 3, 4, 5])
+        for count in ScrollingColumns.choices {
+            XCTAssertEqual(state.command(.scrolling, scope: .workspace, columns: count),
+                           ["desk", "mode", "scrolling", "--workspace", "C", "--columns", String(count)])
+        }
+        let custom = Fixtures.airframeClient(Self.desktop(capacity: nil)).fetch()
+        let customized = try XCTUnwrap(DeskScreenModeState(custom))
+        XCTAssertEqual(customized.columns?.title, "Custom widths")
+        XCTAssertNil(customized.columns?.capacity)
+        XCTAssertNotNil(customized.command(.scrolling, scope: .workspace, columns: 3))
+    }
+
+    func testColumnActionNeverWidensItsTargetOrRunsOnLegacyManagers() throws {
+        let state = try XCTUnwrap(DeskScreenModeState(Self.snapshot()))
+        for count in [Int.min, -1, 0, 6, Int.max] {
+            XCTAssertNil(state.command(.scrolling, scope: .workspace, columns: count))
+        }
+        XCTAssertNil(state.command(.tiling, scope: .workspace, columns: 2))
+        XCTAssertNil(state.command(.config, scope: .workspace, columns: 2))
+        XCTAssertNil(state.command(.scrolling, scope: .focusedDisplay, columns: 2))
+        XCTAssertNil(state.command(.scrolling, scope: .deskDefault, columns: 2))
+        var old = Self.snapshot()
+        old.capabilities.remove("scrolling-columns")
+        let legacy = try XCTUnwrap(DeskScreenModeState(old))
+        XCTAssertNotNil(legacy.command(.tiling, scope: .workspace))
+        for snapshot in [old, Fixtures.airframeClient(Self.desktop(focusedMode: "tiling")).fetch(),
+                         Fixtures.airframeClient(Self.desktop(capacity: 0)).fetch()] {
+            let menu = try XCTUnwrap(DeskScreenModeState(snapshot))
+            XCTAssertNil(menu.columns)
+            XCTAssertNil(menu.command(.scrolling, scope: .workspace, columns: 2))
+        }
+        let suspended = Fixtures.airframeClient(Self.desktop(suspended: true)).fetch()
+        XCTAssertNil(DeskScreenModeState(suspended)?.command(.scrolling, scope: .workspace, columns: 2))
+    }
+
+    @MainActor
+    func testColumnCountUsesGuardedSelectionAndRefreshesTheViewport() throws {
+        let old = Self.snapshot()
+        let menu = try XCTUnwrap(DeskScreenModeState(old))
+        let fresh = try JSONEncoder().encode(Self.desktop(revision: 11, capacity: 3, visible: 3))
+        let sent = expectation(description: "one guarded command")
+        let done = expectation(description: "confirmed column preference")
+        let client = ManagerClient(detect: { .connected(Fixtures.airframe) }, send: { _, args in
+            XCTAssertEqual(args, ["snapshot", "--json"])
+            return Fixtures.reply(String(decoding: fresh, as: UTF8.self))
+        }, sendRevision: { session, args, revision in
+            XCTAssertEqual(session, Fixtures.airframe)
+            XCTAssertEqual(revision, 10)
+            XCTAssertEqual(args, ["desk", "mode", "scrolling", "--workspace", "C", "--columns", "3"])
+            sent.fulfill()
+            return Fixtures.reply("")
+        })
+        let store = Store(client: client, interactive: false)
+        store.apply(old)
+        store.didSelect = { _ in done.fulfill() }
+        store.setScreenMode(.scrolling, scope: .workspace, columns: 3, from: menu)
+        store.setScreenMode(.scrolling, scope: .workspace, columns: 5, from: menu)
+        XCTAssertEqual(store.busyDesk, "Studio")
+        XCTAssertEqual(store.displayedSnapshot, old)
+        wait(for: [sent, done], timeout: 2)
+        XCTAssertNil(store.busyDesk)
+        XCTAssertEqual(DeskScreenModeState(store.snap)?.columns?.details, "Show 3 columns. Columns 2–4 of 5")
+        XCTAssertNil(store.status?.error)
+        store.setScreenMode(.scrolling, scope: .workspace, columns: 1, from: menu)
+        XCTAssertNil(store.busyDesk)
+        XCTAssertNotNil(store.status?.error)
     }
 
     func testModeMenuRequiresGuardedAirframeAndNeverWidensMissingFocus() throws {
@@ -125,6 +202,7 @@ final class DeskScreenModeTests: XCTestCase {
         store.didSelect = { _ in done.fulfill() }
         store.selectDesk("Home", from: menu.picker)
         store.setScreenMode(.tiling, scope: .workspace, from: menu)
+        store.setScreenMode(.scrolling, scope: .workspace, columns: 2, from: menu)
         XCTAssertNil(store.changingScreenMode)
         wait(for: [done], timeout: 2)
         XCTAssertEqual(store.snap.desks?.active, "Home")
@@ -251,6 +329,7 @@ final class DeskScreenModeTests: XCTestCase {
         store.receive(.init(_event: "state-changed", instance: Fixtures.instance, revision: 12, windowId: 22),
                       from: Fixtures.airframe, visible: false)
         store.setScreenMode(.scrolling, scope: .deskDefault, from: current)
+        store.setScreenMode(.scrolling, scope: .workspace, columns: 3, from: current)
         store.apply(Fixtures.airframeClient(Self.desktop(revision: 12, suspended: true)).fetch())
         let suspended = try XCTUnwrap(DeskScreenModeState(store.snap))
         XCTAssertNil(suspended.command(.scrolling, scope: .focusedDisplay))
@@ -259,16 +338,52 @@ final class DeskScreenModeTests: XCTestCase {
         XCTAssertTrue(script.requests.isEmpty)
     }
 
+    /// Six windows in five columns. The two reference pages share a stack.
+    private static func tourDesktop(capacity: Int?) -> DesktopSnapshot {
+        let visible = capacity ?? 2
+        var state = desktop(capacity: capacity, visible: visible)
+        let apps = [
+            ("Safari", "com.apple.Safari", "Route references"),
+            ("Safari", "com.apple.Safari", "Elevation profile"),
+            ("Code", "com.microsoft.VSCodeInsiders", "RoutePlanner.swift"),
+            ("Notes", "com.apple.Notes", "Cycling route checklist"),
+            ("Maps", "com.apple.Maps", "Riverside loop"),
+            ("Terminal", "com.apple.Terminal", "Preview build"),
+        ]
+        state.windows = apps.enumerated().map { index, item in
+            .init(id: UInt64(21 + index), nativeId: nil, pid: Int32(100 + index), app: item.0,
+                  bundleId: item.1, title: item.2, workspace: "C", layout: index < 2 ? "v_tiles" : "h_tiles",
+                  fullscreen: false, suppressedByZoom: !(1...visible).contains(max(0, index - 1)))
+        }
+        state.focusedWindow = 23
+        let groups: [DesktopSnapshot.Group] = [[21, 22], [23], [24], [25], [26]].map { ids in
+            .init(windows: ids, recent: ids[0], layout: ids.count > 1 ? "v_tiles" : "window", weight: 1)
+        }
+        state.workspaces[0] = .init(name: "C", monitor: 7, focused: true, visible: true, layout: "h_tiles",
+                                    groups: groups, activeGroup: 1, zoomed: false, screenMode: "scrolling",
+                                    scrollingFirst: 1, scrollingVisibleCount: visible, scrollingColumnCount: groups.count,
+                                    scrollingCapacity: capacity)
+        return state
+    }
+
     @MainActor
     func testOptionalOffscreenModeRendering() throws {
         guard let directory = ProcessInfo.processInfo.environment["AIRFRAME_RENDER_FIXTURE"] else { return }
         _ = NSApplication.shared
         let store = Store(interactive: false)
         store.prepareForShow(Self.snapshot(), config: Config(mail: false, lemon: false))
-        for (name, width) in [("mixed", 1050), ("tiling", 1520)] {
-            if name == "tiling" { store.apply(Fixtures.airframeClient(Self.desktop(focusedMode: "tiling")).fetch()) }
+        store.pinned = ["C"]
+        let layouts: [(String, Int, Int, DesktopSnapshot)] = [
+            ("columns-narrow", 940, 720, Self.tourDesktop(capacity: 2)),
+            ("columns-two", 1280, 820, Self.tourDesktop(capacity: 2)),
+            ("columns-three", 1280, 820, Self.tourDesktop(capacity: 3)),
+            ("columns-custom", 1050, 800, Self.tourDesktop(capacity: nil)),
+            ("tiling", 1520, 755, Self.desktop(focusedMode: "tiling")),
+        ]
+        for (name, width, height, snapshot) in layouts {
+            store.apply(Fixtures.airframeClient(snapshot).fetch())
             let url = URL(fileURLWithPath: directory).appendingPathComponent(name + ".png")
-            renderOverlay(to: url.path, size: NSSize(width: width, height: 755), store: store)
+            renderOverlay(to: url.path, size: NSSize(width: width, height: height), store: store)
             XCTAssertGreaterThan(try Data(contentsOf: url).count, 1_000)
         }
     }
