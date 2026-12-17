@@ -164,6 +164,7 @@ extension Shell<any Command> {
             "trigger": .scalar(.string(config.switcher.trigger.rawValue)),
             "hold-ms": .scalar(.int(config.switcher.holdMS)),
             "placement": .scalar(.string(config.switcher.placement.rawValue)),
+            "scope": .scalar(.string(config.switcher.scope.rawValue)),
             "all-displays": .scalar(.bool(config.switcher.allDisplays)),
             "include-running-apps": .scalar(.bool(config.switcher.includeRunningApps)),
             "hide-windowless-apps": .array(config.switcher.hideWindowlessApps.map { .scalar(.string($0)) }),

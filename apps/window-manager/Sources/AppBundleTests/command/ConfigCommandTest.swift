@@ -82,7 +82,7 @@ struct ConfigCommandTest {
                 "effects.duration-ms", "effects.enabled", "effects.focus-color", "effects.motion", "mode",
                 "mode.main", "mode.main.binding", "mode.main.binding.alt-h", "show-reload-hud",
                 "startup-workspace", "switcher", "switcher.all-displays", "switcher.enabled", "switcher.hide-windowless-apps", "switcher.hold-ms",
-                "switcher.include-running-apps", "switcher.placement", "switcher.trigger",
+                "switcher.include-running-apps", "switcher.placement", "switcher.scope", "switcher.trigger",
             ].joined(separator: "\n")],
         )
     }
@@ -92,6 +92,13 @@ struct ConfigCommandTest {
         let result = await parseCommand("config --get switcher.hide-windowless-apps --json").cmdOrDie.run(.defaultEnv, .emptyStdin)
         assertEquals(result.exitCode.rawValue, 0)
         assertEquals(result.stdout, [JSONEncoder.aeroSpaceDefault.encodeToString(config.switcher.hideWindowlessApps)])
+    }
+
+    @Test func testGetWindowDeckScope() async {
+        config.switcher.scope = .all
+        let result = await parseCommand("config --get switcher.scope").cmdOrDie.run(.defaultEnv, .emptyStdin)
+        assertEquals(result.exitCode.rawValue, 0)
+        assertEquals(result.stdout, ["all"])
     }
 
     @Test func testGetRoot_complexObject_fails() async {
@@ -130,7 +137,7 @@ struct ConfigCommandTest {
             "switcher": .map([
                 "enabled": .scalar(.bool(false)), "hold-ms": .scalar(.int(1300)), "trigger": .scalar(.string("option")),
                 "placement": .scalar(.string("center")), "include-running-apps": .scalar(.bool(true)),
-                "all-displays": .scalar(.bool(false)), "hide-windowless-apps": .array([]),
+                "scope": .scalar(.string("workspace")), "all-displays": .scalar(.bool(false)), "hide-windowless-apps": .array([]),
             ]),
             "effects": .map([
                 "enabled": .scalar(.bool(true)), "motion": .scalar(.string("spring")),

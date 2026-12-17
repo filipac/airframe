@@ -62,6 +62,7 @@ enum ConfigChanges {
         setting("Window Deck shortcut", deck.trigger.label, next.trigger.label)
         setting("\(next.trigger.label) hold", deck.holdMS, next.holdMS, " ms")
         setting("Window Deck", deck.placement.rawValue, next.placement.rawValue)
+        setting("Window Deck ·", deck.scope.label, next.scope.label)
         toggle("Deck on all displays", deck.allDisplays, next.allDisplays)
         toggle("Show running apps", deck.includeRunningApps, next.includeRunningApps)
         if deck.hideWindowlessApps != next.hideWindowlessApps {

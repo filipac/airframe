@@ -8,9 +8,14 @@ struct WindowDeckConfig: Equatable, Sendable {
     }
     var trigger: Trigger = .option
     enum Placement: String { case center, right }
+    enum Scope: String, Sendable {
+        case workspace, all
+        var label: String { self == .workspace ? "Current workspace" : "All windows" }
+    }
     var enabled = false
     var holdMS = 1300
     var placement = Placement.center
+    var scope: Scope = .workspace
     var includeRunningApps = true
     var hideWindowlessApps: [String] = []
     var allDisplays = false
@@ -50,6 +55,9 @@ func parseWindowDeck(_ raw: OrderedJson, _ c: inout ConfigParserContext) -> Wind
             case "placement":
                 if let placement = value.asStringOrNil.flatMap(WindowDeckConfig.Placement.init(rawValue:)) { config.placement = placement }
                 else { c.errors.append(.init(field, "Expected 'center' or 'right'")) }
+            case "scope":
+                if let scope = value.asStringOrNil.flatMap(WindowDeckConfig.Scope.init(rawValue:)) { config.scope = scope }
+                else { c.errors.append(.init(field, "Expected 'workspace' or 'all'")) }
             case "include-running-apps":
                 config.includeRunningApps = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.includeRunningApps
             case "hide-windowless-apps":

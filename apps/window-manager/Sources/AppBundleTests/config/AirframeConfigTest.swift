@@ -13,6 +13,7 @@ struct AirframeConfigTest {
         #expect(template.errors.isEmpty)
         #expect(template.warnings.isEmpty)
         #expect(template.config.switcher.enabled)
+        #expect(template.config.switcher.scope == .workspace)
         #expect(template.config.switcher.hideWindowlessApps.isEmpty)
         #expect(template.config.startupWorkspace == "1")
         #expect(template.config.autoReloadConfig && template.config.showReloadHUD)
@@ -78,6 +79,34 @@ struct AirframeConfigTest {
         let custom = parseConfig("{switcher:{trigger:'option-command','hold-ms':75}}", json5: true)
         #expect(custom.errors.isEmpty && custom.config.switcher.holdMS == 75)
         #expect(!parseConfig("{switcher:{trigger:'cmd'}}", json5: true).errors.isEmpty)
+    }
+
+    @Test func windowDeckDefaultsToWorkspaceAndSupportsAllDesks() {
+        #expect(parseConfig("{}", json5: true).config.switcher.scope == .workspace)
+        #expect(parseConfig("{switcher:{enabled:true}}", json5: true).config.switcher.scope == .workspace)
+        let toml = parseConfig("[switcher]\nscope = 'all'")
+        #expect(toml.errors.isEmpty && toml.config.switcher.scope == .all)
+        for invalid in ["'desktop'", "''", "true", "42", "['all']"] {
+            let parsed = parseConfig("{switcher:{scope:\(invalid)}}", json5: true)
+            #expect(parsed.errors.first?.backtrace.description == "switcher.scope", "\(invalid)")
+        }
+    }
+
+    @Test func switchingDeckScopeAloneAppliesOnAutomaticReload() async {
+        let original = configUrl
+        let previous = config
+        defer { config = previous; configUrl = original }
+        let url = URL(filePath: "/tmp/airframe-test.json5")
+        let workspace = parseConfig("{switcher:{scope:'workspace'}}", json5: true).config
+        config = workspace
+        let all = Data("{switcher:{scope:'all'}}".utf8)
+        let applied = await reloadConfig_nonCancellable(forceConfigUrl: url, observed: all)
+        #expect(applied.isOk && applied.appliedChanges)
+        #expect(config.switcher.scope == .all)
+        #expect(ConfigChanges.describe(from: workspace, to: config) == ["Window Deck · Current workspace → All windows"])
+        let reset = await reloadConfig_nonCancellable(forceConfigUrl: url, observed: Data("{switcher:{}}".utf8))
+        #expect(reset.isOk && reset.appliedChanges)
+        #expect(config.switcher.scope == .workspace)
     }
 
     @Test func windowlessExclusionsMatchOnlyWholeNamesAndBundleIDs() {
