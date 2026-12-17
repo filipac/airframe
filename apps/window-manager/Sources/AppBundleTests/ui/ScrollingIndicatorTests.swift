@@ -1,0 +1,139 @@
+@testable import AppBundle
+import AppKit
+import Testing
+
+struct ScrollingIndicatorTests {
+    let display = CGRect(x: -1920, y: -140, width: 1920, height: 1040)
+    let state = ScrollingIndicatorState(first: 1, visible: 2, total: 5, focused: 2)
+
+    @Test func noOverlayForFittingOrInvalidLayouts() {
+        let invalid: [ScrollingIndicatorState] = [
+            .init(first: 0, visible: 0, total: 0, focused: 0),
+            .init(first: 0, visible: 1, total: 1, focused: 0),
+            .init(first: 0, visible: 3, total: 3, focused: 2),
+            .init(first: 0, visible: 0, total: 4, focused: 1),
+            .init(first: 3, visible: 2, total: 4, focused: 3),
+            .init(first: -1, visible: 1, total: 4, focused: 0),
+            .init(first: 2, visible: 1, total: 4, focused: 4),
+        ]
+        for item in invalid {
+            #expect(ScrollingIndicatorLayout(item, in: display) == nil)
+        }
+        for frame in [CGRect.null, .infinite, .zero, CGRect(x: 0, y: 0, width: 80, height: 40),
+                      CGRect(x: CGFloat.nan, y: 0, width: 1280, height: 800)] {
+            #expect(ScrollingIndicatorLayout(state, in: frame) == nil)
+        }
+    }
+
+    @Test func anchoredAboveDockOnItsOwnDisplayAtNegativeCoordinates() throws {
+        let layout = try #require(ScrollingIndicatorLayout(state, in: display))
+        #expect(layout.state.positions == "2–3")
+        #expect(layout.marks == 0..<5)
+        #expect(display.contains(layout.frame))
+        #expect(layout.frame.midX == display.midX && layout.frame.minY == display.minY + 8)
+        #expect(layout.frame.height == 32)
+        #expect(layout.frame.width < 230)
+        var frames = [layout.target(.step(-1))]
+        frames += layout.marks.map { layout.target(.select($0)) }
+        frames.append(layout.label)
+        frames.append(layout.target(.step(1)))
+        for frame in frames { #expect(layout.bounds.contains(frame)) }
+        for (a, b) in zip(frames, frames.dropFirst()) { #expect(a.maxX <= b.minX) }
+    }
+
+    @Test func longStripsKeepAbsoluteIndicesAndFixedWidth() throws {
+        for width: CGFloat in [240, 450, 3840] {
+            let screen = CGRect(x: 228, y: 2050, width: width, height: 1300)
+            var previous: CGRect?
+            for first in [0, 1, 8, 41, 98] {
+                let item = ScrollingIndicatorState(first: first, visible: 2, total: 100, focused: first + 1)
+                let layout = try #require(ScrollingIndicatorLayout(item, in: screen))
+                #expect(layout.marks.count <= 11 && layout.frame.width <= 360)
+                #expect(layout.marks.contains(first) && layout.marks.contains(first + 1))
+                #expect(layout.frame.width < width)
+                #expect(item.allows(.step(-1)) == (first > 0))
+                #expect(item.allows(.step(1)) == (first < 98))
+                #expect(!item.allows(.select(100)) && !item.allows(.select(-1)))
+                if let previous { #expect(previous == layout.frame) }
+                previous = layout.frame
+            }
+        }
+        let wide = ScrollingIndicatorState(first: 50, visible: 16, total: 240, focused: 65)
+        let layout = try #require(ScrollingIndicatorLayout(wide, in: display))
+        #expect(layout.marks.contains(65))
+    }
+
+    @Test func trackpadFiresOncePerHorizontalGestureAndIgnoresMomentum() {
+        var wheel = ScrollingIndicatorWheel()
+        #expect(wheel.receive(x: -10, y: 0, phase: .began, momentum: [], precise: true, time: 1) == nil)
+        #expect(wheel.receive(x: -12, y: 1, phase: .changed, momentum: [], precise: true, time: 1.1) == .step(1))
+        #expect(wheel.receive(x: -60, y: 1, phase: .changed, momentum: [], precise: true, time: 1.6) == nil)
+        #expect(wheel.receive(x: 0, y: 0, phase: .ended, momentum: [], precise: true, time: 1.7) == nil)
+        #expect(wheel.receive(x: -60, y: 1, phase: [], momentum: .changed, precise: true, time: 1.9) == nil)
+        #expect(wheel.receive(x: 24, y: 30, phase: .began, momentum: [], precise: true, time: 2) == nil)
+        #expect(wheel.receive(x: 24, y: 0, phase: .changed, momentum: [], precise: true, time: 2.1) == .step(-1))
+    }
+
+    @Test func horizontalMouseWheelTicksAreBounded() {
+        var wheel = ScrollingIndicatorWheel()
+        #expect(wheel.receive(x: 1, y: 0, phase: [], momentum: [], precise: false, time: 10) == .step(-1))
+        #expect(wheel.receive(x: 1, y: 0, phase: [], momentum: [], precise: false, time: 10.1) == nil)
+        #expect(wheel.receive(x: -1, y: 0, phase: [], momentum: [], precise: false, time: 10.2) == .step(1))
+    }
+
+    @MainActor
+    @Test func swappingHandlersKeepsTheGestureAndNeverRunsAStaleAction() throws {
+        let input = ScrollingIndicatorInput()
+        let layout = try #require(ScrollingIndicatorLayout(state, in: display))
+        var actions: [ScrollingIndicatorAction] = []
+        #expect(input.update(layout) { _ in Issue.record("Stale callback fired") })
+        #expect(input.wheel.receive(x: -12, y: 0, phase: .began, momentum: [], precise: true, time: 1) == nil)
+        #expect(!input.update(layout) { actions.append($0) })
+        let command = input.wheel.receive(x: -10, y: 0, phase: .changed, momentum: [], precise: true, time: 1.1)
+        input.perform(try #require(command))
+        let next = try #require(ScrollingIndicatorLayout(.init(first: 3, visible: 2, total: 5, focused: 3), in: display))
+        #expect(input.update(next) { actions.append($0) })
+        #expect(input.wheel.receive(x: -50, y: 0, phase: .changed, momentum: [], precise: true, time: 1.3) == nil)
+        input.perform(.step(1))
+        input.perform(.select(0))
+        input.hide()
+        input.perform(.step(-1))
+        #expect(actions == [.step(1), .select(0)])
+    }
+
+    @MainActor
+    @Test func drawCompactPillsOffscreen() throws {
+        let states: [ScrollingIndicatorState] = [
+            state,
+            .init(first: 0, visible: 1, total: 3, focused: 0),
+            .init(first: 13, visible: 3, total: 45, focused: 14),
+        ]
+        let image = try #require(unsafe NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 720, pixelsHigh: 288,
+                                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                                         isPlanar: false, colorSpaceName: .deviceRGB,
+                                                         bytesPerRow: 0, bitsPerPixel: 0))
+        let context = try #require(NSGraphicsContext(bitmapImageRep: image))
+        let previous = NSGraphicsContext.current
+        defer { NSGraphicsContext.current = previous }
+        NSGraphicsContext.current = context
+        context.cgContext.clear(CGRect(x: 0, y: 0, width: 720, height: 288))
+        context.cgContext.scaleBy(x: 2, y: 2)
+        for (i, state) in states.enumerated() {
+            let layout = try #require(ScrollingIndicatorLayout(state, in: display))
+            context.cgContext.saveGState()
+            context.cgContext.translateBy(x: (360 - layout.frame.width) / 2, y: 104 - CGFloat(i) * 48)
+            layout.draw(opaque: true)
+            context.cgContext.restoreGState()
+        }
+        #expect(image.colorAt(x: 2, y: 2)?.alphaComponent == 0)
+        for y in [48, 144, 240] {
+            #expect(image.colorAt(x: 360, y: y)?.alphaComponent == 1)
+            let colors = stride(from: 40, to: 680, by: 2).compactMap { image.colorAt(x: $0, y: y) }
+            #expect(colors.contains { $0.greenComponent > 0.9 && $0.redComponent < 0.6 })
+        }
+        if ProcessInfo.processInfo.environment["AIRFRAME_INDICATOR_FIXTURE"] == "1" {
+            let url = projectRoot.appending(path: ".build/scrolling-indicator.png")
+            try #require(image.representation(using: .png, properties: [:])).write(to: url)
+        }
+    }
+}

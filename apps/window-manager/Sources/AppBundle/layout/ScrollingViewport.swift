@@ -38,7 +38,7 @@ struct ScrollingGeometry {
         }
 
         // Keep the viewport still if the target already fits. Otherwise pan
-        // only as far as necessary, then fill a newly exposed trailing gap.
+        // only as far as necessary, then fill any room with adjacent columns.
         var start = max(0, min(first, focus))
         var end = focus + 1
         var used = widths[start..<end].reduce(0, +) + gap * CGFloat(focus - start)
@@ -51,11 +51,11 @@ struct ScrollingGeometry {
             used += widths[end] + gap
             end += 1
         }
-        if end == widths.count {
-            while start > 0, used + gap + widths[start - 1] <= limit {
-                start -= 1
-                used += widths[start] + gap
-            }
+        // A resize can free room for the previous column even while the next
+        // one is still too wide. Keep the order and never squeeze a neighbor.
+        while start > 0, used + gap + widths[start - 1] <= limit {
+            start -= 1
+            used += widths[start] + gap
         }
         range = start..<end
     }

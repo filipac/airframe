@@ -213,7 +213,10 @@ func layoutWorkspaces(enabled: Bool = TrayMenuModel.shared.isEnabled, afterInven
     let generation = layoutGeneration
     if !enabled {
         DeskActions.revealInactive()
-        if !isUnitTest { AirframeEffects.shared.reset() }
+        if !isUnitTest {
+            AirframeEffects.shared.reset()
+            ScrollingIndicators.reset()
+        }
         for workspace in Workspace.all {
             workspace.zoomedGroupContainer = nil
             workspace.centerFocusTarget = nil
@@ -284,6 +287,7 @@ func layoutWorkspaces(enabled: Bool = TrayMenuModel.shared.isEnabled, afterInven
     guard generation == layoutGeneration else { return }
     if !isUnitTest { AirframeEffects.shared.didLayout() }
     if afterInventory { DeskActions.didFinishNativeLayout() }
+    ScrollingIndicators.update(projections)
 }
 
 @MainActor

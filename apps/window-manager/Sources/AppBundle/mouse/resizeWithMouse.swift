@@ -70,8 +70,9 @@ func resizeWithMouse(_ window: Window) async throws {
             let viewport = zoom == nil ? window.nodeWorkspace?.scrollingViewport : nil
             let projected = zoom != nil || viewport != nil
             if let viewport, let index = viewport.columnIndex(of: window),
-               abs(rect.width - lastAppliedLayoutRect.width) > 5 {
-                let left = abs(rect.minX - lastAppliedLayoutRect.minX) > 5
+               abs(rect.width - lastAppliedLayoutRect.width) >= 1 {
+                // One point can decide whether a neighboring column fits.
+                let left = abs(rect.minX - lastAppliedLayoutRect.minX) >= 1
                 let divider = left ? lParent : rParent
                 if divider == nil || divider === viewport.root && viewport.isSplit {
                     let initial = window.getUserData(key: scrollingWidthBeforeResizeKey)

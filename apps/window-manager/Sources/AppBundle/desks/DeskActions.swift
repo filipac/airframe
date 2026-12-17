@@ -304,6 +304,7 @@ enum DeskActions {
             GroupDrag.shared.cancel()
             WindowDeck.shared.dismiss()
             AirframeEffects.shared.reset()
+            ScrollingIndicators.reset()
             for app in MacApp.allAppsMap.values { app.cancelPendingGeometry() }
         }
         name = target
@@ -437,6 +438,7 @@ enum DeskActions {
             GroupDrag.shared.cancel()
             WindowDeck.shared.dismiss()
             AirframeEffects.shared.reset()
+            ScrollingIndicators.reset()
             for app in MacApp.allAppsMap.values { app.cancelPendingGeometry() }
         }
         pendingChange?.cancel()
