@@ -46,7 +46,7 @@ For example, after checking that **3** has windows and **Z** is blank on this de
 | Desks | `airframe_switch_desk`, `airframe_send_to_desk` |
 | Layout | `airframe_arrange_window`, `airframe_set_layout`, `airframe_resize`, `airframe_balance` |
 
-There is no general command runner, shell tool or quit-apps tool. A native transfer through `airframe_send_to_desk` can change which macOS Space contains the focused window.
+There is no general command runner, shell tool or quit-apps tool. A native transfer through `airframe_send_to_desk` can change which macOS Space contains the selected window. Use its logical window ID from the current desktop snapshot.
 
 ## ChatGPT
 

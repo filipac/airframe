@@ -240,7 +240,7 @@ private let target = change(["window_id": "42"])
                     #expect(!sent.isError)
                     #expect(sent.structuredContent?.objectValue?["state"] == .string(after.token))
                     #expect(sent.structuredContent?.objectValue?["focused_window_id"] == "43")
-                    #expect(backend.calls.writes == [.init(args: ["desk", "send", "Home office"], session: manager, revision: 10)])
+                    #expect(backend.calls.writes == [.init(args: ["desk", "send", "--window-id", "42", "Home office"], session: manager, revision: 10)])
                 }
             } catch {
                 await client.disconnect()
@@ -304,7 +304,7 @@ private let target = change(["window_id": "42"])
             (.focusWindow, ["window_id": "42 --help"]),
             (.switchDesk, ["desk": "missing"]),
             (.sendToDesk, ["window_id": "42", "desk": "Work"]),
-            (.sendToDesk, ["window_id": "43", "desk": "Home office"]),
+            (.sendToDesk, ["window_id": "99", "desk": "Home office"]),
             (.sendToDesk, ["window_id": "42", "desk": "--help"]),
             (.sendToWorkspace, ["window_id": "42", "workspace": "missing"]),
             (.moveWorkspace, ["source": "missing", "destination": "3"]),
@@ -323,15 +323,27 @@ private let target = change(["window_id": "42"])
         #expect(backend.calls.writes.isEmpty)
         var disabled = desktop()
         disabled.desks = nil
-        var unfocused = desktop()
-        unfocused.focusedWindow = nil
-        for state in [disabled, unfocused, desktop(suspended: true)] {
+        for state in [disabled, desktop(suspended: true)] {
             let fake = FakeManager(snapshots: [.success(state)])
             let bridge = DesktopBridge(options: writable, backend: fake)
             let args = change(["window_id": "42", "desk": "Home office"])
             await #expect(throws: ToolError.self) { try await bridge.run(.sendToDesk, args) }
             #expect(fake.calls.writes.isEmpty)
         }
+    }
+
+    @Test func deskTransferTargetsAnIDEvenWithoutAFocusedWindowAndHandlesOlderManagers() throws {
+        var state = desktop()
+        state.focusedWindow = nil
+        let args = change(["window_id": "43", "desk": "Home office"])
+        #expect(try Action.sendToDesk.command(args, in: state) == ["desk", "send", "--window-id", "43", "Home office"])
+        let encoded = try JSONEncoder().encode(state.status)
+        var object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        object["capabilities"] = state.status.capabilities.filter { $0 != "desk-send-window" }
+        state.status = try JSONDecoder().decode(ManagerStatus.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(throws: ToolError.self) { try Action.sendToDesk.command(args, in: state) }
+        state.focusedWindow = 43
+        #expect(try Action.sendToDesk.command(args, in: state) == ["desk", "send", "Home office"])
     }
 
     @Test func staleRevisionRestartSuspensionAndRoleChangesDenyWrites() async {
@@ -465,7 +477,7 @@ private let target = change(["window_id": "42"])
             (.moveWorkspace, ["source": "C", "destination": "3"], ["move-workspace", "--workspace", "C", "--", "3"]),
             (.moveWorkspace, ["source": "B", "destination": "3"], ["move-workspace", "--workspace", "B", "--", "3"]),
             (.switchDesk, ["desk": "Home office"], ["desk", "select", "Home office"]),
-            (.sendToDesk, ["window_id": "42", "desk": "Home office"], ["desk", "send", "Home office"]),
+            (.sendToDesk, ["window_id": "43", "desk": "Home office"], ["desk", "send", "--window-id", "43", "Home office"]),
             (.sendToWorkspace, ["window_id": "42", "workspace": "B", "follow": true],
              ["move-node-to-workspace", "--window-id", "42", "--focus-follows-window", "--", "B"]),
             (.sendToMonitor, ["window_id": "42", "monitor_id": 2], ["move-node-to-monitor", "--window-id", "42", "--", "2"]),

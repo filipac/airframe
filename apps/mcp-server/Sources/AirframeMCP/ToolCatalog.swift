@@ -45,7 +45,7 @@ enum Action: String, CaseIterable, Sendable {
             case .switchWorkspace: "Show an existing Airframe workspace on its assigned monitor."
             case .moveWorkspace: "Move all windows, groups and zoom to a different empty workspace on the active desk. The focused window follows its layout. Moving a visible layout on the same display keeps it visible without taking focus from another display."
             case .switchDesk: "Switch all displays to a named Airframe desk. This changes every visible workspace. Never creates or relinks macOS Spaces."
-            case .sendToDesk: "Send the currently focused window to another desk without following it. This may move the window to the linked macOS Space. Focus the intended window first, then use its latest state and window ID."
+            case .sendToDesk: "Send the selected window to another desk without following it. Its workspace name stays the same. This may move the window to the linked macOS Space."
             case .sendToWorkspace: "Send a window to another existing workspace. Set follow to focus it there."
             case .sendToMonitor: "Move a window to a connected monitor by its one-based number."
             case .arrange: "Move a window, or swap or join neighboring tiles. Floating windows move 80 points per step."
@@ -181,12 +181,15 @@ enum Action: String, CaseIterable, Sendable {
                     throw ToolError("Unknown or unavailable desk.")
                 }
                 if self == .switchDesk { return ["desk", "select", name] }
-                // The manager's desk send operation acts on focus. Never turn a
-                // mismatched target into a focus change and a second operation.
-                guard let window, window.id == snapshot.focusedWindow else {
-                    throw ToolError("Focus the intended window first, then use the new state and its window ID.")
+                guard let window, name != desks.active else { throw ToolError("Select a window and a different desk.") }
+                if snapshot.status.capabilities.contains("desk-send-window") {
+                    return ["desk", "send"] + target + [name]
                 }
-                guard name != desks.active else { throw ToolError("The window is already on this desk.") }
+                // Earlier versions accept only the focused window. Never focus
+                // a different one to emulate an explicit target.
+                guard window.id == snapshot.focusedWindow else {
+                    throw ToolError("This manager needs the selected window to be focused first.")
+                }
                 return ["desk", "send", name]
             case .sendToWorkspace: return ["move-node-to-workspace"] + target + follow + ["--", workspace]
             case .sendToMonitor:
