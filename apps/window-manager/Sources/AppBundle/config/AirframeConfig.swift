@@ -134,6 +134,7 @@ func checkConfiguration() -> Never {
         print("  Hover preview · \(deck.hoverPreviewMS == 0 ? "off" : "\(deck.hoverPreviewMS) ms")")
         print("  Dock badges · \(deck.showBadges ? "on" : "off")")
     }
+    let execEnvironment = airframeExecEnvironment(effective.execConfig.envVariables)
     for mode in effective.modes.keys.sorted() {
         guard let bindings = effective.modes[mode]?.bindings else { continue }
         print("\(mode) · \(bindings.count) shortcuts")
@@ -145,7 +146,7 @@ func checkConfiguration() -> Never {
                     print("  Group Zoom · \(binding.descriptionWithKeyNotation)")
                 }
                 guard let exec = command as? ExecAndForgetCommand else { continue }
-                if let path = missingScript(in: exec.args.bashScript) {
+                if let path = missingScript(in: exec.args.bashScript, environment: execEnvironment) {
                     eprint("[WARNING] \(binding.descriptionWithKeyNotation) references missing script \(path)")
                 }
             }
@@ -157,7 +158,12 @@ func checkConfiguration() -> Never {
 }
 
 // Inspect only simple static paths. A config check must never evaluate a shell expression.
-func missingScript(in script: String) -> String? {
+func missingScript(in script: String, environment: [String: String] = [:]) -> String? {
+    // Match ExecAndForgetCommand. A legacy Companion binding uses our
+    // helper even on a new Mac with no standalone executable in ~/.local.
+    if let (url, _) = companionLaunch(script, environment: environment) {
+        return FileManager.default.isExecutableFile(atPath: url.path) ? nil : url.path
+    }
     let words = script.split(whereSeparator: \.isWhitespace).map(String.init)
     let path: String
     if words.count >= 4, words[0] == "cd", words[2] == "&&", words[3].hasPrefix("./") {

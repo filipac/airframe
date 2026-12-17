@@ -329,6 +329,17 @@ struct AirframeConfigTest {
         #expect(companionLaunch("aerospace-companion toggle", environment: [:]) == nil)
     }
 
+    @Test func doctorChecksTheCompanionThatAnExistingBindingActuallyLaunches() {
+        let missing = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).path
+        let bundled = ["AIRFRAME_COMPANION": "/usr/bin/true"]
+        for action in ["toggle", "browser"] {
+            let script = "~/.local/bin/aerospace-companion " + action
+            #expect(missingScript(in: script, environment: bundled) == nil)
+            #expect(missingScript(in: script, environment: ["AIRFRAME_COMPANION": missing]) == missing)
+        }
+        #expect(missingScript(in: missing + " toggle", environment: bundled) == missing)
+    }
+
     @Test func watcherFollowsAtomicReplacementRemovalAndInPlaceWrites() async throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
