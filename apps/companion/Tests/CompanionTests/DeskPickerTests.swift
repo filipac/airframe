@@ -68,12 +68,22 @@ final class DeskPickerTests: XCTestCase {
         store.hints = [21: "a"]
         store.pinned = ["C"]
         store.close = { XCTFail("Switching desks should leave the overlay open") }
+        let restored = expectation(description: "restore keyboard after refreshing the linked desk")
+        var slides = 0
+        store.beginLinkedDeskChange = { [weak store] in
+            slides += 1
+            return {
+                XCTAssertEqual(store?.snap.desks?.active, "Writing Room")
+                restored.fulfill()
+            }
+        }
         let done = expectation(description: "refreshed after switch")
         store.didSelect = { _ in done.fulfill() }
         store.handleShortcut(Key("[", .ctrl))
         XCTAssertEqual(store.switchingDesk, "Writing Room")
         store.handleShortcut(Key("]", .ctrl))
-        wait(for: [sent, done], timeout: 2)
+        wait(for: [sent, done, restored], timeout: 2)
+        XCTAssertEqual(slides, 1)
         XCTAssertNil(store.switchingDesk)
         XCTAssertEqual(store.snap.desks?.active, "Writing Room")
         XCTAssertTrue(store.marked.isEmpty && store.hints.isEmpty)

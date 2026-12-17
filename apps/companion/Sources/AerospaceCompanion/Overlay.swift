@@ -74,6 +74,7 @@ final class OverlayController: NSObject, NSWindowDelegate {
     private var keyMonitor: Any?
     private var poll: Timer?
     private var opening = false
+    private var slide: UUID?
     private var openAsBrowser = false
     private let events = ManagerEvents()
     private var tabTracker: Timer?
@@ -101,6 +102,17 @@ final class OverlayController: NSObject, NSWindowDelegate {
         panel.delegate = self
         panel.contentView = NSHostingView(rootView: OverlayView(store: store))
         store.close = { [weak self] in self?.hide() }
+        store.beginLinkedDeskChange = { [weak self] in
+            let id = UUID()
+            self?.slide = id
+            return { [weak self] in
+                guard let self, self.slide == id else { return }
+                self.slide = nil
+                guard self.panel.isVisible else { return }
+                if !self.panel.isKeyWindow { self.panel.makeKeyAndOrderFront(nil) }
+                self.store.revealFocused()
+            }
+        }
         store.reveal = { [weak self] content in
             // The workspace list is the leftmost scroll view. Centre the target in it, then report where it is.
             guard let self, let host = self.panel.contentView else { return nil }
@@ -214,6 +226,7 @@ final class OverlayController: NSObject, NSWindowDelegate {
     }
 
     func hide() {
+        slide = nil
         opening = false
         store.cancelOpen()
         guard isVisible else { return }
@@ -255,6 +268,8 @@ final class OverlayController: NSObject, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        hide()
+        // Mission Control moves keyboard focus while sliding between desktops.
+        // An explicit hide still invalidates the pending handoff immediately.
+        if slide == nil { hide() }
     }
 }

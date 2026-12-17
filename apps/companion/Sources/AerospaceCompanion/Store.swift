@@ -95,6 +95,9 @@ final class Store: ObservableObject {
     private let client: ManagerClient
     private let interactive: Bool
     var didSelect: ((ManagerSession?) -> Void)?
+    /// A native Space slide can resign the key panel before the new snapshot
+    /// arrives. Its lifetime can outlast switchingDesk, which events also reset.
+    var beginLinkedDeskChange: (() -> (@MainActor @Sendable () -> Void))?
     private var openSequence = 0
     private var lastEventRevision: UInt64?
     private var refreshing = false
@@ -469,6 +472,7 @@ final class Store: ObservableObject {
                   deskMove: WindowDeskMove? = nil, layoutMove: WorkspaceLayoutMove? = nil) {
         guard !awaitingSnapshot, busyDesk == nil, !commands.isEmpty,
               commands.allSatisfy({ !$0.isEmpty }), let session = snap.session else { return }
+        let finishSlide = selectingDesk != nil && snap.desks?.linked == true ? beginLinkedDeskChange?() : nil
         if let selectingDesk { switchingDesk = selectingDesk }
         if let deskMove { sendingWindow = deskMove }
         if closes { close() }
@@ -481,6 +485,7 @@ final class Store: ObservableObject {
             let result = client.execute(commands, on: session, expectedRevision: revision)
             let after = client.fetch(hideBackgroundTabs: hide)
             DispatchQueue.main.async {
+                defer { finishSlide?() }
                 guard self.snap.session == session else { return }
                 if let selectingDesk, self.switchingDesk == selectingDesk { self.switchingDesk = nil }
                 if let deskMove, self.sendingWindow == deskMove { self.sendingWindow = nil }
