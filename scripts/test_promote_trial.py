@@ -36,6 +36,11 @@ class TrialTests(OfflineTest):
         self.candidate.mkdir(parents=True)
         (self.current / "version").write_text("v1")
         (self.candidate / "version").write_text("v2")
+        for app, build in [(self.current, "12"), (self.candidate, "13")]:
+            (app / "Contents").mkdir()
+            (app / "Contents/Info.plist").write_bytes(plistlib.dumps({
+                "CFBundleShortVersionString": "0.2.3", "CFBundleVersion": build
+            }))
         self.base = "{\n  mode: 1,\n  // preserve this\n  key: 'T',\n}\n"
         self.profile.write_text(self.base)
         (self.stage / "source.json5").write_text(self.base)
@@ -49,6 +54,17 @@ class TrialTests(OfflineTest):
         self.assertEqual(self.profile.read_text(), expected)
         self.assertEqual((self.current / "version").read_text(), "v1")
         self.assertEqual((self.candidate / "version").read_text(), "v2")
+
+    def test_identifies_the_actual_candidate_even_if_both_versions_are_the_same(self):
+        with patch("sys.stdout", new_callable=StringIO) as message:
+            trial.promote(self.root, self.profile, check_only=True)
+            self.assertIn("Staged update · Airframe 0.2.3 · build 13", message.getvalue())
+        self.stage.rename(self.root / "inactive")
+        with patch("sys.stdout", new_callable=StringIO) as message:
+            trial.promote(self.root, self.profile, check_only=True)
+            self.assertIn("Current trial (no staged update) · Airframe 0.2.3 · build 12", message.getvalue())
+        self.stop_previous.assert_not_called()
+        self.launch.assert_not_called()
 
     def test_check_validates_without_activating(self):
         trial.promote(self.root, self.profile, check_only=True)

@@ -281,6 +281,13 @@ def promote(root, profile, check_only=False, *, restart=False):
                 raise RuntimeError("Configuration changed during validation. Run the trial again.")
         else:
             validate(current)
+
+        with (candidate / "Contents/Info.plist").open("rb") as file:
+            info = plistlib.load(file)
+        version = info.get("CFBundleShortVersionString", "?")
+        build = info.get("CFBundleVersion", "?")
+        source = "Staged update" if staged else "Current trial (no staged update)"
+        print(f"{source} · Airframe {version} · build {build}", flush=True)
         if check_only:
             print("Trial build and config passed. No activation requested.")
             return
