@@ -206,11 +206,16 @@ final class MacApp: AbstractApp {
         if policy == .skip { return }
         cancelFrame(windowId)
         requests[windowId] = request
+        // Both the immediate layout and the final animation task inherit the
+        // release event. Never use a temporary reposition on a Space restore.
+        let afterDrop: Bool
+        if case .groupDragEnded(let source) = refreshSessionEvent { afterDrop = source == windowId }
+        else { afterDrop = false }
         setFrameJobs[windowId] = withWindowAsync(windowId, .cancellable) { [axApp] window, job in
             if policy == .verify, let actual = try AppBundle::getAxRect(window: window, job: job),
                request.matches(actual) { return }
             try disableAnimations(app: axApp.threadGuarded, job) {
-                try setFrame(window, topLeft, size, job, recoverRightEdge: policy == .write)
+                try setFrame(window, topLeft, size, job, recoverRightEdge: policy == .write, afterDrop: afterDrop)
             }
         }
     }
@@ -574,19 +579,37 @@ struct FrameRequest: Sendable {
         return CGSize(width: target.width, height: target.height - 16)
     }
 
-    /// A right-hand tile can straddle a second display by a few points after
-    /// an animation. Some browsers then acknowledge size changes without
-    /// applying them. Check the display only after detecting that exact case.
+    /// AX can report success while constraining the bottom-right resize handle
+    /// to the adjacent screen. A drag can cross either edge by hundreds of
+    /// points, leaving BOTH dimensions wrong. Compute the smallest translation
+    /// that puts the old handle safely inside the destination before retrying.
     static func settlingOrigin(
-        at origin: Point, actual: CGSize, target: CGSize, displayAt: (CGPoint) -> CGRect?,
+        at origin: Point, actual: CGSize, target: CGSize, afterDrop: Bool = false,
+        displayAt: (CGPoint) -> CGRect?,
     ) -> Point? {
-        let excess = actual.width - target.width
-        guard (1...32).contains(excess), abs(actual.height - target.height) < 1 else { return nil }
+        let dx = actual.width - target.width
+        let dy = actual.height - target.height
+        if afterDrop {
+            guard dx >= 1 || dy >= 1 else { return nil }
+        } else {
+            // Keep the conservative right-edge correction for normal resizes.
+            guard (1...32).contains(dx), abs(dy) < 1 else { return nil }
+        }
         let frame = CGRect(origin: origin.asCGPoint, size: target)
         guard let display = displayAt(CGPoint(x: frame.midX, y: frame.midY)),
-              display.contains(frame), origin.x + actual.width > display.maxX else { return nil }
-        let shifted = Point(x: origin.x - ceil(excess) - 2, y: origin.y)
-        return shifted.x >= display.minX ? shifted : nil
+              display.contains(frame) else { return nil }
+        if !afterDrop {
+            guard origin.x + actual.width > display.maxX else { return nil }
+            let shifted = Point(x: origin.x - ceil(dx) - 2, y: origin.y)
+            return shifted.x >= display.minX ? shifted : nil
+        }
+        func inside(_ start: CGFloat, _ length: CGFloat, _ minEdge: CGFloat, _ maxEdge: CGFloat) -> CGFloat {
+            guard start + length >= maxEdge else { return start }
+            return max(minEdge, floor(maxEdge - length) - 2)
+        }
+        let shifted = Point(x: inside(origin.x, actual.width, display.minX, display.maxX),
+                            y: inside(origin.y, actual.height, display.minY, display.maxY))
+        return shifted == origin ? nil : shifted
     }
 
     func matches(_ actual: Rect) -> Bool {
@@ -660,7 +683,7 @@ private func displayBounds(at point: CGPoint) -> CGRect? {
 
 private func setFrame(
     _ window: AXUIElement, _ topLeft: Point?, _ size: CGSize?, _ job: RunLoopJob,
-    final: Bool = true, recoverRightEdge: Bool = false,
+    final: Bool = true, recoverRightEdge: Bool = false, afterDrop: Bool = false,
 ) throws {
     // Set size and then the position. The order is important https://github.com/nikitabobko/AeroSpace/issues/143
     //                                                        https://github.com/nikitabobko/AeroSpace/issues/335
@@ -670,24 +693,23 @@ private func setFrame(
     window.set(Ax.topLeftCornerAttr, topLeft)
     try job.checkCancellation()
     guard let size, window.set(Ax.sizeAttr, size), final else { return }
-    // A small reduction near the edge of a stacked screen can succeed in AX
-    // but leave the previous height in place. Correct only the settled size,
-    // with one bounded retry on the same AX queue. Never retry a large
-    // mismatch (e.g. minimum size), or read back intermediate animation frames.
+    // Only read back the final write. Never repeatedly fight an application's
+    // minimum size or interrupt a subsequent move with a delayed retry.
     guard let actual = window.get(Ax.sizeAttr) else { return }
-    if let inset = FrameRequest.settlingSize(actual: actual, target: size) {
+    if (recoverRightEdge || afterDrop),
+       let inside = FrameRequest.settlingOrigin(at: topLeft, actual: actual, target: size,
+                                                afterDrop: afterDrop, displayAt: displayBounds),
+       window.get(Ax.topLeftCornerAttr) == topLeft {
+        try job.checkCancellation()
+        guard window.set(Ax.topLeftCornerAttr, inside) else { return }
+        // Keep these synchronous on this window's AX queue. Once displaced,
+        // always put the origin back, even if a newer request cancels this job.
+        window.set(Ax.sizeAttr, size)
+        window.set(Ax.topLeftCornerAttr, topLeft)
+    } else if let inset = FrameRequest.settlingSize(actual: actual, target: size) {
         try job.checkCancellation()
         window.set(Ax.sizeAttr, inset)
         window.set(Ax.sizeAttr, size)
-    } else if recoverRightEdge,
-              let inside = FrameRequest.settlingOrigin(at: topLeft, actual: actual, target: size, displayAt: displayBounds),
-              window.get(Ax.topLeftCornerAttr) == topLeft {
-        // Only on a new target. A refused minimum size must not cause
-        // repeated moves on the subsequent AX notification or a Space swipe.
-        try job.checkCancellation()
-        guard window.set(Ax.topLeftCornerAttr, inside) else { return }
-        window.set(Ax.sizeAttr, size)
-        window.set(Ax.topLeftCornerAttr, topLeft)
     }
 }
 

@@ -107,6 +107,47 @@ struct AirframeEffectsTest {
         }
     }
 
+    @Test func releasedWindowRecoversAtTheBottomAndRightSeamsOfA4KDisplay() {
+        let display = CGRect(x: 0, y: 0, width: 3840, height: 2160)
+        // The lower monitor ends at x=2938 and the Retina monitor at y=1701.
+        // In each case AX accepted the target origin but kept the wrong size.
+        let cases: [(CGRect, CGSize, CGPoint)] = [
+            (CGRect(x: 7, y: 1100, width: 3826, height: 1055), CGSize(width: 2931, height: 1194), CGPoint(x: 7, y: 964)),
+            (CGRect(x: 1924, y: 37, width: 1909, height: 2118), CGSize(width: 1988, height: 1664), CGPoint(x: 1850, y: 37)),
+            (CGRect(x: 1924, y: 1100, width: 1909, height: 1055), CGSize(width: 1418, height: 1125), CGPoint(x: 1924, y: 1033)),
+            (CGRect(x: 1924, y: 1100, width: 1909, height: 1055), CGSize(width: 2040, height: 1360), CGPoint(x: 1798, y: 798)),
+        ]
+        for (frame, actual, safe) in cases {
+            for offset in [CGPoint.zero, CGPoint(x: -3840, y: -1080)] {
+                let area = display.offsetBy(dx: offset.x, dy: offset.y)
+                let tile = frame.offsetBy(dx: offset.x, dy: offset.y)
+                let inside = FrameRequest.settlingOrigin(at: tile.origin.asMyPoint, actual: actual, target: tile.size, afterDrop: true) {
+                    #expect(area.contains($0))
+                    return area
+                }
+                #expect(inside == Point(x: safe.x + offset.x, y: safe.y + offset.y))
+                if let inside { #expect(area.contains(CGRect(origin: inside.asCGPoint, size: actual))) }
+            }
+        }
+    }
+
+    @Test func noTemporaryMoveForAnExactOrConstrainedInteriorDrop() {
+        let display = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let size = CGSize(width: 800, height: 500)
+        for actual in [size, CGSize(width: 800.5, height: 500.5), CGSize(width: 680, height: 411)] {
+            let inside = FrameRequest.settlingOrigin(at: Point(x: 1120, y: 580), actual: actual, target: size, afterDrop: true) { _ in
+                Issue.record("Matching or undersized windows need no display lookup")
+                return nil
+            }
+            #expect(inside == nil)
+        }
+        let large = CGSize(width: 920, height: 650)
+        for origin in [Point(x: 0, y: 28), Point(x: 1121, y: 580)] {
+            #expect(FrameRequest.settlingOrigin(at: origin, actual: large, target: size, afterDrop: true, displayAt: { _ in display }) == nil)
+        }
+        #expect(FrameRequest.settlingOrigin(at: Point(x: 1120, y: 580), actual: large, target: size, afterDrop: true, displayAt: { _ in nil }) == nil)
+    }
+
     @Test func restoringASpaceComparesActualGeometryEvenAfterClearingTheFrameCache() {
         let target = Rect(topLeftX: -3812, topLeftY: 23, width: 1892, height: 1900)
         let request = FrameRequest(native: 7, topLeft: target.topLeftCorner, size: target.size)
