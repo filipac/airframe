@@ -294,9 +294,10 @@ final class WindowDeck: NSObject {
         guard let snapshot = inventory.snapshot else { dismiss(); return }
         let screens = NSScreen.screens
         let display = snapshot.monitors.first { $0.id == snapshot.focusedMonitor }
-        let index = (display?.screenIndex ?? 0) - 1
-        let focused = screens.indices.contains(index) ? screens[index] : NSScreen.main
-        guard let focused else { dismiss(); return }
+        let location = NSEvent.mouseLocation
+        let index = WindowDeckPointer.screenIndex(at: location, in: screens.map(\.frame),
+                                                  fallback: (display?.screenIndex ?? 0) - 1)
+        guard let primary = index.map({ screens[$0] }) ?? NSScreen.main else { dismiss(); return }
         presentationID += 1
         let token = presentationID
         scope = trigger.initialScope
@@ -324,8 +325,8 @@ final class WindowDeck: NSObject {
         }
         readApplications()
         refreshEntries()
-        pointer.anchor = NSEvent.mouseLocation
-        for screen in settings.allDisplays ? screens : [focused] {
+        pointer.anchor = location
+        for screen in settings.allDisplays ? screens : [primary] {
             let panel = WindowDeckPanel(
                 screen: screen, isRail: settings.placement == .right, trigger: trigger.mode,
                 quit: quit, entries: entries, selection: selection.id,
@@ -361,7 +362,7 @@ final class WindowDeck: NSObject {
                 self.perform(self.trigger.confirm())
             }
             panels.append(panel)
-            if screen === focused { keyboardPanel = panel }
+            if screen === primary { keyboardPanel = panel }
         }
         if keyboardPanel == nil { keyboardPanel = panels.first }
         watchVisiblePanel()

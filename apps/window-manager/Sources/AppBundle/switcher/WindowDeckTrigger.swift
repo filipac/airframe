@@ -216,6 +216,13 @@ struct WindowDeckSelection {
 struct WindowDeckPointer {
     var anchor: CGPoint = .zero
 
+    /// NSEvent and NSScreen use the same unflipped AppKit coordinates.
+    /// Include the menu bar and the top (not bottom) edge of stacked screens.
+    static func screenIndex(at point: CGPoint, in frames: [CGRect], fallback: Int) -> Int? {
+        if let index = frames.firstIndex(where: { NSMouseInRect(point, $0, false) }) { return index }
+        return frames.indices.contains(fallback) ? fallback : nil
+    }
+
     /// A newly drawn row under the pointer isn't a choice. Ignore sub-pixel jitter and
     /// callbacks from other panels, including ones triggered by keyboard-driven scrolling.
     mutating func moved(to location: CGPoint, in frame: CGRect) -> Bool {

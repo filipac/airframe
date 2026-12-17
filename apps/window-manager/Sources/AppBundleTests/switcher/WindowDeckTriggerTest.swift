@@ -3,6 +3,28 @@ import AppKit
 import Testing
 
 struct WindowDeckTriggerTest {
+    @Test func bothHoldsPresentAtThePointerAcrossStackedAndOffsetDisplays() {
+        let screens = [
+            CGRect(x: 0, y: 0, width: 3840, height: 2160),
+            CGRect(x: 3840, y: 459, width: 2056, height: 1329),
+            CGRect(x: 1018, y: -1080, width: 1920, height: 1080),
+            CGRect(x: -1920, y: 316, width: 1920, height: 1080),
+        ]
+        for fallback in [-1, 0, 1, 2, 3] {
+            for (index, frame) in screens.enumerated() {
+                let point = CGPoint(x: frame.midX, y: frame.midY)
+                #expect(WindowDeckPointer.screenIndex(at: point, in: screens, fallback: fallback) == index)
+            }
+        }
+        #expect(WindowDeckPointer.screenIndex(at: CGPoint(x: 3840, y: 700), in: screens, fallback: 0) == 1)
+        #expect(WindowDeckPointer.screenIndex(at: CGPoint(x: 1200, y: 0), in: screens, fallback: 0) == 2)
+        #expect(WindowDeckPointer.screenIndex(at: CGPoint(x: 1, y: 2160), in: screens, fallback: 1) == 0)
+        let gap = CGPoint(x: -50, y: -20)
+        #expect(WindowDeckPointer.screenIndex(at: gap, in: screens, fallback: 2) == 2)
+        #expect(WindowDeckPointer.screenIndex(at: gap, in: screens, fallback: 8) == nil)
+        #expect(WindowDeckPointer.screenIndex(at: gap, in: [], fallback: 0) == nil)
+    }
+
     @MainActor
     @Test func currentDeskCanBeThePrimaryScopeInBothFormats() {
         let json = parseConfig("{switcher:{scope:'desk'}}", json5: true)
