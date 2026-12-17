@@ -9,6 +9,7 @@ final class AgentTerminal: NSObject {
     private static let sessionKey = "airframe.agentTerminal.session"
     private static let namesKey = "airframe.agentTerminal.tabNames"
     private static let tabsKey = "airframe.agentTerminal.tabs"
+    private static let attentionKey = "airframe.agentTerminal.attention"
     private static let routingKey = "airframe.agentTerminal.routing"
     private let strip = AgentTerminalTabStrip()
     private let shortcuts = AgentTerminalShortcuts()
@@ -80,12 +81,18 @@ final class AgentTerminal: NSObject {
             let routing = defaults.data(forKey: Self.routingKey).flatMap {
                 try? JSONDecoder().decode(AgentTerminalRouting.self, from: $0)
             } ?? AgentTerminalRouting()
-            tabs = AgentTerminalTabs(order: order, selected: saved, names: names, routing: routing)
+            let attention = defaults.data(forKey: Self.attentionKey).flatMap {
+                try? JSONDecoder().decode(AgentTerminalAttention.self, from: $0)
+            } ?? AgentTerminalAttention()
+            tabs = AgentTerminalTabs(order: order, selected: saved, names: names, routing: routing, attention: attention)
+            if attention != tabs.attention { saveAttention() }
             reconnect()
             syncExitObservers()
             strip.onClose = { [weak self] in self?.closeKey(.prompt) }
             strip.onRespond = { [weak self] in self?.closeKey($0 ? .confirm : .cancel) }
             strip.onRename = { [weak self] in self?.renameTab(at: $0) }
+            strip.onCopyID = { [weak self] in self?.copySession(at: $0) }
+            strip.onClear = { [weak self] in _ = self?.report(.clear, tab: .index($0)) }
             strip.onPin = { [weak self] in self?.pinTab(at: $0, to: $1) }
             strip.onNew = { [weak self] in self?.request(.newTab) }
             strip.onSelect = { [weak self] in self?.request(.select($0)) }
@@ -148,6 +155,7 @@ final class AgentTerminal: NSObject {
         syncExitObservers()
         watchConfiguration()
         let defaults = UserDefaults.standard
+        saveAttention()
         if let data = try? JSONEncoder().encode(tabs.routing) { defaults.set(data, forKey: Self.routingKey) }
         if let data = try? JSONEncoder().encode(tabs.names) { defaults.set(data, forKey: Self.namesKey) }
         if let data = try? JSONEncoder().encode(tabs.order) { defaults.set(data, forKey: Self.tabsKey) }
@@ -315,15 +323,56 @@ final class AgentTerminal: NSObject {
         refreshStrip()
     }
 
+    var waitingCount: Int {
+        guard configured, !DeskActions.suspended else { return 0 }
+        return tabs.waiting(in: .current).count
+    }
+
+    private func saveAttention() {
+        if let data = try? JSONEncoder().encode(tabs.attention) {
+            UserDefaults.standard.set(data, forKey: Self.attentionKey)
+        }
+        updateWaitingCount()
+    }
+
+    func updateWaitingCount() {
+        let count = waitingCount
+        let model = TrayMenuModel.shared
+        if model.waitingAgents != count { model.waitingAgents = count }
+    }
+
+    private func copySession(at index: Int) {
+        guard tabs.order.indices.contains(index) else { return }
+        tabs.attention.session(tabs.order[index])?.uuidString.copyToClipboard()
+    }
+
+    func report(_ signal: AgentSignal, tab: AgentTerminalCmdArgs.Tab?) -> String? {
+        guard let tab else { return "Run inside a new Agent Terminal tab or add --tab with its number or copied session ID." }
+        guard configured, let id = tabs.attention.resolve(tab, in: tabs.order), Self.application(for: id) != nil else {
+            return "That Agent Terminal tab is no longer available."
+        }
+        let previous = tabs.attention[id]
+        tabs.attention.report(signal, for: id)
+        if tabs.attention[id] != previous {
+            saveAttention()
+            if !transitioning && displayed != nil { refreshStrip() }
+        }
+        return nil
+    }
+
     private func refreshStrip() {
         guard configured, permitted, let display, let displayed, let selected = tabs.index else {
             strip.hide()
             return
         }
         var pins: [Int: AgentTerminalPin] = [:]
-        for (index, id) in tabs.order.enumerated() { pins[index] = tabs.routing.pins[id] }
+        var signals: [Int: AgentSignal] = [:]
+        for (index, id) in tabs.order.enumerated() {
+            pins[index] = tabs.routing.pins[id]
+            signals[index] = tabs.attention[id]
+        }
         let visible = strip.show(above: displayed, in: display.bounds, titles: tabs.titles,
-                                 selected: selected, pins: pins, confirming: isConfirmingClose)
+                                 selected: selected, pins: pins, signals: signals, confirming: isConfirmingClose)
         if !visible, isConfirmingClose {
             closePrompt = nil
             ConfigReloadHUD.shared.show(title: "Agent Terminal",
@@ -445,6 +494,12 @@ final class AgentTerminal: NSObject {
         options.createsNewApplicationInstance = true
         options.allowsRunningApplicationSubstitution = false
         options.addsToRecentItems = false
+        let session = UUID()
+        var environment = ["AIRFRAME_AGENT_TAB": session.uuidString]
+        if let bin = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("airframe") {
+            environment["AIRFRAME_CLI"] = bin.path
+        }
+        options.environment = environment
         options.arguments = AgentTerminalIdentity.arguments(initial: initial, screen: screen)
         let existing = Set(NSRunningApplication.runningApplications(withBundleIdentifier: AgentTerminalIdentity.bundleID)
             .map(\.processIdentifier))
@@ -458,6 +513,7 @@ final class AgentTerminal: NSObject {
             }
             // No initial window is launched. Only after recording ownership do
             // we open the private Quick Terminal, so the tiler cannot claim it.
+            tabs.attention.register(id, session: session)
             if let pin = tabs.pinForNewTab(in: context) { tabs.routing.pin(id, to: pin) }
             attach(application, owner: id)
             return nil
@@ -469,6 +525,7 @@ final class AgentTerminal: NSObject {
     func toggle(_ action: AgentTerminalAction = .toggle) async -> String? {
         guard permitted, !DeskActions.suspended else { return "Enable Airframe with Accessibility on an ordinary desktop first." }
         guard !transitioning else { return "The agent terminal is still switching." }
+        if case .status = action { return "A status update needs a terminal session." }
         if action == .rename {
             guard let index = tabs.index, displayed != nil else { return "Show the terminal before renaming a tab." }
             renameTab(at: index)
@@ -483,6 +540,7 @@ final class AgentTerminal: NSObject {
         if action == .reloadConfig { return await reloadConfiguration() }
         let context = AgentTerminalContext.current
         let next = tabs.target(action, in: context)
+        if action == .nextWaiting, next == nil { return "No agents are waiting for input here." }
         if case .select = action, next == nil { return "That terminal tab is no longer available." }
         if action == .newTab, tabs.order.count >= AgentTerminalTabs.limit { return "All nine terminal tabs are in use." }
         if (action == .next || action == .prev), next == nil, !tabs.order.isEmpty {

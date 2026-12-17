@@ -80,6 +80,7 @@ extension AgentTerminalTabs {
     /// belonging to a different job, as does automatic selection on close.
     func target(_ action: AgentTerminalAction, in context: AgentTerminalContext) -> AgentTerminalIdentity? {
         if action == .toggle { return opening(in: context) }
+        if action == .nextWaiting { return nextWaiting(in: context) }
         guard action == .next || action == .prev, let index else { return target(action) }
         let step = action == .next ? 1 : -1
         for offset in 1...order.count {

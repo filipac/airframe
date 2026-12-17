@@ -145,6 +145,7 @@ private func newConnection(_ connection: NWConnection) async { // todo add exit 
                     await Result {
                         if command is ListModesCommand || command is ListMonitorsCommand ||
                             command is ListWorkspacesCommand || command is ListWindowsCommand || command is ConfigCommand ||
+                            (command as? AgentTerminalCommand)?.args.reportsStatus == true ||
                             (command as? DeskCommand)?.args.action.val == .list {
                             return await executeRequest(command, request)
                         }

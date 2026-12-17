@@ -7,6 +7,7 @@ public final class TrayMenuModel: ObservableObject {
     private init() {}
 
     @Published var trayText: String = ""
+    @Published var waitingAgents: Int = 0
     @Published var trayItems: [TrayItem] = []
     @Published var isEnabled: Bool = true
     @Published var workspaces: [WorkspaceViewModel] = []
@@ -25,6 +26,7 @@ enum AxPermissionStatus: Equatable {
 
 @MainActor func updateTrayText() {
     let model = TrayMenuModel.shared
+    AgentTerminal.shared.updateWaitingCount()
     let focus = globalFocus
     let overview = GroupOverview(focus.workspace)
     let desks = DeskActions.state

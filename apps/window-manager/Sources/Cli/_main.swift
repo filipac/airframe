@@ -146,7 +146,11 @@ struct Main {
             exit(EXIT_CODE_ZERO) // Should not reach here
         }
 
-        let ans = await run(connection, args, stdin: stdin, windowId: windowId, workspace: workspace, failExitCode: failExitCode)
+        let reporter = (parsedArgs as? AgentTerminalCmdArgs)?.reportingArguments(
+            session: ProcessInfo.processInfo.environment["AIRFRAME_AGENT_TAB"]
+        ) ?? []
+        let requestArgs = reporter.isEmpty ? args : (args.toArray() + reporter).slice
+        let ans = await run(connection, requestArgs, stdin: stdin, windowId: windowId, workspace: workspace, failExitCode: failExitCode)
 
         if !ans.stdout.isEmpty { print(ans.stdout) }
         if !ans.stderr.isEmpty { eprint(ans.stderr) }

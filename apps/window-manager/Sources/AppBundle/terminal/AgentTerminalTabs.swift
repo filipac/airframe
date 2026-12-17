@@ -12,15 +12,19 @@ struct AgentTerminalTabs {
     private(set) var selected: AgentTerminalIdentity?
 
     private(set) var names: [AgentTerminalIdentity: String] = [:]
+    var attention: AgentTerminalAttention
     var routing: AgentTerminalRouting
 
     init(order: [AgentTerminalIdentity] = [], selected: AgentTerminalIdentity? = nil,
-         names: [AgentTerminalIdentity: String] = [:], routing: AgentTerminalRouting = .init()) {
+         names: [AgentTerminalIdentity: String] = [:], routing: AgentTerminalRouting = .init(),
+         attention: AgentTerminalAttention = .init()) {
+        self.attention = attention
         self.routing = routing
         for owner in order where self.order.count < Self.limit && !self.order.contains(owner) {
             self.order.append(owner)
         }
         self.routing.prune(to: self.order)
+        self.attention.reconcile(self.order)
         for (id, name) in names { rename(id, to: name) }
         self.selected = selected.flatMap { self.order.contains($0) ? $0 : nil } ?? self.order.first
     }
@@ -41,6 +45,7 @@ struct AgentTerminalTabs {
         if !order.contains(owner) {
             guard order.count < Self.limit else { return }
             order.append(owner)
+            attention.reconcile(order)
         }
         selected = owner
     }
@@ -51,6 +56,7 @@ struct AgentTerminalTabs {
         order.removeAll { !isAlive($0) }
         names = names.filter { order.contains($0.key) }
         routing.prune(to: order)
+        attention.reconcile(order)
         if index == nil {
             let neighbors = previous.dropFirst(oldIndex) + previous.prefix(oldIndex).reversed()
             selected = neighbors.first { id in
@@ -63,7 +69,7 @@ struct AgentTerminalTabs {
         guard let index else { return nil }
         switch action {
             case .toggle, .rename: return selected
-            case .newTab, .reloadConfig: return nil
+            case .newTab, .reloadConfig, .nextWaiting, .status: return nil
             case .next: return order[(index + 1) % order.count]
             case .prev: return order[(index + order.count - 1) % order.count]
             case .select(let position): return order.indices.contains(position) ? order[position] : nil

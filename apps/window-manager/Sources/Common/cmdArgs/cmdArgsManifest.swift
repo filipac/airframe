@@ -63,7 +63,7 @@ func initSubcommands() -> [String: any SubCommandParserProtocol] {
     for kind in CmdKind.allCases {
         switch kind {
             case .agentTerminal:
-                result[kind.rawValue] = SubCommandParser(AgentTerminalCmdArgs.init)
+                result[kind.rawValue] = SubCommandParser(parseAgentTerminalCmdArgs)
             case .balanceSizes:
                 result[kind.rawValue] = SubCommandParser(BalanceSizesCmdArgs.init)
             case .centerFocus:

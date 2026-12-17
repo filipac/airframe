@@ -9,7 +9,13 @@ struct AgentTerminalCommand: Command {
               TrayMenuModel.shared.isEnabled, !DeskActions.suspended else {
             return .fail(io.err("Agent Terminal requires an active Airframe desktop."))
         }
-        guard let issue = await AgentTerminal.shared.toggle(args.action) else { return .succ }
+        let issue: String?
+        if case .status(let signal) = args.action {
+            issue = AgentTerminal.shared.report(signal, tab: args.tab)
+        } else {
+            issue = await AgentTerminal.shared.toggle(args.action)
+        }
+        guard let issue else { return .succ }
         if case .hotkeyBinding = refreshSessionEvent {
             ConfigReloadHUD.shared.show(title: "Agent Terminal", details: [issue], isError: true)
         }

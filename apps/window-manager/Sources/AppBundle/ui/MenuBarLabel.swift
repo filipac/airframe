@@ -40,6 +40,12 @@ struct MenuBarLabel: View {
 
     var menuBarContent: some View {
         return HStack(spacing: hStackSpacing) {
+            if viewModel.waitingAgents > 0 {
+                Image(systemName: "\(viewModel.waitingAgents).circle.fill")
+                    .resizable().scaledToFit().foregroundStyle(finalColor)
+                    .frame(width: itemSize - 6, height: itemSize - 6)
+                    .accessibilityLabel("\(viewModel.waitingAgents) waiting for input")
+            }
             if viewModel.lastReloadConfigContainedWarnings {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .resizable()

@@ -85,6 +85,11 @@
 
   // 05   Agent Terminal  ──────────────────────────────────────────────────────
   // ⌥ + backtick   Show or hide a dedicated Ghostty session above your tiles.
+  // ⌥ ⇧ + backtick   Jump to the next agent asking for input here.
+  // Right-click to pin a tab to the current desk or workspace, or share it.
+  // A hook in a new tab can report status without taking focus.
+  //   "$AIRFRAME_CLI" agent-terminal status needs-input
+  // Other states are done, failed and clear. No shell output is read.
   // ⌘T   New tab. Use ⌃Tab or ⌘1…9 to switch. ⌘W asks before closing a tab.
   // ⌘⇧R  Rename a tab. Clear its name to restore the number.
   // The panel stays centered. Each display remembers its own size.
@@ -145,6 +150,7 @@
 
         // The Airframe bundle includes both companion views.
         'alt-backtick':            'agent-terminal',
+        'alt-shift-backtick':      'agent-terminal next-waiting',
         'alt-enter':               'exec-and-forget aerospace-companion toggle',
         'alt-shift-enter':         'exec-and-forget aerospace-companion browser',
 

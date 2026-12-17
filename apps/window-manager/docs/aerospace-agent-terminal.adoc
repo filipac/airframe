@@ -8,7 +8,8 @@ include::util/man-attributes.adoc[]
 == Synopsis
 [verse]
 // tag::synopsis[]
-aerospace agent-terminal [-h|--help] [new-tab|next|prev|1..9|rename|reload-config]
+aerospace agent-terminal [-h|--help] [new-tab|next|prev|next-waiting|1..9|rename|reload-config]
+aerospace agent-terminal status (needs-input|done|failed|clear) [--tab <number-or-id>]
 
 // end::synopsis[]
 
@@ -31,4 +32,15 @@ Double-click a tab or use Command-Shift-R to rename it. Clear the name to restor
 the numbered label. A name lasts as long as that Ghostty session.
 Use Command-W or the close button and confirm to end only the selected tab.
 Use reload-config to request a Ghostty configuration reload in every agent tab.
+
+
+Right-click a tab to pin it to the current desk or workspace, or share it.
+Opening the panel recalls a matching shell. Switching desks while typing does
+not change the visible shell.
+
+Use status in an agent hook to mark the calling tab without raising it.
+New shells inherit AIRFRAME_AGENT_TAB and AIRFRAME_CLI. From an older shell
+or a detached runner, pass --tab with a number (1..9) or the stable ID from
+the tab menu. A closed tab's ID expires. Use next-waiting to jump to the next
+tab marked needs-input in the current context. Use status clear to reset it.
 // end::body[]

@@ -28,6 +28,11 @@ private struct AirframeMenu: View {
                     groupControls(overview)
                 }
                 if serverArgs.onlyPID == nil {
+                    if model.waitingAgents > 0 {
+                        Button("Next Waiting Agent (\(model.waitingAgents))", systemImage: "bubble.left.and.exclamationmark.bubble.right") {
+                            AgentTerminal.shared.request(.nextWaiting)
+                        }
+                    }
                     Button("Toggle Agent Terminal", systemImage: "terminal") {
                         Task.startUnstructured {
                             if let issue = await AgentTerminal.shared.toggle() {

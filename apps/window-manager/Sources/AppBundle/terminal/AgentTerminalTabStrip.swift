@@ -8,6 +8,8 @@ final class AgentTerminalTabStrip {
     var onSelect: (Int) -> Void = { _ in }
     var onNew: () -> Void = {}
     var onRename: (Int) -> Void = { _ in }
+    var onCopyID: (Int) -> Void = { _ in }
+    var onClear: (Int) -> Void = { _ in }
     var onPin: (Int, AgentTerminalPin?) -> Void = { _, _ in }
     private var editor: AgentTerminalNameEditor?
     var onClose: () -> Void = {}
@@ -17,16 +19,17 @@ final class AgentTerminalTabStrip {
     private var previous: TabStripContent?
 
     func show(above panel: CGRect, in visible: CGRect, titles: [String], selected: Int,
-              pins: [Int: AgentTerminalPin] = [:], confirming: Bool = false) -> Bool {
+              pins: [Int: AgentTerminalPin] = [:], signals: [Int: AgentSignal] = [:], confirming: Bool = false) -> Bool {
         let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
         let longest = titles.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
-        let width = confirming ? 94 : min(200, max(94, ceil(longest) + (pins.isEmpty ? 40 : 56)))
+        let accessories: CGFloat = (pins.isEmpty ? 40 : 56) + (signals.isEmpty ? 0 : 25)
+        let width = confirming ? 94 : min(200, max(94, ceil(longest) + accessories))
         guard titles.indices.contains(selected),
               let layout = AgentTerminalTabLayout(above: panel, in: visible, count: confirming ? 3 : titles.count,
                                                  tabWidth: width),
               let primaryHeight = NSScreen.screens.first?.frame.maxY else { hide(); return false }
         let frame = layout.appKitFrame(primaryHeight: primaryHeight)
-        let content = TabStripContent(titles: titles, selected: selected, pins: pins,
+        let content = TabStripContent(titles: titles, selected: selected, pins: pins, signals: signals,
                                       width: layout.frame.width, confirming: confirming)
         let strip = window ?? TabStripPanel()
         window = strip
@@ -39,6 +42,8 @@ final class AgentTerminalTabStrip {
                     case .select(let index): self.onSelect(index)
                     case .rename(let index): self.onRename(index)
                     case .pin(let index, let pin): self.onPin(index, pin)
+                    case .clear(let index): self.onClear(index)
+                    case .copyID(let index): self.onCopyID(index)
                     case .newTab: self.onNew()
                     case .close: self.onClose()
                     case .respond(let confirmed): self.onRespond(confirmed)
@@ -142,13 +147,43 @@ struct AgentTerminalTabLayout: Equatable, Sendable {
 }
 
 private enum StripAction {
-    case select(Int), rename(Int), pin(Int, AgentTerminalPin?), newTab, close, respond(Bool)
+    case select(Int), rename(Int), pin(Int, AgentTerminalPin?), copyID(Int), clear(Int), newTab, close, respond(Bool)
+}
+
+private extension AgentSignal {
+    var label: String {
+        switch self {
+            case .needsInput: "Needs input"
+            case .done: "Done"
+            case .failed: "Failed"
+            case .clear: "Clear"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+            case .needsInput: "questionmark.circle.fill"
+            case .done: "checkmark.circle.fill"
+            case .failed: "exclamationmark.triangle.fill"
+            case .clear: "circle"
+        }
+    }
+
+    var color: Color {
+        switch self {
+            case .needsInput: .yellow
+            case .done: .mint
+            case .failed: .red
+            case .clear: .secondary
+        }
+    }
 }
 
 private struct TabStripContent: Equatable {
     let titles: [String]
     let selected: Int
     let pins: [Int: AgentTerminalPin]
+    let signals: [Int: AgentSignal]
     let width: CGFloat
     let confirming: Bool
 }
@@ -207,19 +242,29 @@ private struct TabStripView: View {
         let selected = index == content.selected
         let title = content.titles[index].isEmpty ? "Shell \(index + 1)" : content.titles[index]
         let pin = content.pins[index]
+        let signal = content.signals[index]
         let scope = pin.map { "Pinned to \($0.label)" } ?? "Shared across desks"
         return Button {
             activate(AgentTerminalTabStrip.isRenameClick(NSApp.currentEvent) ? .rename(index) : .select(index))
         } label: {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
-                    if pin != nil || !selected {
-                        Image(systemName: pin != nil ? "pin.fill" : "terminal")
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                    Text(title)
-                }.fixedSize()
-                Text(title).truncationMode(.tail)
+            HStack(spacing: 5) {
+                if let signal {
+                    Image(systemName: signal.symbol)
+                        .font(.system(size: 14, weight: .semibold))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.black.opacity(0.78), signal.color)
+                        .fixedSize()
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) {
+                        if pin != nil || (!selected && signal == nil) {
+                            Image(systemName: pin != nil ? "pin.fill" : "terminal")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        Text(title)
+                    }.fixedSize()
+                    Text(title).truncationMode(.tail)
+                }
             }
             .font(.system(size: 12, weight: selected ? .semibold : .medium, design: .rounded))
             .monospacedDigit()
@@ -247,14 +292,19 @@ private struct TabStripView: View {
             Button("Rename Tab…") { activate(.rename(index)) }
             Divider()
             TabPinMenu(pin: pin) { activate(.pin(index, $0)) }
+            Divider()
+            if let signal {
+                Button("Clear “\(signal.label)”") { activate(.clear(index)) }
+            }
+            Button("Copy Session ID") { activate(.copyID(index)) }
             if selected {
                 Divider()
                 Button("Close Tab…", role: .destructive) { activate(.close) }
             }
         }
-        .help("\(title) · \(scope) · Double-click to rename")
+        .help([title, signal?.label, scope, "Double-click to rename"].compactMap { $0 }.joined(separator: " · "))
         .accessibilityLabel(title)
-        .accessibilityValue(scope)
+        .accessibilityValue([scope, signal?.label].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
