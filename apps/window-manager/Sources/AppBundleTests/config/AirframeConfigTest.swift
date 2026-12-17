@@ -13,6 +13,7 @@ struct AirframeConfigTest {
         #expect(template.errors.isEmpty)
         #expect(template.warnings.isEmpty)
         #expect(template.config.switcher.enabled)
+        #expect(template.config.switcher.hideWindowlessApps.isEmpty)
         #expect(template.config.startupWorkspace == "1")
         #expect(template.config.autoReloadConfig && template.config.showReloadHUD)
         #expect(parseConfig("{}", json5: true).config.autoReloadConfig)
@@ -77,6 +78,45 @@ struct AirframeConfigTest {
         let custom = parseConfig("{switcher:{trigger:'option-command','hold-ms':75}}", json5: true)
         #expect(custom.errors.isEmpty && custom.config.switcher.holdMS == 75)
         #expect(!parseConfig("{switcher:{trigger:'cmd'}}", json5: true).errors.isEmpty)
+    }
+
+    @Test func windowlessExclusionsMatchOnlyWholeNamesAndBundleIDs() {
+        let parsed = parseConfig("{switcher:{'hide-windowless-apps':['24 Hour Wallpaper','org.example.Tray']}}", json5: true)
+        let toml = parseConfig("[switcher]\nhide-windowless-apps = ['24 Hour Wallpaper', 'org.example.Tray']")
+        #expect(parsed.errors.isEmpty && toml.errors.isEmpty)
+        let deck = parsed.config.switcher
+        #expect(deck == toml.config.switcher)
+        #expect(deck.hidesWindowlessApp(name: "24 HOUR WALLPAPER", bundleID: "com.example.wallpaper"))
+        #expect(deck.hidesWindowlessApp(name: "Menu", bundleID: "org.example.tray"))
+        #expect(!deck.hidesWindowlessApp(name: "24 Hour Wallpaper Pro", bundleID: "org.example.Tray.Helper"))
+        #expect(!deck.hidesWindowlessApp(name: "Wallpaper", bundleID: "orgXexampleXTray"))
+    }
+
+    @Test func malformedWindowlessExclusionsReportTheOffendingEntry() {
+        for invalid in ["''", "'  '", "' padding'", "'trailing '", #"'line\nbreak'"#, "42", "true", "{}"] {
+            let parsed = parseConfig("{switcher:{'hide-windowless-apps':['Valid',\(invalid)]}}", json5: true)
+            #expect(parsed.errors.first?.backtrace.description == "switcher.hide-windowless-apps[1]", "\(invalid)")
+        }
+        #expect(!parseConfig("{switcher:{'hide-windowless-apps':'Wallpaper'}}", json5: true).errors.isEmpty)
+    }
+
+    @Test func replacingOneWindowlessExclusionReloadsWithoutListingAppsInHUD() async {
+        let original = configUrl
+        let previous = config
+        defer { config = previous; configUrl = original }
+        let url = URL(filePath: "/tmp/airframe-test.json5")
+        let input = "{switcher:{'hide-windowless-apps':['24 Hour Wallpaper']}}"
+        let before = parseConfig(input, json5: true).config
+        config = before
+        let updated = input.replacingOccurrences(of: "24 Hour Wallpaper", with: "org.example.Tray")
+        let applied = await reloadConfig_nonCancellable(forceConfigUrl: url, observed: Data(updated.utf8))
+        #expect(applied.isOk && applied.appliedChanges)
+        #expect(config.switcher.hideWindowlessApps == ["org.example.Tray"])
+        #expect(ConfigChanges.describe(from: before, to: config) == ["Windowless app exclusions updated · 1 total"])
+        let invalid = Data("{switcher:{'hide-windowless-apps':['']}}".utf8)
+        let rejected = await reloadConfig_nonCancellable(forceConfigUrl: url, observed: invalid)
+        #expect(!rejected.isOk && !rejected.appliedChanges)
+        #expect(config.switcher.hideWindowlessApps == ["org.example.Tray"])
     }
 
     @Test func summaryCountsEditedShortcutsWithoutRevealingTheirCommands() {

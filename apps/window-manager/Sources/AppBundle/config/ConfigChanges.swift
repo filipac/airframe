@@ -64,6 +64,9 @@ enum ConfigChanges {
         setting("Window Deck", deck.placement.rawValue, next.placement.rawValue)
         toggle("Deck on all displays", deck.allDisplays, next.allDisplays)
         toggle("Show running apps", deck.includeRunningApps, next.includeRunningApps)
+        if deck.hideWindowlessApps != next.hideWindowlessApps {
+            lines.append("Windowless app exclusions updated · \(next.hideWindowlessApps.count) total")
+        }
 
         setting("Center Focus", old.centerFocus.percent, new.centerFocus.percent, "%")
         setting("Center Focus on small screens", old.centerFocus.smallPercent, new.centerFocus.smallPercent, "%")

@@ -166,6 +166,7 @@ extension Shell<any Command> {
             "placement": .scalar(.string(config.switcher.placement.rawValue)),
             "all-displays": .scalar(.bool(config.switcher.allDisplays)),
             "include-running-apps": .scalar(.bool(config.switcher.includeRunningApps)),
+            "hide-windowless-apps": .array(config.switcher.hideWindowlessApps.map { .scalar(.string($0)) }),
         ]),
         "effects": .map([
             "enabled": .scalar(.bool(fx.enabled)),

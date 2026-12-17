@@ -62,6 +62,13 @@
     placement:              'center',  // 'right' for a temporary vertical rail
     'all-displays':         false,     // true shows a deck on each display
     'include-running-apps': true,
+
+    // Hide these apps from Window Deck and Quit Windowless Apps while they
+    // have no windows. Match the full app name or bundle ID, ignoring case.
+    'hide-windowless-apps': [
+      // '24 Hour Wallpaper',
+      // 'com.example.background-helper',
+    ],
   },
 
   // 05   Desks  ───────────────────────────────────────────────────────────────

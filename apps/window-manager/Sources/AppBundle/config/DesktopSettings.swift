@@ -12,7 +12,14 @@ struct WindowDeckConfig: Equatable, Sendable {
     var holdMS = 1300
     var placement = Placement.center
     var includeRunningApps = true
+    var hideWindowlessApps: [String] = []
     var allDisplays = false
+
+    func hidesWindowlessApp(name: String, bundleID: String) -> Bool {
+        hideWindowlessApps.contains {
+            $0.caseInsensitiveCompare(name) == .orderedSame || $0.caseInsensitiveCompare(bundleID) == .orderedSame
+        }
+    }
 }
 
 struct DesksConfig: Equatable, Sendable {
@@ -45,6 +52,16 @@ func parseWindowDeck(_ raw: OrderedJson, _ c: inout ConfigParserContext) -> Wind
                 else { c.errors.append(.init(field, "Expected 'center' or 'right'")) }
             case "include-running-apps":
                 config.includeRunningApps = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.includeRunningApps
+            case "hide-windowless-apps":
+                guard let apps = parseArrayOfStrings(value, field).getOrNil(appendErrorTo: &c.errors) else { continue }
+                if let index = apps.firstIndex(where: {
+                    $0.isEmpty || $0 != $0.trimmingCharacters(in: .whitespacesAndNewlines) ||
+                    $0.rangeOfCharacter(from: .controlCharacters) != nil
+                }) {
+                    c.errors.append(.init(field + .index(index), "Use an app name or bundle ID without surrounding spaces or control characters"))
+                } else {
+                    config.hideWindowlessApps = apps
+                }
             case "all-displays":
                 config.allDisplays = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.allDisplays
             default: c.errors.append(unknownKeyDiagnostic(field))

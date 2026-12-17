@@ -50,6 +50,7 @@ private struct ConfigReport: Encodable {
         let trigger: String
         let holdMS: Int
         let placement: String
+        let hideWindowlessApps: [String]
     }
     struct Effects: Encodable {
         let enabled: Bool
@@ -79,7 +80,8 @@ func checkConfiguration() -> Never {
         let report = ConfigReport(
             path: result.configUrl.path, startupWorkspace: effective.preferredStartupWorkspace,
             switcher: .init(enabled: effective.switcher.enabled, trigger: effective.switcher.trigger.rawValue,
-                            holdMS: effective.switcher.holdMS, placement: effective.switcher.placement.rawValue),
+                            holdMS: effective.switcher.holdMS, placement: effective.switcher.placement.rawValue,
+                            hideWindowlessApps: effective.switcher.hideWindowlessApps),
             effects: .init(enabled: effective.effects.enabled, motion: effective.effects.motion.rawValue, durationMS: effective.effects.durationMS),
             autoReload: effective.autoReloadConfig, reloadHUD: effective.showReloadHUD,
             deskNames: effective.desks.enabled ? effective.desks.names : [],
