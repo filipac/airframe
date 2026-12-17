@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Group Zoom · Airframe</title>
+<style>
+  :root {
+    --ink: #1d2032; --muted: #585e73; --blue: #4936c4; --rule: #dcdeea;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    font: 16px/1.5 system-ui, sans-serif; color: var(--ink); background: #f7f8fc;
+  }
+  * { box-sizing: border-box }
+  body { margin: 0 }
+  button, input { font: inherit; color: inherit; cursor: pointer; accent-color: var(--blue) }
+  button { background: none; border: 0; padding: 0 }
+  :focus-visible { outline: 3px solid #7356ed; outline-offset: 3px }
+  button:disabled { cursor: default; opacity: .53 }
+  main { width: min(1190px, 92%); margin: 0 auto; padding: 30px 0 }
+  header, .row, .menubar, .bar, .status { display: flex; align-items: center }
+  header, .row, .menubar, .status { justify-content: space-between; gap: 12px }
+  header { border-bottom: 1px solid var(--rule); padding-bottom: 22px }
+  .brand { display: flex; gap: 10px; align-items: center; font-size: 19px; letter-spacing: -.5px }
+  .eyebrow, .status, kbd, output { font: 12px/1.4 var(--mono) }
+  .eyebrow { letter-spacing: 1.4px; color: var(--muted); text-transform: uppercase }
+  h1 { margin: 30px 0 6px; font-size: clamp(38px, 4vw, 56px); letter-spacing: -.055em; line-height: 1.1 }
+  p { color: var(--muted); margin: 0 }
+  .study { display: grid; grid-template-columns: minmax(0, 1fr) 276px; gap: clamp(24px, 3vw, 48px); margin: 30px 0 18px }
+  .display { border: 6px solid #171829; border-radius: 20px; overflow: hidden; box-shadow: 0 14px 28px -17px #19205470; background: #171829 }
+  .menubar { color: #f7f6ff; font-size: 12px; height: 30px; padding: 0 14px 4px; gap: 8px }
+  .menubar b { font-weight: 570 }
+  .menubar span { color: #d3cff3 }
+  .desktop { --left: 50%; display: flex; gap: 12px; height: clamp(370px, 36vw, 497px); padding: 13px;
+    background: radial-gradient(ellipse at bottom right,#d4e3fb,transparent 65%),linear-gradient(130deg,#aeb3fa,#d5c7e9 59%,#9fb5df);
+    border-radius: 5px 5px 12px 12px; overflow: hidden }
+  #browsers { position: relative; flex: 0 0 calc(var(--left) - 6px); min-width: 0 }
+  .window { display: flex; flex-direction: column; border-radius: 9px; overflow: hidden; text-align: left;
+    color: #242135; background: #fbf8f6; box-shadow: 0 2px 6px #15174640; min-width: 0 }
+  .window[aria-pressed=true] { outline: 3px solid #4d32df; outline-offset: 2px }
+  .window:focus-visible { box-shadow: inset 0 0 0 3px #ffd55c, 0 0 0 5px #ba85ff }
+  .browser { position: absolute; inset: 0 0 5px; width: 100%; height: calc(100% - 5px); container-type: size }
+  .browser + .browser { inset: 5px 0 0 }
+  .browser.front { z-index: 1 }
+  #browsers.tiled { display: flex; flex-direction: column; gap: 12px }
+  .tiled .browser { position: static; flex: 1; min-height: 0 }
+  [hidden] { display: none !important }
+  .desktop.zoom #browsers { flex-basis: 100% }
+  .bar { width: 100%; flex: 0 0 34px; justify-content: center; position: relative; font: 500 11px system-ui; white-space: nowrap }
+  .bar::before { content: ""; position: absolute; left: 12px; width: 8px; height: 8px; border-radius: 50%;
+    background: #fa7066; box-shadow: 13px 0 #f7be4f, 26px 0 #5ac96d }
+  .art { position: relative; width: 100%; flex: 1; overflow: hidden; display: flex; flex-direction: column;
+    align-items: center; justify-content: flex-start; padding-top: 12cqh; color: #233d43; background: #b5dedb }
+  .art svg { position: absolute; inset: auto 0 0; height: 100%; width: 100% }
+  .art strong, .art small { z-index: 1 }
+  .art strong { font: 400 min(16cqw, 18cqh)/1.07 Georgia, serif; letter-spacing: -.065em }
+  .art small { font: 600 clamp(8px,2.4cqw,11px) var(--mono); letter-spacing: 2px; margin-bottom: 5px }
+  #second .art { color: #55251b; background: #ffd2aa }
+  #second .art::before { content: ""; position: absolute; top: 47.5%; left: 72%; transform: translate(-50%,-50%);
+    width: min(17cqw,19cqh); aspect-ratio: 1; background: #fff4d2; border-radius: 50% }
+  #editor { flex: 1; color: #dcdff0; background: #202335; container-type: inline-size }
+  #editor .bar { background: #2d3043; color: #ededfa }
+  .code { font: clamp(10px, 3.4cqw, 15px)/1.85 var(--mono); padding: 1.5em 0; width: 100%; counter-reset: line; overflow: hidden; flex: 1 }
+  .code > span { display: block; white-space: pre }
+  .code > span::before { counter-increment: line; content: counter(line); color: #8e93ab; display: inline-block; text-align: right; width: 2.8em; margin-right: 1.4em }
+  .code > span:nth-child(7) { background: #34384e }
+  .code b { color: #e8a9ff; font-weight: 500 }
+  .code em { color: #8ddde8; font-style: normal }
+  .code i { color: #a7aec6; font-style: normal }
+  .file { width: 100%; background: #33374d; color: #eae8fa; font: 11px var(--mono); padding: 5px 12px; text-align: right }
+  .status { padding: 18px 4px 0; color: var(--muted); flex-wrap: wrap }
+  #state { color: var(--blue); font-weight: 600 }
+  aside { display: flex; flex-direction: column; font-size: 14px }
+  h2 { font-size: 17px; margin: 0; letter-spacing: -.35px }
+  #reset { font-size: 13px; color: var(--blue); font-weight: 550; min-height: 34px }
+  #reset:hover { text-decoration: underline }
+  .action { width: 100%; display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 13px; margin: 4px 0; font-weight: 550; line-height: 1.5; border-radius: 10px; background: white; border: 1px solid var(--rule) }
+  .action:not(:disabled):hover { border-color: var(--blue); color: var(--blue) }
+  #toggle { background: var(--blue); border-color: var(--blue); color: white; margin-top: 13px }
+  #toggle:hover { background: #35239a }
+  kbd { display: inline-block; min-width: 23px; padding: 2px 5px; text-align: center; border: 1px solid #8585a064; border-radius: 5px }
+  #toggle kbd { border-color: #ffffff70 }
+  fieldset { border: 0; padding: 0; margin: 21px 0 0 }
+  legend, label { padding: 0; font-weight: 550 }
+  .seg { margin-top: 9px; display: flex; border-radius: 10px; padding: 3px; background: #e6e8f1 }
+  .seg button { flex: 1; min-height: 37px; font-weight: 500; font-size: 13px }
+  .seg button[aria-pressed=true] { background: white; color: var(--blue); border-radius: 7px; box-shadow: 0 1px 3px #25263c24 }
+  label.row { margin-top: 20px }
+  input { width: 100%; margin: 8px 0 0; height: 25px }
+  input:disabled { cursor: default }
+  aside p { font-size: 13px; margin-top: 10px; min-height: 3em }
+  footer { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--rule); font-size: 13px; color: var(--muted) }
+  @container (max-width: 240px) {
+    .bar::before { display: none }
+    .bar { font-size: 10px }
+    .code > span::before { width: 1.2em; margin-right: .4em }
+  }
+  @container (max-height: 285px) {
+    .art { padding-top: 7cqh }
+    .art svg { height: 80% }
+    .art small { letter-spacing: 1px; font-size: clamp(7px, 4.5cqh, 10px); margin-bottom: 2px }
+    #second .art::before { top: 58% }
+  }
+  @container (max-width: 185px) {
+    .code { font-size: min(5.2cqw, 9px); padding-inline: 5px }
+    .code > span { white-space: pre-wrap; overflow-wrap: anywhere }
+    .code > span::before { display: none }
+    .file { padding-inline: 5px; font-size: min(7cqw, 9px) }
+  }
+  @media (max-width: 960px) {
+    main { max-width: 760px }
+    .study { grid-template-columns: minmax(0,1fr) }
+    aside { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 24px; align-items: start }
+    .row:first-child { grid-column: 1/-1 }
+    .action, #toggle, fieldset, label.row { margin: 0 }
+    .settings { margin-top: 8px }
+    aside p { grid-column: 1/-1; margin: 0 }
+    .desktop { height: clamp(285px, 52vw, 420px) }
+  }
+  @media (max-width: 620px) {
+    main { padding-top: 16px }
+    header { padding-bottom: 14px }
+    h1 { margin-top: 20px }
+    .study { margin-top: 21px }
+    .eyebrow { font-size: 10px; letter-spacing: 1px }
+    .desktop { padding: 9px; gap: 10px }
+    .menubar { padding-inline: 8px; font-size: 11px }
+    .bar { flex-basis: 25px }
+    .bar::before { display: none }
+    aside { gap: 9px; grid-template-columns: 1fr }
+    .action { padding-block: 10px }
+    .status { gap: 5px; font-size: 11px }
+    .file { font-size: 9px }
+    .code { font-size: 9px }
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    .window.reveal { animation: reveal .14s ease-out }
+    @keyframes reveal { from { opacity: .7; transform: scale(.985) } }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <strong class="brand">
+      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="9" fill="#4936c4"/>
+        <path d="M5 24 15 6h2l-1 6-6 12ZM18 12l9 12h-6l-4-7Z" fill="#fff"/>
+        <path d="m11 24 5-7 3 7Z" fill="#c6bdff"/>
+      </svg>Airframe
+    </strong>
+    <span class="eyebrow">Interaction study / 01</span>
+  </header>
+  <h1>Group Zoom</h1>
+  <p>Expand the browsers, switch to your editor, then bring back the split.</p>
+  <div class="study">
+    <section aria-label="Simulated desktop">
+      <div class="display">
+        <div class="menubar"><b>Workspace C</b><span id="mode"></span><b>2 groups</b></div>
+        <div class="desktop" id="desktop">
+          <div id="browsers">
+            <button type="button" class="window browser" id="first" aria-label="Focus Helium 1, Alpine journal">
+              <span class="bar">Helium · 1 of 2</span>
+              <span class="art">
+                <small>FIELD NOTES / 01</small><strong>Alpine</strong>
+                <svg viewBox="0 0 500 480" preserveAspectRatio="none" aria-hidden="true">
+                  <path fill="#8bc1c0" d="M0 271 86 178 140 237 190 190 248 264 338 168 396 226 467 172 500 218V480H0Z"/>
+                  <path fill="#477d85" d="M0 325 110 218 151 285 233 165 296 256 360 207 430 285 500 234V480H0Z"/>
+                  <path fill="#eff3ed" d="M175 250 233 165 281 235 240 203 226 224 220 213Z"/>
+                  <path fill="#2c5e65" d="M0 284 73 323 115 308 238 349 318 311 373 326 500 249V480H0Z"/>
+                  <path fill="#153f48" d="M0 342Q107 355 201 398T500 328V480H0Z"/>
+                </svg>
+              </span>
+            </button>
+            <button type="button" class="window browser" id="second" aria-label="Focus Helium 2, Atacama journal">
+              <span class="bar">Helium · 2 of 2</span>
+              <span class="art">
+                <small>FIELD NOTES / 02</small><strong>Atacama</strong>
+                <svg viewBox="0 0 500 480" preserveAspectRatio="none" aria-hidden="true">
+                  <path fill="#eb9773" d="M0 264 58 205 78 215 118 188 214 270 245 258 289 275 348 224 379 245 448 202 500 238V480H0Z"/>
+                  <path fill="#c9583f" d="M0 241Q78 245 168 315T500 277V480H0Z"/>
+                  <path fill="#ffb160" d="M0 310Q105 355 209 321T500 269V480H0Z"/>
+                  <path fill="#ae4533" d="M500 269Q351 299 283 374L500 427Z"/>
+                  <path fill="#e47745" d="M0 301Q138 303 254 378T500 431V480H0Z"/>
+                  <path fill="#792f30" d="M0 301Q175 383 196 438L0 480Z"/>
+                  <path fill="#532535" d="M0 456Q94 472 227 425T500 403V480H0Z"/>
+                </svg>
+              </span>
+            </button>
+          </div>
+          <button type="button" class="window" id="editor" aria-label="Focus Code Insiders">
+            <span class="bar">Code Insiders</span>
+            <span class="code" aria-hidden="true">
+              <span><i>// GroupZoom.swift</i></span>
+              <span></span>
+              <span><b>struct</b> <em>GroupZoom</em> {</span>
+              <span>    <b>let</b> tree: <em>Layout</em></span>
+              <span>    <b>var</b> focus: <em>Window</em></span>
+              <span></span>
+              <span>    <b>var</b> active: <em>Group</em> {</span>
+              <span>        tree.<em>group</em>(of: focus)</span>
+              <span>    }</span>
+              <span>}</span>
+            </span>
+            <span class="file">GroupZoom.swift</span>
+          </button>
+        </div>
+      </div>
+      <div class="status" role="status"><span id="state"></span><span id="detail"></span></div>
+    </section>
+    <aside aria-label="Demo controls">
+      <div class="row"><h2>Try the controls</h2><button id="reset">Reset</button></div>
+      <button class="action" id="toggle"><span>Zoom group</span><kbd>\</kbd></button>
+      <button class="action" id="switch"><span>Switch group</span><span><kbd>H</kbd> <kbd>L</kbd></span></button>
+      <button class="action" id="cycle"><span>Switch browser</span><span><kbd>J</kbd> <kbd>K</kbd></span></button>
+      <div class="settings">
+        <fieldset>
+          <legend>Browser layout</legend>
+          <div class="seg"><button id="accordion">Accordion</button><button id="tiles">Tiles</button></div>
+        </fieldset>
+      </div>
+      <div class="settings">
+        <label class="row" for="split">Original split <output id="ratio" for="split"></output></label>
+        <input type="range" min="30" max="70" value="50" step="5" id="split">
+      </div>
+      <p id="hint"></p>
+    </aside>
+  </div>
+  <footer>Simulated windows only. Use plain keys here so your live Alt shortcuts stay free. In Airframe the proposed toggle is <kbd>⌥ \</kbd>.</footer>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  const browsers = byId('browsers'), editor = byId('editor');
+  const windows = [byId('first'), byId('second'), editor];
+  const split = byId('split'), toggle = byId('toggle');
+  let zoom, coding, browser, tiled;
+  function reset() {
+    zoom = coding = tiled = false;
+    browser = 1;
+    split.value = 50;
+    render();
+  }
+  function render() {
+    const active = coding ? 2 : browser;
+    byId('desktop').classList.toggle('zoom', zoom);
+    byId('desktop').style.setProperty('--left', split.value + '%');
+    browsers.hidden = zoom && coding;
+    editor.hidden = zoom && !coding;
+    browsers.classList.toggle('tiled', tiled);
+    windows.forEach((element, index) => {
+      element.classList.toggle('front', index === browser);
+      element.setAttribute('aria-pressed', index === active);
+      element.inert = index !== 2 && !tiled && index !== browser;
+    });
+    byId('accordion').setAttribute('aria-pressed', !tiled);
+    byId('tiles').setAttribute('aria-pressed', tiled);
+    byId('mode').textContent = zoom ? (coding ? 'Editor · 2 of 2' : 'Browsers · 1 of 2') : 'Split view';
+    byId('state').textContent = (zoom ? 'Zoomed  /  ' : 'Focused  /  ') + (coding ? 'Code Insiders' : 'Helium ' + (browser + 1));
+    byId('detail').textContent = 'Browsers  ·  ' + (tiled ? 'Vertical tiles' : 'Vertical accordion');
+    toggle.firstElementChild.textContent = zoom ? 'Restore split' : 'Zoom group';
+    byId('cycle').disabled = coding;
+    split.disabled = zoom;
+    byId('ratio').textContent = split.value + ' / ' + (100 - split.value);
+    byId('hint').textContent = zoom
+      ? 'Switch groups to carry zoom with you. Restore to return to the saved split.'
+      : 'Drag the slider before zooming to try a different split.';
+  }
+  function act(action) {
+    if (action === 'toggle') zoom = !zoom;
+    if (action === 'switch') coding = !coding;
+    if (action === 'cycle' && !coding) browser = 1 - browser;
+    if (action === 'tiles' || action === 'accordion') tiled = action === 'tiles';
+    if (action === 'restore') zoom = false;
+    render();
+    const active = windows[coding ? 2 : browser];
+    active.classList.add('reveal');
+    active.onanimationend = () => active.classList.remove('reveal');
+  }
+  windows.forEach((element, index) => element.onclick = () => {
+    coding = index === 2;
+    if (!coding) browser = index;
+    render();
+  });
+  for (const id of ['toggle', 'switch', 'cycle', 'accordion', 'tiles']) byId(id).onclick = () => act(id);
+  byId('reset').onclick = reset;
+  split.oninput = render;
+  document.addEventListener('keydown', event => {
+    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.repeat) return;
+    const action = {Backslash:'toggle', KeyH:'switch', KeyL:'switch', KeyJ:'cycle', KeyK:'cycle', Escape:'restore'}[event.code];
+    if (action) { event.preventDefault(); act(action); }
+  });
+  reset();
+</script>
+</body>
+</html>
