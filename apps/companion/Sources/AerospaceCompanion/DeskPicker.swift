@@ -42,7 +42,7 @@ struct DeskPicker: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
                         ForEach(state.desks.names, id: \.self) { name in
-                            DeskButton(name: name, active: name == state.desks.active, busy: store.switchingDesk == name) {
+                            DeskButton(name: name, active: name == state.desks.active, busy: store.busyDesk == name) {
                                 store.selectDesk(name, from: state)
                             }
                             .id(name)
@@ -50,7 +50,7 @@ struct DeskPicker: View {
                     }
                 }
                 .frame(height: 30)
-                .disabled(state.desks.suspended || store.switchingDesk != nil)
+                .disabled(state.desks.suspended || store.busyDesk != nil)
                 .onAppear { proxy.scrollTo(state.desks.active, anchor: .center) }
                 .onChange(of: state.desks.active) { _, active in
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { proxy.scrollTo(active, anchor: .center) }

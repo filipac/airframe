@@ -91,7 +91,7 @@ struct OverlayView: View {
                     }
                     .id(store.snap.session)
                     .id(store.snap.desks?.active)
-                    .disabled(store.switchingDesk != nil)
+                    .disabled(store.busyDesk != nil)
                 }
                 FooterView(store: store)
             }
@@ -512,7 +512,8 @@ struct WindowTarget: ViewModifier {
     let window: AWindow
 
     func body(content: Content) -> some View {
-        content
+        let snapshot = store.snap
+        return content
             .cursorAnchor("window-\(window.id)", in: store)
             .contentShape(Rectangle())
             .opacity(store.matches(window) ? 1 : 0.22)
@@ -542,6 +543,16 @@ struct WindowTarget: ViewModifier {
                 Menu("Send to workspace") {
                     ForEach(store.snap.workspaces) { workspace in
                         Button(workspace.name) { store.withSession(window.session) { store.move(windowId: window.id, to: workspace.name) } }
+                    }
+                }
+                let moves = WindowDeskMove.choices(for: window, in: snapshot)
+                if moves.count == 1, let move = moves.first {
+                    Button("Move to \(move.destination) · Workspace \(window.workspace)") { store.sendWindow(move) }
+                } else if !moves.isEmpty {
+                    Menu("Move to desk · Workspace \(window.workspace)") {
+                        ForEach(moves, id: \.destination) { move in
+                            Button(move.destination) { store.sendWindow(move) }
+                        }
                     }
                 }
                 Divider()
@@ -1329,7 +1340,8 @@ struct FooterView: View {
                     Hint(key: "⌥click", text: "send window to workspace")
                     Hint(key: "drag", text: "window onto workspace")
                 }
-                Hint(key: "right-click", text: "more")
+                let canMove = store.status == nil && WindowDeskMove.available(in: store.snap)
+                Hint(key: "right-click", text: canMove ? "move to desk" : "more")
             }
             Hint(key: "esc", text: "close")
         }

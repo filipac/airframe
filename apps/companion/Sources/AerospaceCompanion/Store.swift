@@ -19,6 +19,8 @@ final class Store: ObservableObject {
     @Published var snap = Snapshot()
     @Published private(set) var awaitingSnapshot = false
     @Published private(set) var switchingDesk: String?
+    @Published private(set) var sendingWindow: WindowDeskMove?
+    var busyDesk: String? { switchingDesk ?? sendingWindow?.destination }
     @Published var pending: Pending?
     @Published var status: Status?
     /// Id of the command that just ran, used to flash its button.
@@ -172,6 +174,7 @@ final class Store: ObservableObject {
         if switched { lastEventRevision = nil }
         if switched || changedDesk {
             switchingDesk = nil
+            sendingWindow = nil
             pending = nil
             hints = [:]
             marked = []
@@ -433,9 +436,18 @@ final class Store: ObservableObject {
     }
 
     func selectDesk(_ name: String, from picker: DeskPickerState) {
-        guard picker == DeskPickerState(snap), picker.canSelect(name), switchingDesk == nil,
+        guard picker == DeskPickerState(snap), picker.canSelect(name), busyDesk == nil,
               !awaitingSnapshot, !browserMode else { return }
         execMany([["desk", "select", name]], label: "Desk · \(name)", undoable: false, selectingDesk: name)
+    }
+
+    func sendWindow(_ move: WindowDeskMove) {
+        guard !awaitingSnapshot, busyDesk == nil, !browserMode else { return }
+        guard move.revision >= (lastEventRevision ?? 0), move.isCurrent(in: snap) else {
+            status = Status(command: "Move to desk", error: "The window or desk changed. Choose a destination again.")
+            return
+        }
+        execMany([move.command], label: move.label, undoable: false, deskMove: move)
     }
 
     func moveLayout(_ move: WorkspaceLayoutMove, undoing: Bool = false) {
@@ -454,28 +466,30 @@ final class Store: ObservableObject {
     /// Runs commands in order as one step: one status line, one undo entry.
     func execMany(_ commands: [[String]], label: String? = nil, closes: Bool = false, flash id: String? = nil,
                   inverse: [[String]]? = nil, undoable: Bool = true, selectingDesk: String? = nil,
-                  layoutMove: WorkspaceLayoutMove? = nil) {
-        guard !awaitingSnapshot, switchingDesk == nil, !commands.isEmpty,
+                  deskMove: WindowDeskMove? = nil, layoutMove: WorkspaceLayoutMove? = nil) {
+        guard !awaitingSnapshot, busyDesk == nil, !commands.isEmpty,
               commands.allSatisfy({ !$0.isEmpty }), let session = snap.session else { return }
         if let selectingDesk { switchingDesk = selectingDesk }
+        if let deskMove { sendingWindow = deskMove }
         if closes { close() }
         if let id { flashCommand(id) }
         let before = snap
         let hide = config.hideBackgroundTabs != false
         work.async { [client] in
-            let revision = layoutMove?.revision ??
+            let revision = deskMove?.revision ?? layoutMove?.revision ??
                 (selectingDesk != nil && before.capabilities.contains("expected-revision") ? before.revision : nil)
             let result = client.execute(commands, on: session, expectedRevision: revision)
             let after = client.fetch(hideBackgroundTabs: hide)
             DispatchQueue.main.async {
                 guard self.snap.session == session else { return }
                 if let selectingDesk, self.switchingDesk == selectingDesk { self.switchingDesk = nil }
+                if let deskMove, self.sendingWindow == deskMove { self.sendingWindow = nil }
                 self.apply(after)
                 guard after.session == session else { return }
                 if selectingDesk == nil, before.desks?.active != self.snap.desks?.active { return }
                 let first = "\(session.name.lowercased()) " + commands[0].joined(separator: " ")
                 let success = label ?? (commands.count > 1 ? "\(first)  (+\(commands.count - 1) more)" : first)
-                let summary = result.error == nil || selectingDesk != nil || layoutMove != nil
+                let summary = result.error == nil || selectingDesk != nil || deskMove != nil || layoutMove != nil
                     ? success : "\(result.completed)/\(commands.count) completed"
                 self.status = Status(command: summary, error: result.error)
                 if result.error == nil, undoable, !closes {
@@ -537,7 +551,7 @@ final class Store: ObservableObject {
     }
 
     func undo() {
-        guard !awaitingSnapshot, switchingDesk == nil else { return }
+        guard !awaitingSnapshot, busyDesk == nil else { return }
         guard let step = undoStack.popLast() else {
             status = Status(command: "undo", error: "nothing to undo")
             return
@@ -1253,7 +1267,7 @@ final class Store: ObservableObject {
     }
 
     func handleShortcut(_ key: Key) {
-        guard !awaitingSnapshot, switchingDesk == nil else { return }
+        guard !awaitingSnapshot, busyDesk == nil else { return }
         var name = key.name
         let mods = key.mods
         if snap.session == nil {

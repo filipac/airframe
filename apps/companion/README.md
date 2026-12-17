@@ -59,11 +59,26 @@ on the new desk. Selections and undo history stay confined to the desk they came
 
 The row reads the same desk list as `airframe desk list --json` from the current
 snapshot. A click asks that Airframe instance to `desk select` the chosen name.
-For desks linked to Mission Control, the link icon identifies the display. If a
-native swipe is required, the footer shows Airframe’s instructions. A paused
-desktop disables switching until you return to a linked desktop.
-
+For linked desktops, Airframe uses Mission Control’s `⌃←` and `⌃→` shortcuts
+and checks which desktop macOS selected. The link icon identifies the display.
+The footer shows any error. When switching is paused, return to a linked desktop.
 The row disappears on AeroSpace, offline, or when Airframe doesn’t offer desks.
+
+### Move one window to another desk
+
+Right-click a window preview or row and choose **Move to Work · Workspace Z**.
+With more than two desks, open **Move to desk** and pick a destination.
+Airframe sends only the window you clicked, even if you marked several windows
+or another window has focus. You stay on the original desk with the companion open.
+
+For example, WhatsApp on Home’s workspace **2** lands on Work’s workspace **2**.
+Airframe keeps the display when creating the workspace and respects an existing
+monitor assignment. The companion uses `airframe desk send --window-id 21 Work`
+with the clicked window’s logical ID. If the menu is stale, reopen it to try again.
+To move the window back, switch to Work and right-click it there.
+
+This action requires Airframe’s window-specific desk command. It appears for tiled
+and floating windows when desks are available and switching is active.
 
 ## Move a workspace layout
 
@@ -290,6 +305,6 @@ unrecognized conditions. It sends workspace moves directly and never runs script
 - `⌘`-click windows to select several; dragging one of them moves them all.
 - `⌥`-click a workspace to send the focused window there.
 - Drag a window onto a workspace to move it.
-- Right-click a window or workspace for more.
+- Right-click a window to move it to another Airframe desk. Right-click a workspace for layout and display actions.
 
 Built-in commands live in `Sources/AerospaceCompanion/Commands.swift`; edit `Catalog` to change their keys.
