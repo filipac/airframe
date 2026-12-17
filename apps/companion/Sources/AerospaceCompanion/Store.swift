@@ -543,6 +543,16 @@ final class Store: ObservableObject {
         deskSwitch = nil
     }
 
+    func changeColumn(_ action: ColumnAction, from state: DeskScreenModeState) {
+        guard !awaitingSnapshot, busyDesk == nil, !browserMode else { return }
+        guard state.revision >= (lastEventRevision ?? 0), state == DeskScreenModeState(snap),
+              let command = state.columnCommand(action), let name = state.workspace else {
+            status = Status(command: "Column", error: "The focused window changed. Choose a column again.")
+            return
+        }
+        execMany([command], label: "\(action.title) · \(name)", undoable: false, screenMode: state)
+    }
+
     func setScreenMode(_ mode: DeskScreenMode, scope: DeskScreenModeState.Scope,
                        columns: Int? = nil, from state: DeskScreenModeState) {
         guard !awaitingSnapshot, busyDesk == nil, !browserMode else { return }

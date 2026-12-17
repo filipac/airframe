@@ -39,6 +39,31 @@ struct ScrollingViewport: Equatable {
     }
 }
 
+enum ColumnAction: String, CaseIterable {
+    case center
+    case fullWidth = "full-width"
+    case cycleWidth = "cycle-width"
+    case resetWidth = "reset-width"
+
+    var title: String {
+        switch self {
+        case .center: "Center on focus"
+        case .fullWidth: "Full width"
+        case .cycleWidth: "Cycle width"
+        case .resetWidth: "Automatic width"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .center: "align.horizontal.center"
+        case .fullWidth: "arrow.left.and.right"
+        case .cycleWidth: "rectangle.3.group"
+        case .resetWidth: "arrow.counterclockwise"
+        }
+    }
+}
+
 /// Capacity is a workspace preference. The actual viewport can be smaller
 /// (for example two columns on a workspace set to show three). A stack still
 /// occupies a single column. Neither value can be inferred from window count.
@@ -46,12 +71,28 @@ struct ScrollingColumns: Equatable {
     static let choices = 1...5
     let capacity: Int?
     let viewport: ScrollingViewport?
+    let focusedWindow: Int?
+    let centered: Bool
+    let fullWidth: Bool
 
     init?(_ workspace: AWorkspace, in snapshot: Snapshot) {
         guard workspace.screenMode == .scrolling, snapshot.capabilities.contains("scrolling-columns") else { return nil }
         if let count = workspace.scrollingCapacity, !Self.choices.contains(count) { return nil }
         capacity = workspace.scrollingCapacity
         viewport = workspace.viewport
+        centered = workspace.scrollingCentered
+        fullWidth = workspace.scrollingFullWidthFocused
+        if snapshot.capabilities.contains("column-actions"), !workspace.zoomed,
+           let window = snapshot.focusedWindow, window.session == workspace.session,
+           window.workspace == workspace.name, !window.fullscreen, !window.isFloating, !window.suppressedByZoom {
+            focusedWindow = window.id
+        } else {
+            focusedWindow = nil
+        }
+    }
+
+    func isSelected(_ action: ColumnAction) -> Bool {
+        (action == .center && centered) || (action == .fullWidth && fullWidth)
     }
 
     static func label(_ count: Int) -> String {
@@ -125,6 +166,11 @@ struct DeskScreenModeState: Equatable {
         }
     }
 
+    func columnCommand(_ action: ColumnAction) -> [String]? {
+        guard !picker.desks.suspended, let id = columns?.focusedWindow else { return nil }
+        return ["column", action.rawValue, "--window-id", String(id)]
+    }
+
     func command(_ mode: DeskScreenMode, scope: Scope, columns count: Int? = nil) -> [String]? {
         guard !picker.desks.suspended else { return nil }
         let args = ["desk", "mode", mode.rawValue]
@@ -185,6 +231,18 @@ struct DeskScreenModeMenu: View {
                         }
                     }
                     .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            if columns.focusedWindow != nil {
+                Section("Focused column") {
+                    ForEach(ColumnAction.allCases, id: \.self) { action in
+                        Button {
+                            store.changeColumn(action, from: state)
+                        } label: {
+                            Label(action.title, systemImage: columns.isSelected(action) ? "checkmark" : action.icon)
+                        }
+                        .accessibilityAddTraits(columns.isSelected(action) ? .isSelected : [])
+                    }
                 }
             }
         } label: {

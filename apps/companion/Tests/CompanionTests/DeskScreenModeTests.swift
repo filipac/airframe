@@ -116,6 +116,35 @@ final class DeskScreenModeTests: XCTestCase {
     }
 
     @MainActor
+    func testColumnOptionsRequireACurrentFocusedTile() throws {
+        var source = Fixtures.airframeClient(Self.tourDesktop(capacity: 3)).fetch()
+        let current = try XCTUnwrap(DeskScreenModeState(source))
+        for action in ColumnAction.allCases {
+            XCTAssertEqual(current.columnCommand(action), ["column", action.rawValue, "--window-id", "23"])
+        }
+        source.workspaces[0].scrollingCentered = true
+        source.workspaces[0].scrollingFullWidthFocused = true
+        let checked = try XCTUnwrap(DeskScreenModeState(source)?.columns)
+        XCTAssertTrue(checked.isSelected(.center))
+        XCTAssertTrue(checked.isSelected(.fullWidth))
+        XCTAssertFalse(checked.isSelected(.cycleWidth))
+        source.focusedWindowId = 24
+        let store = Store(interactive: false)
+        store.apply(source)
+        store.changeColumn(.fullWidth, from: current)
+        XCTAssertNotNil(store.status?.error)
+        XCTAssertNil(store.busyDesk)
+        source.focusedWindowId = 21
+        XCTAssertNil(DeskScreenModeState(source)?.columnCommand(.center))
+        source.focusedWindowId = 23
+        source.capabilities.remove("column-actions")
+        XCTAssertNil(DeskScreenModeState(source)?.columnCommand(.center))
+        XCTAssertNotNil(DeskScreenModeState(source)?.columns)
+        source.focusedWindowId = nil
+        XCTAssertNil(DeskScreenModeState(source)?.columnCommand(.cycleWidth))
+    }
+
+    @MainActor
     func testColumnCountUsesGuardedSelectionAndRefreshesTheViewport() throws {
         let old = Self.snapshot()
         let menu = try XCTUnwrap(DeskScreenModeState(old))
