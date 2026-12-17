@@ -9,6 +9,7 @@ final class AgentTerminal: NSObject {
     private static let sessionKey = "airframe.agentTerminal.session"
     private static let namesKey = "airframe.agentTerminal.tabNames"
     private static let tabsKey = "airframe.agentTerminal.tabs"
+    private static let routingKey = "airframe.agentTerminal.routing"
     private let strip = AgentTerminalTabStrip()
     private let shortcuts = AgentTerminalShortcuts()
     private var tabs = AgentTerminalTabs()
@@ -76,12 +77,16 @@ final class AgentTerminal: NSObject {
             let names = defaults.data(forKey: Self.namesKey).flatMap {
                 try? JSONDecoder().decode([AgentTerminalIdentity: String].self, from: $0)
             } ?? [:]
-            tabs = AgentTerminalTabs(order: order, selected: saved, names: names)
+            let routing = defaults.data(forKey: Self.routingKey).flatMap {
+                try? JSONDecoder().decode(AgentTerminalRouting.self, from: $0)
+            } ?? AgentTerminalRouting()
+            tabs = AgentTerminalTabs(order: order, selected: saved, names: names, routing: routing)
             reconnect()
             syncExitObservers()
             strip.onClose = { [weak self] in self?.closeKey(.prompt) }
             strip.onRespond = { [weak self] in self?.closeKey($0 ? .confirm : .cancel) }
             strip.onRename = { [weak self] in self?.renameTab(at: $0) }
+            strip.onPin = { [weak self] in self?.pinTab(at: $0, to: $1) }
             strip.onNew = { [weak self] in self?.request(.newTab) }
             strip.onSelect = { [weak self] in self?.request(.select($0)) }
             let center = NSWorkspace.shared.notificationCenter
@@ -124,7 +129,7 @@ final class AgentTerminal: NSObject {
 
     private func reconnect(excluding ended: AgentTerminalIdentity? = nil) {
         let oldOrder = tabs.order
-        tabs.prune { $0 != ended && Self.application(for: $0) != nil }
+        tabs.prune(in: .current) { $0 != ended && Self.application(for: $0) != nil }
         if owner != tabs.selected {
             clearPresentation()
             if let id = tabs.selected, let app = Self.application(for: id) {
@@ -143,6 +148,7 @@ final class AgentTerminal: NSObject {
         syncExitObservers()
         watchConfiguration()
         let defaults = UserDefaults.standard
+        if let data = try? JSONEncoder().encode(tabs.routing) { defaults.set(data, forKey: Self.routingKey) }
         if let data = try? JSONEncoder().encode(tabs.names) { defaults.set(data, forKey: Self.namesKey) }
         if let data = try? JSONEncoder().encode(tabs.order) { defaults.set(data, forKey: Self.tabsKey) }
         if let selected = tabs.selected, let data = try? JSONEncoder().encode(selected) {
@@ -222,12 +228,13 @@ final class AgentTerminal: NSObject {
         }
         reconnect(excluding: id)
         guard wasDisplayed else { refreshStrip(); return }
-        if let next = tabs.selected, let destination, permitted, !DeskActions.suspended {
+        let context = AgentTerminalContext.current
+        if let next = tabs.selected, tabs.routing.allows(next, in: context), let destination, permitted, !DeskActions.suspended {
             transitioning = true
             Task { @MainActor in
                 defer { endTransition() }
                 guard configured, permitted, owner == next else { return }
-                if let issue = await show(next, on: destination, duration: 0) {
+                if let issue = await show(next, on: destination, duration: 0, context: context) {
                     ConfigReloadHUD.shared.show(title: "Agent Terminal", details: [issue], isError: true)
                 }
             }
@@ -293,13 +300,30 @@ final class AgentTerminal: NSObject {
         }
     }
 
+    private func pinTab(at index: Int, to pin: AgentTerminalPin?) {
+        guard configured, permitted, !transitioning, displayed != nil, tabs.order.indices.contains(index),
+              !DeskActions.suspended else { return }
+        let context = AgentTerminalContext.current
+        guard pin?.matches(context) != false else {
+            ConfigReloadHUD.shared.show(title: "Agent Terminal", details: ["Workspace changed. Open the tab menu again."], isError: true)
+            return
+        }
+        let id = tabs.order[index]
+        tabs.routing.pin(id, to: pin)
+        if pin != nil || id == tabs.selected { tabs.routing.remember(id, in: context) }
+        saveTabs()
+        refreshStrip()
+    }
+
     private func refreshStrip() {
         guard configured, permitted, let display, let displayed, let selected = tabs.index else {
             strip.hide()
             return
         }
+        var pins: [Int: AgentTerminalPin] = [:]
+        for (index, id) in tabs.order.enumerated() { pins[index] = tabs.routing.pins[id] }
         let visible = strip.show(above: displayed, in: display.bounds, titles: tabs.titles,
-                                 selected: selected, confirming: isConfirmingClose)
+                                 selected: selected, pins: pins, confirming: isConfirmingClose)
         if !visible, isConfirmingClose {
             closePrompt = nil
             ConfigReloadHUD.shared.show(title: "Agent Terminal",
@@ -410,7 +434,7 @@ final class AgentTerminal: NSObject {
         return missed == 0 ? nil : "Some tabs were unavailable. Use ⌘⇧, inside the terminal."
     }
 
-    private func launch(initial: CGSize, screen: CGSize) async -> String? {
+    private func launch(initial: CGSize, screen: CGSize, context: AgentTerminalContext) async -> String? {
         let workspace = NSWorkspace.shared
         guard let url = workspace.urlForApplication(withBundleIdentifier: AgentTerminalIdentity.bundleID),
               Bundle(url: url)?.bundleIdentifier == AgentTerminalIdentity.bundleID else {
@@ -434,6 +458,7 @@ final class AgentTerminal: NSObject {
             }
             // No initial window is launched. Only after recording ownership do
             // we open the private Quick Terminal, so the tiler cannot claim it.
+            if let pin = tabs.pinForNewTab(in: context) { tabs.routing.pin(id, to: pin) }
             attach(application, owner: id)
             return nil
         } catch {
@@ -456,9 +481,13 @@ final class AgentTerminal: NSObject {
         closePrompt = nil
         reconnect()
         if action == .reloadConfig { return await reloadConfiguration() }
-        let next = tabs.target(action)
+        let context = AgentTerminalContext.current
+        let next = tabs.target(action, in: context)
         if case .select = action, next == nil { return "That terminal tab is no longer available." }
         if action == .newTab, tabs.order.count >= AgentTerminalTabs.limit { return "All nine terminal tabs are in use." }
+        if (action == .next || action == .prev), next == nil, !tabs.order.isEmpty {
+            return "No tabs are pinned or shared here. Pick a numbered tab to switch explicitly."
+        }
         let old = owner
         let current = AgentTerminalDisplay(globalFocus.workspace.workspaceMonitorInfo)
         var destination = current
@@ -471,6 +500,7 @@ final class AgentTerminal: NSObject {
             if case .visible(let frame) = before {
                 if action != .toggle, next == owner {
                     process?.activate()
+                    if let owner { rememberSelection(owner, in: context) }
                     refreshStrip()
                     return nil
                 }
@@ -485,15 +515,18 @@ final class AgentTerminal: NSObject {
                 }
             }
         }
+        if next == nil, tabs.order.count >= AgentTerminalTabs.limit {
+            return "All nine tabs are pinned elsewhere. Share a tab or choose one by number."
+        }
         if !switching {
             externalFocus = nil
             rememberExternalFocus(NSWorkspace.shared.frontmostApplication)
         }
-        let problem = await show(next, on: destination, duration: switching ? 0 : duration)
+        let problem = await show(next, on: destination, duration: switching ? 0 : duration, context: context)
         if let problem {
             // A failed tab launch must not strand the original shell offscreen.
-            if switching, let old, Self.application(for: old) != nil {
-                _ = await show(old, on: destination, duration: 0)
+            if switching, let old, Self.application(for: old) != nil, tabs.routing.allows(old, in: context) {
+                _ = await show(old, on: destination, duration: 0, context: context)
             } else if let owner { returnFocus(after: owner.pid) }
             return problem
         }
@@ -515,20 +548,28 @@ final class AgentTerminal: NSObject {
         return nil
     }
 
-    private func show(_ target: AgentTerminalIdentity?, on destination: AgentTerminalDisplay, duration: Int) async -> String? {
+    private func rememberSelection(_ id: AgentTerminalIdentity, in context: AgentTerminalContext) {
+        guard tabs.routing.allows(id, in: context), tabs.routing.selections[context] != id else { return }
+        tabs.routing.remember(id, in: context)
+        saveTabs()
+    }
+
+    private func show(_ target: AgentTerminalIdentity?, on destination: AgentTerminalDisplay,
+                      duration: Int, context: AgentTerminalContext) async -> String? {
         let full = sizes.target(on: destination, settings: config.agentTerminal)
         if let target {
             guard let app = Self.application(for: target) else { return "That terminal tab has closed." }
             if owner != target { attach(app, owner: target) }
         } else {
             let initial = AgentTerminalGeometry.zoom(full, progress: duration > 0 ? 0 : 1)
-            if let issue = await launch(initial: initial.size, screen: destination.bounds.size) { return issue }
+            if let issue = await launch(initial: initial.size, screen: destination.bounds.size, context: context) { return issue }
         }
         guard let process, let owner, let panel, configured, permitted,
               let state = await waitForPanel(panel, visible: nil), AgentTerminalIdentity(process) == owner else {
             return "Couldn’t verify the agent terminal’s Ghostty process."
         }
         if state == .hidden {
+            guard !DeskActions.suspended, context == .current else { return "Workspace changed. Try the terminal shortcut again." }
             guard await AgentTerminalPanel.requestToggle(process, owner: owner, panel: panel, opening: true) else {
                 return "Couldn’t reach the Ghostty panel. Check Accessibility and close any secure input fields."
             }
@@ -540,6 +581,7 @@ final class AgentTerminal: NSObject {
         if !process.isActive { process.activate() }
         await panel.animate(full, from: frame, opening: true, durationMS: duration)
         displayed = full
+        rememberSelection(owner, in: context)
         refreshStrip()
         return nil
     }

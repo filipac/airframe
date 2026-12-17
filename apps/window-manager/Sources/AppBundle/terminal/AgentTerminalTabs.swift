@@ -12,12 +12,15 @@ struct AgentTerminalTabs {
     private(set) var selected: AgentTerminalIdentity?
 
     private(set) var names: [AgentTerminalIdentity: String] = [:]
+    var routing: AgentTerminalRouting
 
     init(order: [AgentTerminalIdentity] = [], selected: AgentTerminalIdentity? = nil,
-         names: [AgentTerminalIdentity: String] = [:]) {
+         names: [AgentTerminalIdentity: String] = [:], routing: AgentTerminalRouting = .init()) {
+        self.routing = routing
         for owner in order where self.order.count < Self.limit && !self.order.contains(owner) {
             self.order.append(owner)
         }
+        self.routing.prune(to: self.order)
         for (id, name) in names { rename(id, to: name) }
         self.selected = selected.flatMap { self.order.contains($0) ? $0 : nil } ?? self.order.first
     }
@@ -42,11 +45,18 @@ struct AgentTerminalTabs {
         selected = owner
     }
 
-    mutating func prune(_ isAlive: (AgentTerminalIdentity) -> Bool) {
+    mutating func prune(in context: AgentTerminalContext? = nil, _ isAlive: (AgentTerminalIdentity) -> Bool) {
+        let previous = order
         let oldIndex = index ?? 0
         order.removeAll { !isAlive($0) }
         names = names.filter { order.contains($0.key) }
-        if index == nil { selected = order.isEmpty ? nil : order[min(oldIndex, order.count - 1)] }
+        routing.prune(to: order)
+        if index == nil {
+            let neighbors = previous.dropFirst(oldIndex) + previous.prefix(oldIndex).reversed()
+            selected = neighbors.first { id in
+                order.contains(id) && (context.map { routing.allows(id, in: $0) } ?? true)
+            } ?? order.first
+        }
     }
 
     func target(_ action: AgentTerminalAction) -> AgentTerminalIdentity? {

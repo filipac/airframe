@@ -8,6 +8,7 @@ final class AgentTerminalTabStrip {
     var onSelect: (Int) -> Void = { _ in }
     var onNew: () -> Void = {}
     var onRename: (Int) -> Void = { _ in }
+    var onPin: (Int, AgentTerminalPin?) -> Void = { _, _ in }
     private var editor: AgentTerminalNameEditor?
     var onClose: () -> Void = {}
     var onRespond: (Bool) -> Void = { _ in }
@@ -15,16 +16,18 @@ final class AgentTerminalTabStrip {
     private var window: TabStripPanel?
     private var previous: TabStripContent?
 
-    func show(above panel: CGRect, in visible: CGRect, titles: [String], selected: Int, confirming: Bool = false) -> Bool {
+    func show(above panel: CGRect, in visible: CGRect, titles: [String], selected: Int,
+              pins: [Int: AgentTerminalPin] = [:], confirming: Bool = false) -> Bool {
         let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
         let longest = titles.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
-        let width = confirming ? 94 : min(200, max(94, ceil(longest) + 40))
+        let width = confirming ? 94 : min(200, max(94, ceil(longest) + (pins.isEmpty ? 40 : 56)))
         guard titles.indices.contains(selected),
               let layout = AgentTerminalTabLayout(above: panel, in: visible, count: confirming ? 3 : titles.count,
                                                  tabWidth: width),
               let primaryHeight = NSScreen.screens.first?.frame.maxY else { hide(); return false }
         let frame = layout.appKitFrame(primaryHeight: primaryHeight)
-        let content = TabStripContent(titles: titles, selected: selected, width: layout.frame.width, confirming: confirming)
+        let content = TabStripContent(titles: titles, selected: selected, pins: pins,
+                                      width: layout.frame.width, confirming: confirming)
         let strip = window ?? TabStripPanel()
         window = strip
         if strip.frame != frame { strip.setFrame(frame, display: false) }
@@ -35,6 +38,7 @@ final class AgentTerminalTabStrip {
                 switch action {
                     case .select(let index): self.onSelect(index)
                     case .rename(let index): self.onRename(index)
+                    case .pin(let index, let pin): self.onPin(index, pin)
                     case .newTab: self.onNew()
                     case .close: self.onClose()
                     case .respond(let confirmed): self.onRespond(confirmed)
@@ -138,12 +142,13 @@ struct AgentTerminalTabLayout: Equatable, Sendable {
 }
 
 private enum StripAction {
-    case select(Int), rename(Int), newTab, close, respond(Bool)
+    case select(Int), rename(Int), pin(Int, AgentTerminalPin?), newTab, close, respond(Bool)
 }
 
 private struct TabStripContent: Equatable {
     let titles: [String]
     let selected: Int
+    let pins: [Int: AgentTerminalPin]
     let width: CGFloat
     let confirming: Bool
 }
@@ -201,12 +206,17 @@ private struct TabStripView: View {
     private func tab(_ index: Int) -> some View {
         let selected = index == content.selected
         let title = content.titles[index].isEmpty ? "Shell \(index + 1)" : content.titles[index]
+        let pin = content.pins[index]
+        let scope = pin.map { "Pinned to \($0.label)" } ?? "Shared across desks"
         return Button {
             activate(AgentTerminalTabStrip.isRenameClick(NSApp.currentEvent) ? .rename(index) : .select(index))
         } label: {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) {
-                    if !selected { Image(systemName: "terminal").font(.system(size: 11, weight: .semibold)) }
+                    if pin != nil || !selected {
+                        Image(systemName: pin != nil ? "pin.fill" : "terminal")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
                     Text(title)
                 }.fixedSize()
                 Text(title).truncationMode(.tail)
@@ -235,11 +245,43 @@ private struct TabStripView: View {
         }
         .contextMenu {
             Button("Rename Tab…") { activate(.rename(index)) }
-            if selected { Button("Close Tab…", role: .destructive) { activate(.close) } }
+            Divider()
+            TabPinMenu(pin: pin) { activate(.pin(index, $0)) }
+            if selected {
+                Divider()
+                Button("Close Tab…", role: .destructive) { activate(.close) }
+            }
         }
-        .help("\(title) · Double-click to rename")
+        .help("\(title) · \(scope) · Double-click to rename")
         .accessibilityLabel(title)
+        .accessibilityValue(scope)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Resolve the workspace when the menu opens. A user can keep the terminal
+/// visible while changing workspaces underneath it.
+private struct TabPinMenu: View {
+    let pin: AgentTerminalPin?
+    let update: (AgentTerminalPin?) -> Void
+
+    var body: some View {
+        let context = AgentTerminalContext.current
+        if let pin, !pin.matches(context) {
+            Text("Pinned to \(pin.label)")
+        }
+        choice(.workspace(context))
+        if let desk = context.desk { choice(.desk(desk)) }
+        choice(nil)
+    }
+
+    private func choice(_ value: AgentTerminalPin?) -> some View {
+        Button {
+            update(value)
+        } label: {
+            Label(value.map { "Pin to \($0.label)" } ?? "Share across desks",
+                  systemImage: pin == value ? "checkmark" : value == nil ? "globe" : "pin")
+        }
     }
 }
 
