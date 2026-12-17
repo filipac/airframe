@@ -12,7 +12,7 @@ public struct ManagerStatus: Codable, Equatable, Sendable {
         self.instance = instance
         self.role = role
         capabilities = ["snapshot", "state-changed", "group-zoom", "focus-group", "center-focus",
-                        "desk", "move-workspace", "expected-revision", "config-reload-hud", "animated-layout"]
+                        "desk", "desk-send-window", "move-workspace", "expected-revision", "config-reload-hud", "animated-layout"]
     }
 }
 

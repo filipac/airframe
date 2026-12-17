@@ -32,18 +32,28 @@ enum NativeSpaces {
         var screens: [Screen] = []
         for screen in NSScreen.screens {
             guard let display = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
-                  let uuid = unsafe CGDisplayCreateUUIDFromDisplayID(display)?.takeRetainedValue(),
-                  let id = CFUUIDCreateString(nil, uuid) else { return nil }
-            screens.append(Screen(id: id as String, name: screen.localizedName, isMain: display == mainID))
+                  let id = screen.airframeDisplayUUID else { return nil }
+            screens.append(Screen(id: id, name: screen.localizedName, isMain: display == mainID))
         }
         guard let rows = reader.displays() else { return nil }
         return parseInventory(rows: rows, screens: screens, separateDisplays: separate)
     }
 
+    static func isAnimating(_ display: String) -> Bool {
+        reader?.isAnimating(display) == true
+    }
+
     /// Ask for one window at a time. A multi-window request returns a union and loses ownership.
     static func spaces(for nativeID: UInt32) -> Set<UInt64>? {
+        guard let result = surfaceSpaces(for: nativeID), !result.isEmpty else { return nil }
+        return result
+    }
+
+    /// Menu bar backing surfaces may be unattached to every Space. Preserve
+    /// that distinction from a failed lookup for the windowless-app review.
+    static func surfaceSpaces(for nativeID: UInt32) -> Set<UInt64>? {
         guard nativeID != 0, NSApp != nil, let values = reader?.spaceIDs(for: nativeID) else { return nil }
-        return parseMembership(values)
+        return values.isEmpty ? [] : parseMembership(values)
     }
 
     struct Screen: Sendable {
@@ -137,11 +147,13 @@ enum NativeSpaces {
 /// The library handle must outlive the function pointers obtained from it.
 @safe private final class SkyLightReader {
     private typealias MainConnection = @convention(c) () -> Int32
+    private typealias DisplayAnimating = @convention(c) (Int32, CFString) -> Bool
     private typealias CopyDisplays = @convention(c) (Int32) -> Unmanaged<CFArray>?
     private typealias CopySpaces = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
 
     private let handle: UnsafeMutableRawPointer
     private let connection: MainConnection
+    private let displayAnimating: DisplayAnimating?
     private let copyDisplays: CopyDisplays
     private let copySpaces: CopySpaces
 
@@ -156,11 +168,25 @@ enum NativeSpaces {
         }
         unsafe self.handle = handle
         self.connection = unsafe unsafeBitCast(connection, to: MainConnection.self)
+        // Optional. The AppKit notification still drives reconciliation when
+        // this hint is unavailable on a later macOS version.
+        if let moving = unsafe dlsym(handle, "SLSManagedDisplayIsAnimating") {
+            self.displayAnimating = unsafe unsafeBitCast(moving, to: DisplayAnimating.self)
+        } else {
+            self.displayAnimating = nil
+        }
         unsafe self.copyDisplays = unsafeBitCast(displays, to: CopyDisplays.self)
         unsafe self.copySpaces = unsafeBitCast(spaces, to: CopySpaces.self)
     }
 
     deinit { unsafe dlclose(handle) }
+
+    func isAnimating(_ display: String) -> Bool {
+        guard let displayAnimating else { return false }
+        let cid = connection()
+        guard cid > 0 else { return false }
+        return displayAnimating(cid, display as CFString)
+    }
 
     func displays() -> [[String: Any]]? {
         let cid = connection()

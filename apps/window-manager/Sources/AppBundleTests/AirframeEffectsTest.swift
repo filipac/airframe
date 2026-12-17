@@ -70,6 +70,21 @@ struct AirframeEffectsTest {
         }
     }
 
+    @Test func restoringASpaceComparesActualGeometryEvenAfterClearingTheFrameCache() {
+        let target = Rect(topLeftX: -3812, topLeftY: 23, width: 1892, height: 1900)
+        let request = FrameRequest(native: 7, topLeft: target.topLeftCorner, size: target.size)
+        #expect(request.policy(previous: nil, verifyCurrent: true) == .verify)
+        #expect(request.matches(target))
+        #expect(request.matches(.init(topLeftX: -3812.5, topLeftY: 23.5, width: 1892, height: 1900)))
+        #expect(!request.matches(.init(topLeftX: -3812, topLeftY: 23, width: 1840, height: 1900)))
+        #expect(request.policy(previous: request, verifyCurrent: true) == .verify)
+        #expect(request.policy(previous: nil, verifyCurrent: false) == .write)
+        #expect(request.policy(previous: request, verifyCurrent: false) == .skip)
+        var stale = request
+        stale.invalidated = true
+        #expect(request.policy(previous: stale, verifyCurrent: false) == .verify)
+    }
+
     @Test func fractionalEdgesPreserveTheGapAfterAccessibilityRounding() {
         let left = Rect(topLeftX: 8, topLeftY: 23, width: 1892.5, height: 1890).alignedForAccessibility
         let right = Rect(topLeftX: 1907.5, topLeftY: 23, width: 1892.5, height: 1890).alignedForAccessibility

@@ -28,7 +28,8 @@ let debug_windows_help_generated = """
 let desk_help_generated = """
     USAGE: desk [-h|--help] list [--json]
        OR: desk [-h|--help] (next|prev)
-       OR: desk [-h|--help] (select|bind|send) <name>
+       OR: desk [-h|--help] (select|bind) <name>
+       OR: desk [-h|--help] send [--window-id <window-id>] <name>
     """
 let echo_help_generated = """
     USAGE: echo [-h|--help] [--stderr] [--window-id <window-id>] -- <string>...

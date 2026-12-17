@@ -136,7 +136,7 @@ final class AirframeEffects: ObservableObject {
         guard !isUnitTest, isEnabled, config.effects.motion != .none, !isStartup,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               !isLeftMouseButtonDown, currentlyManipulatedWithMouseWindowId == nil,
-              !DeskActions.suspended else { return false }
+              !DeskActions.suspended, !DeskActions.restoringNativeSpace else { return false }
         if case .resetManipulatedWithMouse = refreshSessionEvent { return false }
         return true
     }
@@ -167,7 +167,9 @@ final class AirframeEffects: ObservableObject {
         let previous = last
         let center = focus.workspace.centerFocusedWindow != nil
         last = (id, frame, monitor, zoom, center)
-        guard !isStartup, previous?.id != id || previous?.zoom != zoom || previous?.center != center ||
+        // Record the incoming focus without flashing the outline over a native slide.
+        guard !isStartup, !DeskActions.restoringNativeSpace,
+              previous?.id != id || previous?.zoom != zoom || previous?.center != center ||
                 (previous?.rect != frame && motionAllowed) else { return }
         let animated = motionAllowed
         let from = previous?.monitor == monitor && animated ? previous?.rect ?? frame : frame

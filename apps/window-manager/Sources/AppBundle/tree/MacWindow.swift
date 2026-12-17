@@ -246,7 +246,7 @@ final class MacWindow: Window {
 
     override func setAxFrame(_ topLeft: Point?, _ size: CGSize?) {
         guard DeskActions.canPosition(self) else { return }
-        macApp.setAxFrame(windowId, topLeft, size)
+        macApp.setAxFrame(windowId, topLeft, size, verifyCurrent: DeskActions.restoringNativeSpace)
     }
 
     override func getAxRect(_ cm: CancellationMode) async throws -> Rect? {

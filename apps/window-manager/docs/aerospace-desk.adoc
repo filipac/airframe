@@ -10,7 +10,8 @@ include::util/man-attributes.adoc[]
 // tag::synopsis[]
 aerospace desk [-h|--help] list [--json]
 aerospace desk [-h|--help] (next|prev)
-aerospace desk [-h|--help] (select|bind|send) <name>
+aerospace desk [-h|--help] (select|bind) <name>
+aerospace desk [-h|--help] send [--window-id <window-id>] <name>
 
 // end::synopsis[]
 
@@ -20,8 +21,12 @@ aerospace desk [-h|--help] (select|bind|send) <name>
 {manpurpose}
 
 Each desk remembers its own tree per display for the current manager session.
-Use select, next or prev to change desks on the current desktop.
+Use select, next or prev to switch desks. Airframe uses Mission Control's Control+Left
+and Control+Right shortcuts for linked macOS desktops and checks the selected desktop
+before restoring its layout. Unlinked desks switch on the current desktop.
 Bind associates the current native macOS desktop with a configured desk for future swipes.
-Send transfers the focused window to another desk on the current desktop.
+Send moves the focused window or the window selected with --window-id to another desk.
+It preserves the workspace name and monitor assignment and leaves you on the source desk.
+An unavailable window ID fails without moving another window.
 The command does not create, rearrange or remove native macOS Spaces.
 // end::body[]

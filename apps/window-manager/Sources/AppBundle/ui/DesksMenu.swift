@@ -80,7 +80,7 @@ struct DesksMenu: View {
         let display = state.display ?? "your chosen display"
         alert.informativeText = """
             Choose a desk here to recall all displays together. Airframe keeps each layout until you quit. \
-            Switching here leaves macOS on the same desktop and keeps your workspace shortcuts unchanged.
+            Airframe uses Control–Left or Control–Right to switch linked desktops. Unlinked desks stay on the same desktop.
 
             To use native swipes, switch to a regular desktop on \(display), open this menu, \
             then choose Link Current Space to Desk. Repeat on the other desktops. \

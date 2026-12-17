@@ -198,16 +198,17 @@ final class MacApp: AbstractApp {
 
     /// The same target often returns through AX move/resize notifications. Coalesce
     /// duplicates, then confirm actual geometry on the app's AX queue after invalidation.
-    func setAxFrame(_ windowId: OpaqueWindowId, _ topLeft: Point?, _ size: CGSize?) {
+    func setAxFrame(_ windowId: OpaqueWindowId, _ topLeft: Point?, _ size: CGSize?, verifyCurrent: Bool = false) {
         guard !serverArgs.isReadOnly, let native = nativeWindowId(of: windowId) else { return }
         if let run = animating[windowId], run.native == native, run.target.origin == topLeft?.asCGPoint, run.target.size == size { return }
         let request = FrameRequest(native: native, topLeft: topLeft, size: size)
-        let repeated = requests[windowId]?.sameTarget(request) == true
-        if repeated, requests[windowId]?.fresh == true { return }
+        let policy = request.policy(previous: requests[windowId], verifyCurrent: verifyCurrent)
+        if policy == .skip { return }
         cancelFrame(windowId)
         requests[windowId] = request
         setFrameJobs[windowId] = withWindowAsync(windowId, .cancellable) { [axApp] window, job in
-            if repeated, let actual = try AppBundle::getAxRect(window: window, job: job), request.matches(actual) { return }
+            if policy == .verify, let actual = try AppBundle::getAxRect(window: window, job: job),
+               request.matches(actual) { return }
             try disableAnimations(app: axApp.threadGuarded, job) {
                 try setFrame(window, topLeft, size, job)
             }
@@ -549,6 +550,16 @@ struct FrameRequest: Sendable {
     let time = ContinuousClock.now
 
     var fresh: Bool { !invalidated && time.duration(to: .now) < .seconds(1) }
+
+    enum Policy { case skip, verify, write }
+
+    // Cancelling AX jobs on a Space switch also drops the last request. In that
+    // case compare against the real frame before sending even the first write.
+    func policy(previous: FrameRequest?, verifyCurrent: Bool) -> Policy {
+        if verifyCurrent { return .verify }
+        guard let previous, sameTarget(previous) else { return .write }
+        return previous.fresh ? .skip : .verify
+    }
 
     func sameTarget(_ other: FrameRequest) -> Bool {
         native == other.native && topLeft == other.topLeft && size == other.size

@@ -144,6 +144,94 @@ struct DeskActionsTests {
         #expect(floating.isFloating && floating.nodeWorkspace?.name == "2")
     }
 
+    @Test func sendByIDMovesOnlyTheClickedWindowAndNeverFollowsIt() async {
+        defer { DeskActions.reset() }
+        let source = globalFocus.workspace
+        let browser = TestWindow.new(id: 200, parent: source.rootTilingContainer)
+        let editor = TestWindow.new(id: 201, parent: source.rootTilingContainer)
+        #expect(editor.focusWindow())
+        let command = parseCommand("desk send --window-id 200 Work").cmdOrDie
+        let first = await command.run(.defaultEnv, .emptyStdin)
+        #expect(first.exitCode.rawValue == 0)
+        #expect(DeskActions.state?.active == "Home")
+        #expect(globalFocus.windowOrNil === editor)
+        #expect(source.allLeafWindowsRecursive == [editor])
+        #expect(browser.nodeWorkspace?.name == source.name && browser.nodeWorkspace !== source)
+        #expect(browser.nodeWorkspace?.workspaceMonitorInfo.isMain == true)
+        let stale = await command.run(.defaultEnv, .emptyStdin)
+        #expect(stale.exitCode.rawValue != 0)
+        #expect(editor.nodeWorkspace === source)
+        #expect(await DeskActions.perform(.select, name: "Work") == nil)
+        #expect(Workspace.get(byName: source.name).allLeafWindowsRecursive == [browser])
+    }
+
+    @Test func linkedSelectionWaitsForMacOSAndPreservesBothTrees() async throws {
+        defer { DeskActions.reset() }
+        startFollowing()
+        let home = globalFocus.workspace
+        let window = TestWindow.new(id: 205, parent: home.rootTilingContainer)
+        #expect(window.focusWindow())
+        var screen = inventory(1)
+        var steps: [NativeSpaceSwitch.Direction] = []
+        let navigator = NativeSpaceSwitch(
+            inventory: { screen },
+            post: { direction, _ in
+                #expect(DeskActions.suspended)
+                steps.append(direction)
+                return nil
+            },
+            wait: { _ in
+                #expect(!DeskActions.canMoveLayout)
+                DeskActions.nativeDisplayChanged()
+                #expect(await DeskActions.perform(.select, name: "Home") != nil)
+                screen = inventory(steps.count == 1 ? 2 : 1)
+            },
+        )
+        #expect(await DeskActions.perform(.select, name: "Work", navigator: navigator) == nil)
+        #expect(steps == [.left])
+        #expect(!DeskActions.suspended && DeskActions.state?.active == "Work")
+        #expect(globalFocus.workspace !== home)
+        #expect(DeskActions.restoringNativeSpace)
+        try await layoutWorkspaces(enabled: true)
+        #expect(DeskActions.restoringNativeSpace)
+        try await layoutWorkspaces(enabled: true, afterInventory: true)
+        #expect(!DeskActions.restoringNativeSpace)
+        #expect(await DeskActions.perform(.next, name: "Home", navigator: navigator) == nil)
+        #expect(steps == [.left, .right])
+        #expect(DeskActions.state?.active == "Home")
+        #expect(globalFocus.windowOrNil === window)
+        #expect(await DeskActions.perform(.select, name: "Home", navigator: navigator) == nil)
+        #expect(steps.count == 2)
+    }
+
+    @Test func unconfirmedSwitchKeepsSourceUsableAndNeverRepeatsTheShortcut() async {
+        defer { DeskActions.reset() }
+        startFollowing()
+        var steps = 0
+        let home = globalFocus.workspace
+        let navigator = NativeSpaceSwitch(inventory: { inventory(1) }, post: { _, _ in steps += 1; return nil }, wait: { _ in })
+        let issue = await DeskActions.perform(.next, name: "Work", navigator: navigator)
+        #expect(issue?.contains("did not confirm") == true)
+        #expect(steps == 1)
+        #expect(DeskActions.canMoveLayout && DeskActions.state?.active == "Home")
+        #expect(globalFocus.workspace === home)
+    }
+
+    @Test func nativeSwipesSettleWithoutAnOptimisticReveal() async throws {
+        defer { DeskActions.reset() }
+        startFollowing()
+        DeskActions.reconcile(inventory(2))
+        #expect(DeskActions.restoringNativeSpace)
+        let cancelled = Task { @MainActor in
+            DeskActions.didFinishNativeLayout()
+        }
+        cancelled.cancel()
+        await cancelled.value
+        #expect(DeskActions.restoringNativeSpace)
+        try await layoutWorkspaces(enabled: true, afterInventory: true)
+        #expect(!DeskActions.restoringNativeSpace)
+    }
+
     @Test func aNativeSwipeSelectsItsOwnLayoutWithoutMovingAnyWindows() async throws {
         defer { DeskActions.reset() }
         startFollowing()
@@ -151,7 +239,6 @@ struct DeskActionsTests {
         let personal = TestWindow.new(id: 23, parent: home.rootTilingContainer)
         #expect(personal.focusWindow())
         #expect(DeskActions.state?.linked == true)
-        #expect(await DeskActions.perform(.select, name: "Work")?.contains("Swipe") == true)
         DeskActions.reconcile(inventory(2))
         #expect(DeskActions.state?.active == "Work")
         #expect(home !== Workspace.get(byName: "2"))
@@ -213,7 +300,8 @@ struct DeskActionsTests {
 
     @Test func deskParserMakesUnsupportedOperationsExplicit() async {
         defer { DeskActions.reset() }
-        for command in ["desk", "desk send", "desk list Work", "desk prev --json", "desk bind", "desk next Work"] {
+        for command in ["desk select Work --window-id 8", "desk list --window-id 4", "desk send --window-id nope Work",
+                        "desk bind Work --window-id 9", "desk next --window-id 7", "desk", "desk send", "desk list Work", "desk prev --json", "desk bind", "desk next Work"] {
             #expect(parseCommand(command).errorOrNil != nil, "\(command)")
         }
         for command in ["desk list", "desk list --json", "desk select Work", "desk prev", "desk next", "desk bind Work", "desk send Work"] {

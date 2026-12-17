@@ -36,7 +36,7 @@ func runHeavyCompleteRefreshSession(
 ) async {
     let state = signposter.beginInterval(#function, "event: \(event) axTaskLocalAppThreadToken: \(axTaskLocalAppThreadToken?.idForDebug)")
     defer { signposter.endInterval(#function, state) }
-    if !TrayMenuModel.shared.isEnabled || DeskActions.suspended { return }
+    if !TrayMenuModel.shared.isEnabled || DeskActions.deferDuringNativeSlide() { return }
     let tree = DeskTree.active
     let res = await Result {
         try await $refreshSessionEvent.withValue(event) {
@@ -45,7 +45,9 @@ func runHeavyCompleteRefreshSession(
             guard tree === DeskTree.active, !DeskActions.suspended else { return }
             updateFocusCache(nativeFocused)
 
-            if shouldLayoutWorkspaces && optimisticallyPreLayoutWorkspaces { try await layoutWorkspaces() }
+            if shouldLayoutWorkspaces && optimisticallyPreLayoutWorkspaces && !DeskActions.restoringNativeSpace {
+                try await layoutWorkspaces()
+            }
 
             await refreshModel_nonCancellable()
             try await refresh()
@@ -55,7 +57,7 @@ func runHeavyCompleteRefreshSession(
             updateTrayText()
             SecureInputPanel.shared.refresh()
             try await normalizeLayoutReason()
-            if shouldLayoutWorkspaces { try await layoutWorkspaces() }
+            if shouldLayoutWorkspaces { try await layoutWorkspaces(afterInventory: true) }
             DesktopState.shared.refresh()
         }
     }
@@ -90,13 +92,17 @@ func runLightSession<T>(
 
         updateTrayText()
         SecureInputPanel.shared.refresh()
-        if !event.isFocusFollowsMouse {
-            try await layoutWorkspaces()
-        } else if focusBefore != focusAfter {
-            AirframeEffects.shared.didLayout()
-        }
-        if !DeskActions.suspended && focusBefore != focusAfter {
-            focusAfter?.nativeFocus() // syncFocusToMacOs
+        // Native navigation already selected the frontmost window. Wait for the
+        // new AX inventory before touching geometry or trying to raise a leaf.
+        if !DeskActions.restoringNativeSpace {
+            if !event.isFocusFollowsMouse {
+                try await layoutWorkspaces()
+            } else if focusBefore != focusAfter {
+                AirframeEffects.shared.didLayout()
+            }
+            if !DeskActions.suspended && focusBefore != focusAfter {
+                focusAfter?.nativeFocus() // syncFocusToMacOs
+            }
         }
         DesktopState.shared.refresh()
         if !event.isFocusFollowsMouse { scheduleCancellableCompleteRefreshSession(event) }
@@ -179,7 +185,7 @@ enum OptimalHideCorner {
 @MainActor private(set) var layoutGeneration: UInt = 0
 
 @MainActor
-func layoutWorkspaces(enabled: Bool = TrayMenuModel.shared.isEnabled) async throws {
+func layoutWorkspaces(enabled: Bool = TrayMenuModel.shared.isEnabled, afterInventory: Bool = false) async throws {
     guard !enabled || !DeskActions.suspended else { return }
     layoutGeneration &+= 1
     let generation = layoutGeneration
@@ -248,6 +254,7 @@ func layoutWorkspaces(enabled: Bool = TrayMenuModel.shared.isEnabled) async thro
     try await DeskActions.parkInactive(monitorToOptimalHideCorner, generation: generation)
     guard generation == layoutGeneration else { return }
     if !isUnitTest { AirframeEffects.shared.didLayout() }
+    if afterInventory { DeskActions.didFinishNativeLayout() }
 }
 
 @MainActor

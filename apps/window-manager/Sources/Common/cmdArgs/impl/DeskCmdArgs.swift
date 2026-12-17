@@ -4,7 +4,7 @@ public struct DeskCmdArgs: CmdArgs {
     public static let parser: CmdParser<Self> = .init(
         kind: .desk,
         help: desk_help_generated,
-        flags: ["--json": trueBoolFlag(\.json)],
+        flags: ["--json": trueBoolFlag(\.json), "--window-id": windowIdSubArgParser()],
         posArgs: [
             newMandatoryPosArgParser(\.action, parseDeskAction, placeholder: Action.unionLiteral),
             ArgParser(\.name, consumeStrCliArg),
@@ -23,6 +23,7 @@ func parseDeskCmdArgs(_ args: StrArrSlice) -> ParsedCmd<DeskCmdArgs> {
         .filter("Provide a desk name for select, bind or send only") { raw in
             [.select, .bind, .send].contains(raw.action.val) == !raw.name.isEmpty
         }
+        .filter("--window-id is only available for desk send") { $0.windowId == nil || $0.action.val == .send }
         .filter("--json is only available for desk list") { !$0.json || $0.action.val == .list }
 }
 

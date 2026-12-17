@@ -5,7 +5,7 @@ import XCTest
 final class SnapshotTests: XCTestCase {
     func testSnapshotRoundTripPreservesLogicalIDsAndIndependentDeskContext() throws {
         let status = ManagerStatus(instance: UUID(), role: .managing)
-        XCTAssertTrue(Set(["center-focus", "desk", "animated-layout", "expected-revision"]).isSubset(of: status.capabilities))
+        XCTAssertTrue(Set(["center-focus", "desk", "desk-send-window", "animated-layout", "expected-revision"]).isSubset(of: status.capabilities))
         let logical = UInt64.max - 1
         var state = DesktopSnapshot(status: status)
         state.revision = 42

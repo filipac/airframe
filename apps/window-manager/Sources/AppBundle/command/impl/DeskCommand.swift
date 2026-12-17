@@ -23,7 +23,7 @@ struct DeskCommand: Command {
             case .select, .bind, .send: target = args.name
             case .list: return .fail
         }
-        if let message = await DeskActions.perform(args.action.val, name: target) { return .fail(io.err(message)) }
+        if let message = await DeskActions.perform(args.action.val, name: target, windowId: args.windowId) { return .fail(io.err(message)) }
         return .succ
     }
 }

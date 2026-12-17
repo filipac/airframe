@@ -19,6 +19,16 @@ enum DeskActions {
     private static var switching = false
     private static var pendingChange: Task<Void, Never>?
     private static var transitionPending = false
+    private static var navigating = false
+    // Keep this set through cancelled/optimistic passes. Only a complete inventory
+    // and layout can establish the baseline for the next user-driven animation.
+    private(set) static var restoringNativeSpace = false
+
+    static func didFinishNativeLayout() {
+        guard !suspended, !Task.isCancelled else { return }
+        restoringNativeSpace = false
+    }
+
     private static var moved: Set<UInt32> = []
     private static var pendingMoves: Task<Void, Never>?
     private(set) static var persist = false
@@ -70,8 +80,10 @@ enum DeskActions {
             reset()
             return
         }
+        guard !navigating else { return }
         pendingChange?.cancel()
         transitionPending = false
+        if !following { restoringNativeSpace = false }
         persist = !isUnitTest && !serverArgs.trial && !serverArgs.isReadOnly && serverArgs.configLocation == nil
         if let saved { savedLinks = saved }
         else if persist && !enabled { savedLinks = UserDefaults.standard.dictionary(forKey: bindingsKey) as? [String: String] ?? [:] }
@@ -110,6 +122,8 @@ enum DeskActions {
         moved = []
         persist = false
         transitionPending = false
+        restoringNativeSpace = false
+        navigating = false
         switching = false
         trees.removeAll()
         memberships.removeAll()
@@ -136,7 +150,12 @@ enum DeskActions {
         }
     }
 
-    static func perform(_ action: DeskCmdArgs.Action, name target: String) async -> String? {
+    static func perform(
+        _ action: DeskCmdArgs.Action,
+        name target: String,
+        windowId: OpaqueWindowId? = nil,
+        navigator: NativeSpaceSwitch = .live,
+    ) async -> String? {
         guard enabled, config.desks.names.contains(target) else { return "Unknown desk '\(target)'." }
         guard !switching, !transitionPending else { return "A desktop transition is already in progress." }
         switching = true
@@ -165,16 +184,18 @@ enum DeskActions {
         guard !suspended else { return "Return to a linked ordinary desktop before switching desks." }
         if target == name { return action == .send ? "The window is already on this desk." : nil }
         if action == .send {
-            guard let window = globalFocus.windowOrNil, window.lifeStatus.isInhabited,
+            // An explicit selection must never fall back to the focused window.
+            let selected = if let windowId { Window.get(byId: windowId) } else { globalFocus.windowOrNil }
+            guard let window = selected, window.lifeStatus.isInhabited,
                   transferable(window), window.nodeWorkspace != nil else {
-                return "Focus a tiled or floating window first."
+                return windowId == nil ? "Focus a tiled or floating window first." : "The selected window is no longer available on this desk."
             }
             let source = DeskTree.active
             if let mac = window as? MacWindow {
                 guard !mac.macApp.nsApp.isHidden, !mac.macApp.nsApp.isTerminated,
                       let state = try? await mac.macApp.getMacosWindowNativeState(mac.windowId, .cancellable),
                       state == .normal, source === DeskTree.active, !suspended,
-                      mac === globalFocus.windowOrNil, transferable(mac),
+                      windowId != nil || mac === globalFocus.windowOrNil, transferable(mac),
                       MacWindow.allWindowsMap[mac.windowId] === mac, canPosition(mac) else {
                     return "The selected window changed or is no longer available."
                 }
@@ -204,8 +225,28 @@ enum DeskActions {
             tree(target).receive(window, from: source)
             return nil
         }
-        if let links, links.links.contains(where: { $0.value == target && $0.key != links.display.current }) {
-            return "Swipe to the macOS desktop linked to '\(target)'."
+        if let links, let destination = links.links.first(where: { $0.value == target })?.key,
+           destination != links.display.current {
+            // Moving focus to a window on the requested desk would fail on an
+            // empty desktop. Switch natively and commit only the observed state.
+            navigating = true
+            freezeNativeLayout()
+            let issue = await navigator.navigate(from: links, to: destination)
+            navigating = false
+            guard following else { return "Desk tracking was disabled during the switch." }
+            guard let latest = navigator.inventory(), settleNativeLayout(latest) else {
+                if isUnitTest {
+                    transitionPending = false
+                    self.links = nil
+                } else {
+                    nativeDisplayChanged()
+                }
+                return issue ?? "Waiting for macOS to finish switching desktops."
+            }
+            guard self.links?.display.current == destination, name == target else {
+                return issue ?? "macOS selected a different desktop. Check the current desk and try again."
+            }
+            return nil
         }
         activate(target)
         return nil
@@ -337,26 +378,49 @@ enum DeskActions {
         }
     }
 
-    /// AppKit can signal several intermediate desktops while Mission Control is animating.
-    /// Freeze outgoing geometry immediately, then reconcile once the selection is stable.
-    static func nativeDisplayChanged() {
-        guard following else { return }
+    private static func freezeNativeLayout() {
         transitionPending = true
         moved = []
         invalidateLayout()
-        WindowDeck.shared.dismiss()
-        AirframeEffects.shared.reset()
-        for app in MacApp.allAppsMap.values { app.cancelPendingGeometry() }
+        if !isUnitTest {
+            WindowDeck.shared.dismiss()
+            AirframeEffects.shared.reset()
+            for app in MacApp.allAppsMap.values { app.cancelPendingGeometry() }
+        }
         pendingChange?.cancel()
+        pendingChange = nil
+    }
+
+    /// AX can report the incoming app before AppKit has finished sliding the
+    /// Space. Catch that early refresh before it can resize the outgoing tree.
+    static func deferDuringNativeSlide() -> Bool {
+        if !isUnitTest, trackMembership, !transitionPending, let display = links?.display,
+           NativeSpaces.isAnimating(display.id) {
+            nativeDisplayChanged()
+        }
+        return suspended
+    }
+
+    private static func settleNativeLayout(_ next: NativeSpaceInventory) -> Bool {
+        guard let routing = DeskLinks(config: config.desks, inventory: next, stored: savedLinks),
+              isUnitTest || !NativeSpaces.isAnimating(routing.display.id) else { return false }
+        let changed = routing.display.current != links?.display.current || routing.display.id != links?.display.id ||
+            routing.links != links?.links
+        transitionPending = false
+        reconcile(next, changed: changed)
+        return true
+    }
+
+    /// During a command the navigator owns the final inventory read. Native
+    /// notifications alone can describe intermediate desktops mid-animation.
+    static func nativeDisplayChanged() {
+        guard following, !navigating else { return }
+        freezeNativeLayout()
         pendingChange = Task { @MainActor in
             for delay in [80, 160, 320, 640] {
                 try? await Task.sleep(for: .milliseconds(delay))
                 guard !Task.isCancelled, following else { return }
-                if !switching, let next = NativeSpaces.inventory(), let routing = DeskLinks(config: config.desks, inventory: next, stored: savedLinks) {
-                    let changed = routing.display.current != links?.display.current || routing.display.id != links?.display.id ||
-                        routing.links != links?.links
-                    transitionPending = false
-                    reconcile(next, changed: changed)
+                if !switching, let next = NativeSpaces.inventory(), settleNativeLayout(next) {
                     updateTrayText()
                     DesktopState.shared.refresh()
                     if !suspended && TrayMenuModel.shared.isEnabled {
@@ -378,6 +442,7 @@ enum DeskActions {
         links = DeskLinks(config: config.desks, inventory: next, stored: savedLinks)
         rememberLinks()
         guard let links, links.isOrdinary else { return }
+        restoringNativeSpace = true
         rememberMemberships(lookup: membership)
         if changed, let target = links.current { activate(target) }
     }
