@@ -21,6 +21,18 @@ Both Window Deck shortcuts open under the pointer. Companion covers the Agent Te
 
 **Restart safely.** Run `./scripts/try.sh`. It validates the saved layout before quitting and restores surviving windows. The [login item](../../README.md#launch-at-sign-in) uses the installed app.
 
+## Build 13 preview
+
+Open **⌥ Return → Up to … columns ▾** in a scrolling workspace. These cards use sample windows, the Airframe layout engine and the native indicator with example icons.
+
+| Preview | Try this |
+| --- | --- |
+| [Move the whole stack](15-move-a-column.png) | Under **Scrolling preferences**, choose **Show app icons in the bar**. Drag an icon onto another to move a whole column. Releasing outside the marks cancels. Dots work too. |
+| [Center when needed](16-center-when-needed.png) | Pick **Centering → Center on overflow**. Widen your middle column so its left neighbor no longer fits. Shrink the column to undo the centering. |
+| [Keep room for a third](17-fixed-widths.png) | With a maximum of three, close one column. The others take half each. Turn on **Keep widths when windows close** to keep their original thirds instead. |
+
+[Interactive guide](../scrolling-desks.html) · [Configuration and commands](../scrolling-desks.md#try-the-build-13-controls)
+
 ## Original 32-second tour
 
 The examples use Airframe’s layout engine and native views with sample windows, a mock shell and simulated input. The Companion example holds the switch response so you can see which windows appear during the slide.

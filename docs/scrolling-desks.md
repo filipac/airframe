@@ -18,7 +18,7 @@ To switch back, choose **Tiling** in **C · Scrolling ▾**. **Clear workspace o
 
 ### Keep a column in the middle
 
-Choose **Center on focus** in the column menu. On a two-column layout, the editor can sit in the middle with part of the previous and next columns on either side. **⌥H/L** keeps the new focus in the middle. Select the same command again to return to ordinary placement.
+Choose **Center on focus** in the column menu. In build 13, open **Centering** first. On a two-column layout, the editor can sit in the middle with part of the previous and next columns on either side. **⌥H/L** keeps the new focus in the middle. Select the same command again to return to ordinary placement.
 
 Only complete columns are real interactive windows. A partial column is a clickable snapshot of its most recent window. It stays inside this screen even when another monitor touches its edge. No screen image goes to disk. If Screen Recording permission is unavailable or the app cannot be captured, click the icon or label to focus it.
 
@@ -35,7 +35,7 @@ Full width applies to one column and keeps its stack together. The original size
 
 Next to **C · Scrolling**, choose **Up to 2 columns ▾**. Pick a maximum from 1 to 5. At **Up to 3 columns**, your browser fills the display. Open an editor and each takes half. Open a terminal and each takes a third. Stack two browsers and both share the same column. Close the terminal and the two remaining columns return to halves.
 
-If there are more columns than fit, a small indicator appears at the bottom of that display. **2–3 / 5** means you’re looking at columns 2 and 3 of 5. The bright mark identifies the focused column. Click a mark to focus a column directly, click an arrow, or scroll horizontally over the indicator. A trackpad gesture advances once. Hold **⌥** to cycle columns with the horizontal wheel anywhere on that display. The indicator hides when everything fits, when you change to tiling, or during Group Zoom and Center Focus.
+If there are more columns than fit, a small indicator appears at the bottom of that display. **2–3 / 5** means you’re looking at columns 2 and 3 of 5. The bright mark identifies the focused column. Click a mark to focus a column directly, click an arrow, or scroll horizontally over the indicator. A trackpad gesture advances once. Hold **⌥** to cycle columns with the horizontal wheel anywhere on that display. By default the indicator hides when everything fits, when you change to tiling, or during Group Zoom and Center Focus.
 
 A manual resize keeps that column’s preferred width. The limit still applies. As soon as there’s enough room, Airframe reveals the next whole column, including its gap. If the next is too wide, it checks the preceding one. It won't skip a wide neighbor or shrink another column to make it fit. Choose a count to reset the widths. An app’s own minimum size may limit how narrow a window can get.
 
@@ -80,6 +80,24 @@ Open the column menu in Companion. **Stacks and tabs** lets a browser and an edi
 
 Positions start at 1 and exclude the pin. The tab strip remembers the active window. Returning to the stack restores its split proportions. These controls leave browser tabs, macOS tabs and Agent Terminal sessions alone.
 
+### Try the build 13 controls
+
+**Move a whole stack.** Click a dot on the bottom bar to focus it. Drag the dot onto another position to move the column there. Releasing outside the marks cancels the drag. The selected tab, stack proportions and custom width travel together. Pins keep their own slots.
+
+**Open ⌥ Return → Up to … columns ▾** on the workspace you want to change. The choices apply to this desk and workspace. They survive a trial restart. Editing one setting in the config resets just that preference to its new default.
+
+| Menu | What happens | CLI after `airframe column` |
+| --- | --- | --- |
+| Centering → Center once | Centers the current column until you focus a different moving column. | `center-once` |
+| Centering → Center on overflow | Centers when the focused column and its left neighbor are too wide to fit together. | `center-overflow` |
+| Scrolling preferences → Show app icons in the bar | Replaces the dots with app icons. Keeps the bar available when two or more moving columns all fit. | `icons` |
+| Keep widths when windows close | With a limit of three, two automatic columns each use a third. Switch this off for the usual halves. | `fixed-widths` |
+| Keep focus border visible | Leaves the outline on the focused tile after motion finishes. | `focus-border` |
+| Dim inactive windows | Darkens the other visible tiles on this workspace. They remain clickable. | `dim-inactive` |
+| Use configured preferences | Resets centering, automatic sizing, appearance and pin navigation. Keeps the layout, pin and manual sizes. | `reset-options` |
+
+The width shortcut **⌥⇧,** steps through the configured percentages. Use 1 to 12 increasing values from 20 to 100. The values 33 and 67 use exact thirds. A pin can occupy up to two thirds.
+
 ## Save a default
 
 In `~/.config/airframe/airframe.json5`, add `'screen-modes'` inside your existing `desks` block. Keep your desk names. If your first desk is Personal, use `Personal` instead of `Home` in the rule.
@@ -95,6 +113,16 @@ In `~/.config/airframe/airframe.json5`, add `'screen-modes'` inside your existin
     'option-scroll':        true,   // Hold Option and use the horizontal wheel
     'invert-option-scroll': false,  // Reverse just this shortcut
     'focus-pinned':         true,   // Include pins in the cycle
+
+    // Optional in build 13. Leave this block out on earlier builds.
+    scrolling: {
+      center:          'never',   // 'never', 'overflow' or 'always'
+      'fixed-widths':  false,
+      'width-presets': [25, 33, 50, 67, 75],
+      icons:           false,
+      'focus-border':  false,
+      'dim-inactive':  0,         // 0–75%. The menu uses 22% when set to zero.
+    },
 
     'screen-modes': {
       Home: {

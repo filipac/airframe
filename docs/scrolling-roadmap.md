@@ -27,6 +27,10 @@ The [interactive example](https://chainyourmac.com/#demo) is a useful starting p
 | Rules | [Window management](https://chainyourmac.com/docs/pinning-and-floating) | Reuse existing floating rules and dialog detection. Consider fixed app positions, top-aligned windows, unmanaged displays and respecting stubborn minimum sizes. |
 | Tools | [Automation](https://chainyourmac.com/docs/automation) and [recent releases](https://chainyourmac.com/changelog) | Reuse Companion, Window Deck, the CLI and the local MCP server. Candidates include named layouts, undoable width recipes, search and an in-app shortcut sheet. |
 
+## Build 13 preview
+
+[Try the controls](scrolling-desks.md#try-the-build-13-controls) on one workspace. Drag a bottom-bar mark or icon to reorder a stack, choose one-time or overflow centering, and try optional fixed widths, dimming and a persistent outline. The defaults still fill the available space and keep the compact indicator. The app-specific rules and extra tools above remain ideas.
+
 ## Guardrails for a preview
 
 - Keep application images in memory only. If Screen Recording permission is unavailable, the edge remains clickable with the app icon and name.
