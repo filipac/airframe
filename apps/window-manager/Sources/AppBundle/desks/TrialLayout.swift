@@ -104,6 +104,7 @@ struct TrialLayout: Codable, Sendable {
     var valid: Bool {
         guard version == 1, (1...12).contains(desks.count), Set(desks.map(\.name)).count == desks.count else { return false }
         for desk in desks {
+            if let columns = desk.overrides?.columns, !columns.values.allSatisfy({ (1...5).contains($0) }) { return false }
             let state = desk.snapshot
             let native = state.windows.compactMap(\.nativeId)
             guard !native.contains(0), Set(native).count == native.count,

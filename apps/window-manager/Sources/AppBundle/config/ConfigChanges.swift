@@ -60,11 +60,18 @@ enum ConfigChanges {
                     let modes = new.desks.screenModes[desk] ?? DeskScreenModes()
                     let changes = Set((old.desks.screenModes[desk]?.workspaces ?? [:]).keys).union(modes.workspaces.keys)
                     let names = changes.filter { old.desks.screenModes[desk]?.workspaces[$0] != modes.workspaces[$0] }
-                    if names.count == 1, let space = names.first {
+                    let before = old.desks.screenModes[desk]?.columns ?? [:]
+                    let sizes = modes.columns ?? [:]
+                    let resized = Set(before.keys).union(sizes.keys).filter { before[$0] != sizes[$0] }
+                    if resized.count == 1, let space = resized.first, names.isEmpty || names == [space] {
+                        let count = sizes[space] ?? 2
+                        let label = count == 1 ? "column" : "columns"
+                        lines.append("\(desk) · \(space) → \(count) \(label)")
+                    } else if names.count == 1, let space = names.first, resized.isEmpty {
                         let mode = modes.workspaces[space]?.rawValue.capitalized ?? "Default"
                         lines.append("\(desk) · \(space) → \(mode)")
                     } else {
-                        let count = modes.displays.count + modes.workspaces.count
+                        let count = modes.displays.count + modes.workspaces.count + sizes.count
                         let detail = count == 0 ? "" : " · \(count) overrides"
                         lines.append("\(desk) · \(modes.defaultMode.rawValue.capitalized)\(detail)")
                     }

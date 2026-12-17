@@ -164,7 +164,8 @@ final class DesktopState {
                 centerFocusedWindow: centered?.windowId.rawId,
                 screenMode: workspace.scrollingEnabled ? "scrolling" : "tiling",
                 scrollingFirst: viewport?.firstIndex, scrollingVisibleCount: viewport?.visibleCount,
-                scrollingColumnCount: viewport?.columns.count, scrollingWidths: viewport?.preferredWidths
+                scrollingColumnCount: viewport?.columns.count, scrollingWidths: viewport?.preferredWidths,
+                scrollingCapacity: viewport == nil && workspace.scrollingEnabled ? workspace.scrollingCapacity : viewport?.equalCapacity
             ))
             for window in workspace.allInhabitedLeafWindowsRecursive {
                 let id = window.windowId

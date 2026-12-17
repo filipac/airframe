@@ -80,7 +80,7 @@ extension TreeNode {
         get {
             getUserData(key: scrollingFractionKey)
                 ?? anyLeafWindowRecursive?.getUserData(key: scrollingFractionKey)
-                ?? 0.5
+                ?? (1.0 / Double(nodeWorkspace?.scrollingCapacity ?? 2))
         }
         set {
             let width = ScrollingGeometry.clamp(newValue)
@@ -106,6 +106,13 @@ struct ScrollingViewport {
     let movingForward: Bool
     var firstIndex: Int { geometry.range.lowerBound }
     var visibleCount: Int { geometry.range.count }
+    var equalCapacity: Int? {
+        guard let width = preferredWidths.first else { return nil }
+        let count = Int((1 / width).rounded())
+        guard (1...5).contains(count),
+              preferredWidths.allSatisfy({ abs($0 - 1 / Double(count)) < 0.00001 }) else { return nil }
+        return count
+    }
     var isSplit: Bool { columns.first !== root }
 
     init?(_ workspace: Workspace, focused: Window?) {
@@ -152,6 +159,16 @@ struct ScrollingViewport {
 }
 
 extension Workspace {
+    // A selected count deliberately replaces any hand-resized widths. Leave
+    // normal tile weights alone and let future columns inherit the same target.
+    @MainActor func clearScrollingWidths() {
+        func clear(_ node: TreeNode) {
+            node.cleanUserData(key: scrollingFractionKey)
+            if let parent = node as? TilingContainer { parent.children.forEach(clear) }
+        }
+        for child in children where child is TilingContainer { clear(child) }
+    }
+
     @MainActor var scrollingViewport: ScrollingViewport? { ScrollingViewport(self, focused: nil) }
 
     @MainActor func prepareScrollingViewport() -> ScrollingViewport? {

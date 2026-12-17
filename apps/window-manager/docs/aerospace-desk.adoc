@@ -10,7 +10,7 @@ include::util/man-attributes.adoc[]
 // tag::synopsis[]
 aerospace desk [-h|--help] list [--json]
 aerospace desk [-h|--help] (next|prev)
-aerospace desk [-h|--help] mode (tiling|scrolling|config) [--workspace <workspace> | --monitor (<monitor-id>|focused|mouse)]
+aerospace desk [-h|--help] mode (tiling|scrolling|config) [--workspace <workspace> [--columns <1-5>] | --monitor (<monitor-id>|focused|mouse)]
 aerospace desk [-h|--help] (select|bind) <name>
 aerospace desk [-h|--help] send [--window-id <window-id>] <name>
 
@@ -32,6 +32,8 @@ An unavailable window ID fails without moving another window.
 The command does not create, rearrange or remove native macOS Spaces.
 Mode changes how Airframe lays out groups on the current desk. Target one workspace
 by name, one display by its one-based number, or omit both selectors for a desk default.
+With scrolling and --workspace, --columns chooses one to five equal-width columns.
+Each stack occupies one column. A manual resize can produce a different visible count.
 The most specific rule wins. Use config to clear an override for the selected scope.
 Scrolling follows the focused column and leaves the tiling tree intact.
 For a permanent rule add the workspace or display under desks.screen-modes in the config.

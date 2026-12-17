@@ -24,7 +24,8 @@ struct DeskCommand: Command {
             case .mode:
                 let display = args.monitor?.resolve(io, sortedMonitors: globalSortedMonitorInfos).first
                 if args.monitor != nil && display == nil { return .fail }
-                guard DeskActions.setScreenMode(ScreenMode(rawValue: args.name), display: display, workspace: args.workspaceName?.raw) else {
+                guard DeskActions.setScreenMode(ScreenMode(rawValue: args.name), display: display,
+                                                workspace: args.workspaceName?.raw, columns: args.columns) else {
                     return .fail(io.err("Wait for the desk switch to finish before changing screen mode."))
                 }
                 return .succ

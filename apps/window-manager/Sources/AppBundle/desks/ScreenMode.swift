@@ -9,12 +9,14 @@ struct DeskScreenModes: Equatable, Codable, Sendable {
     var defaultMode: ScreenMode = .tiling
     var displays: [String: ScreenMode] = [:]
     var workspaces: [String: ScreenMode] = [:]
+    var columns: [String: Int]?
 }
 
 struct ScreenModeOverrides: Equatable, Codable, Sendable {
     var all: ScreenMode?
     var displays: [String: ScreenMode] = [:]
     var workspaces: [String: ScreenMode] = [:]
+    var columns: [String: Int]?
 }
 
 extension MonitorInfo {
@@ -30,6 +32,11 @@ extension MonitorInfo {
 
 extension Workspace {
     @MainActor var scrollingDisplayKey: String { workspaceMonitorInfo.screenModeKey }
+
+    @MainActor var scrollingCapacity: Int {
+        guard let desk = DeskActions.trees.first(where: { $0.value.workspaces[name] === self })?.key else { return 2 }
+        return DeskActions.modeOverrides[desk]?.columns?[name] ?? config.desks.screenModes[desk]?.columns?[name] ?? 2
+    }
 
     @MainActor var scrollingEnabled: Bool {
         guard config.desks.enabled,
@@ -54,16 +61,31 @@ extension DeskActions {
     /// A temporary choice never rewrites the JSON5 file. Changing that desk's
     /// configured modes clears its overrides on the next successful reload.
     @discardableResult
-    static func setScreenMode(_ mode: ScreenMode?, display: MonitorInfo?, workspace: String? = nil) -> Bool {
+    static func setScreenMode(
+        _ mode: ScreenMode?, display: MonitorInfo?, workspace: String? = nil, columns: Int? = nil,
+    ) -> Bool {
         guard let desk = state?.active, canMoveLayout else { return false }
+        if let columns, (mode != .scrolling || workspace == nil || !(1...5).contains(columns)) { return false }
         var changes = modeOverrides[desk] ?? ScreenModeOverrides()
         if let workspace {
             guard display == nil, !workspace.isEmpty else { return false }
             changes.workspaces[workspace] = mode
+            if columns != nil || (mode == nil && changes.columns?[workspace] != nil) {
+                var sizes = changes.columns ?? [:]
+                sizes[workspace] = columns
+                changes.columns = sizes.isEmpty ? nil : sizes
+                trees[desk]?.workspaces[workspace]?.clearScrollingWidths()
+            }
         } else if let display {
             changes.displays[display.screenModeKey] = mode
         } else {
-            changes = ScreenModeOverrides(all: mode, workspaces: mode == nil ? [:] : changes.workspaces)
+            if mode == nil {
+                for name in (changes.columns ?? [:]).keys { trees[desk]?.workspaces[name]?.clearScrollingWidths() }
+                changes = ScreenModeOverrides()
+            } else {
+                changes.all = mode
+                changes.displays = [:]
+            }
         }
         modeOverrides[desk] = changes == ScreenModeOverrides() ? nil : changes
         return true
@@ -91,6 +113,21 @@ func parseScreenModes(
                 case "default":
                     if let mode = entry.asStringOrNil.flatMap(ScreenMode.init(rawValue:)) { settings.defaultMode = mode }
                     else { c.errors.append(.init(item, "Use 'tiling' or 'scrolling'")) }
+                case "columns":
+                    guard let counts = entry.asDictOrNil else {
+                        c.errors.append(.init(item, "Expected column counts keyed by workspace"))
+                        continue
+                    }
+                    var columns: [String: Int] = [:]
+                    for (space, value) in counts {
+                        guard !space.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                              let count = value.asIntOrNil, (1...5).contains(count) else {
+                            c.errors.append(.init(item + .key(space), "Choose a workspace and a column count from 1 to 5"))
+                            continue
+                        }
+                        columns[space] = count
+                    }
+                    if !columns.isEmpty { settings.columns = columns }
                 case "displays", "workspaces":
                     guard let displays = entry.asDictOrNil else {
                         c.errors.append(.init(item, "Expected an object keyed by display or workspace name"))

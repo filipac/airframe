@@ -5,7 +5,7 @@ public struct DeskCmdArgs: CmdArgs {
         kind: .desk,
         help: desk_help_generated,
         flags: ["--json": trueBoolFlag(\.json), "--window-id": windowIdSubArgParser(), "--monitor": ArgParser(\.monitor, parseDeskMonitor),
-                "--workspace": workspaceSubArgParser()],
+                "--workspace": workspaceSubArgParser(), "--columns": ArgParser(\.columns, parseColumnCount)],
         posArgs: [
             newMandatoryPosArgParser(\.action, parseDeskAction, placeholder: Action.unionLiteral),
             ArgParser(\.name, consumeStrCliArg),
@@ -17,6 +17,7 @@ public struct DeskCmdArgs: CmdArgs {
     public var action: Lateinit<Action> = .uninitialized
     public var name = ""
     public var monitor: MonitorId?
+    public var columns: Int?
     public var json = false
 }
 
@@ -29,8 +30,18 @@ func parseDeskCmdArgs(_ args: StrArrSlice) -> ParsedCmd<DeskCmdArgs> {
         .filter("--monitor is only available for desk mode") { $0.monitor == nil || $0.action.val == .mode }
         .filter("--workspace is only available for desk mode") { $0.workspaceName == nil || $0.action.val == .mode }
         .filter("Choose --workspace or --monitor") { $0.workspaceName == nil || $0.monitor == nil }
+        .filter("--columns requires desk mode scrolling --workspace <workspace>") {
+            $0.columns == nil || ($0.action.val == .mode && $0.name == "scrolling" && $0.workspaceName != nil)
+        }
         .filter("--window-id is only available for desk send") { $0.windowId == nil || $0.action.val == .send }
         .filter("--json is only available for desk list") { !$0.json || $0.action.val == .list }
+}
+
+private func parseColumnCount(_ input: SubArgParserInput) -> ParsedCliArgs<Int?> {
+    guard let arg = input.argOrNil, let count = Int(arg), (1...5).contains(count) else {
+        return .fail("Expected a visible column count from 1 to 5", advanceBy: 1)
+    }
+    return .succ(count, advanceBy: 1)
 }
 
 private func parseDeskMonitor(_ input: SubArgParserInput) -> ParsedCliArgs<MonitorId?> {

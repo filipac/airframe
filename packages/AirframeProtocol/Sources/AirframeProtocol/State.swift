@@ -13,7 +13,7 @@ public struct ManagerStatus: Codable, Equatable, Sendable {
         self.role = role
         capabilities = ["snapshot", "state-changed", "group-zoom", "focus-group", "center-focus",
                         "desk", "desk-send-window", "move-workspace", "expected-revision", "config-reload-hud", "animated-layout"]
-            + (role == .managing ? ["desk-preview", "desk-screen-mode", "trial-layout"] : [])
+            + (role == .managing ? ["desk-preview", "desk-screen-mode", "trial-layout", "scrolling-columns"] : [])
     }
 }
 
@@ -81,10 +81,13 @@ public struct DesktopSnapshot: Codable, Equatable, Sendable {
         public let scrollingVisibleCount: Int?
         public let scrollingColumnCount: Int?
         public let scrollingWidths: [Double]?
+        /// Equal-width column target, including on an empty workspace. Omitted for mixed widths.
+        public let scrollingCapacity: Int?
         public init(name: String, monitor: Int, focused: Bool, visible: Bool, layout: String,
                     groups: [Group], activeGroup: Int?, zoomed: Bool, centerFocusedWindow: UInt64? = nil,
                     screenMode: String? = nil, scrollingFirst: Int? = nil,
-                    scrollingVisibleCount: Int? = nil, scrollingColumnCount: Int? = nil, scrollingWidths: [Double]? = nil) {
+                    scrollingVisibleCount: Int? = nil, scrollingColumnCount: Int? = nil, scrollingWidths: [Double]? = nil,
+                    scrollingCapacity: Int? = nil) {
             self.name = name
             self.monitor = monitor
             self.focused = focused
@@ -99,6 +102,7 @@ public struct DesktopSnapshot: Codable, Equatable, Sendable {
             self.scrollingVisibleCount = scrollingVisibleCount
             self.scrollingColumnCount = scrollingColumnCount
             self.scrollingWidths = scrollingWidths
+            self.scrollingCapacity = scrollingCapacity
         }
     }
 

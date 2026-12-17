@@ -147,7 +147,7 @@ extension TrialLayout.Desk {
                 window.markAsMostRecentChild()
             }
             if space.zoomed { workspace.zoomedGroupContainer = workspace.groupScope(focused: nil)?.container }
-            if let view = viewport?[space.name] {
+            if let view = viewport?[space.name], config.desks.screenModes[name] == configured {
                 workspace.restoreScrolling(firstIndex: view.first, preferredWidths: view.widths)
             }
             let monitor = workspace.workspaceMonitorInfo

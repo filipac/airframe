@@ -135,6 +135,12 @@ enum DeskActions {
             activate(target)
         }
         trees = trees.filter { config.desks.names.contains($0.key) }
+        for (desk, tree) in trees where configuredModes[desk] != config.desks.screenModes[desk] {
+            for (name, workspace) in tree.workspaces {
+                let prior = modeOverrides[desk]?.columns?[name] ?? configuredModes[desk]?.columns?[name]
+                if prior != config.desks.screenModes[desk]?.columns?[name] { workspace.clearScrollingWidths() }
+            }
+        }
         modeOverrides = modeOverrides.filter {
             config.desks.names.contains($0.key) && config.desks.screenModes[$0.key] == configuredModes[$0.key]
         }
