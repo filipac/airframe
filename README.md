@@ -2,11 +2,13 @@
 
 A Swift window manager for macOS, built on [AeroSpace](https://github.com/nikitabobko/AeroSpace). Keep your familiar shortcuts and layouts. Zoom a whole group, bring one window to the center, or switch between independent desks on every display.
 
-[0.2.2 walkthrough](docs/0.2.2/README.md) · [Run the trial](#run-the-trial) · [Shortcuts](#shortcuts) · [Drag between groups](#drag-between-groups) · [Window Deck](#window-deck) · [Agent Terminal](#agent-terminal) · [Move a layout](#move-a-layout) · [Desks and Spaces](#desks-and-spaces) · [Configuration](#configuration) · [MCP](apps/mcp-server/README.md)
+[0.2.3 walkthrough](docs/0.2.3/README.md) · [Run the trial](#run-the-trial) · [Shortcuts](#shortcuts) · [Drag between groups](#drag-between-groups) · [Scrolling](#scrolling) · [Window Deck](#window-deck) · [Agent Terminal](#agent-terminal) · [Move a layout](#move-a-layout) · [Desks and Spaces](#desks-and-spaces) · [Configuration](#configuration) · [MCP](apps/mcp-server/README.md)
 
 ![Window Deck with the Workspace, Desk and All choices, app badges and Hold to peek](docs/window-deck.png)
 
-**New in 0.2.2** · [Watch the 45-second tour](docs/0.2.2/00-airframe-0.2.2.mp4) or [browse five illustrated examples](docs/0.2.2/README.md). The tour uses sample windows and simulated input.
+**New in 0.2.3** · [Pull a window into a third column, hover to peek, preview the next desk and frame the terminal](docs/0.2.3/README.md). **[Scrolling](docs/scrolling-desks.md)** lets Home · C scroll while Work · C stays tiled. [Watch the 21-second demo](docs/0.2.3/07-scrolling-and-drag.mp4).
+
+**Previously in 0.2.2** · [Watch the 45-second tour](docs/0.2.2/00-airframe-0.2.2.mp4) or [browse five illustrated examples](docs/0.2.2/README.md). The tour uses sample windows and simulated input.
 
 ## Run the trial
 
@@ -21,8 +23,20 @@ The check validates the signature and config without managing windows. The launc
 
 - Allow Airframe under **System Settings → Privacy & Security → Accessibility** if prompted. Airframe refuses to take control while AeroSpace is active.
 - Use the menu bar item to pause or quit. A normal quit brings parked windows back into view. If the previous instance won't exit, the launcher stops without forcing it to quit.
-- The private backups in `~/Library/Application Support/Airframe/Backups` include visible frames and, when available, the active desk snapshot with titles removed. These files help diagnose changes. Restarting a trial can reset workspace assignments and split ratios.
+- Before a restart, the launcher writes a private, title-free layout to `~/Library/Application Support/Airframe/Backups` and checks that the incoming build can read it. A failed check leaves the current manager running. The app restores surviving windows by their native ID, PID and bundle. It preserves groups, ratios, zoom, floating frames and scrolling choices. A linked native desk can finish restoring on first visit. Older trials supply top-level groups and visible dimensions, so deeper splits may be approximate on the first upgrade.
+- After launch, the script checks assignments for windows it can still identify on the active desk. It never reopens an app you closed. Logouts and a normal quit without the launcher start a new layout session.
 - When a signed update is staged under `.build/next`, the launcher carries forward local config edits if they merge cleanly and saves the previous app and profile under `.build/previous-*`.
+
+### Launch at sign-in
+
+Keep the signed copy you want to open at login in `/Applications/Airframe.app`. Set `'start-at-login': true` in your Airframe JSON5 config. A normal release launch applies that setting. If a trial is already running, the installed app can apply and check it without taking over your desktop.
+
+```sh
+/Applications/Airframe.app/Contents/MacOS/AirframeApp --login-item sync
+/Applications/Airframe.app/Contents/MacOS/AirframeApp --login-item status
+```
+
+If macOS asks for approval, check **System Settings → General → Login Items & Extensions**. To stop opening Airframe at login, set the value to `false` and sync again. Keep using `./scripts/try.sh` for local tests. A trial replaces only the running session and the build under `dist/`. The installed copy stays in Applications for the next sign-in.
 
 ## Shortcuts
 
@@ -37,7 +51,7 @@ In the [example profile](apps/window-manager/docs/config-examples/airframe.json5
 | **⌥ ⇧ −** and **⌥ ⇧ =** | Shrink or grow the focused window. |
 | **⌥ Return** | Open the companion for workspaces, desks and groups. |
 | **⌥ ⇧ Return** | Find Helium and Ardia tabs. macOS may request Automation access for each browser. |
-| **⌥ + drag a title bar** | Move a tiled window into another group on the same workspace. |
+| **⌥ + drag inside a tile** | Join a group or pull a window out to a divider or edge. |
 | **⌥ + backtick** | Toggle Agent Terminal. Hiding it keeps your shells running. |
 | **⌥ ⇧ + backtick** | Go to the next Agent Terminal tab waiting for input here. |
 | **Hold ⌥ ⌘** | Open Window Deck on the current workspace and desk. |
@@ -47,11 +61,32 @@ In the [example profile](apps/window-manager/docs/config-examples/airframe.json5
 
 ## Drag between groups
 
-Hold **⌥** and drag a tiled window by its title bar. The outline shows the destination group. The brighter rectangle shows the new tile and its position in that group. Release the mouse first to place the window. Press **Esc**, let go of **⌥** first, or drop outside another group to cancel.
+Hold **⌥** and drag from inside a tiled window. The highlight shows where the window will land. Release the mouse first to place it. Press **Esc**, release **⌥** first or drop outside a target to cancel.
 
-With two browsers in a left accordion and one editor on the right, drop the front browser over the lower half of the editor. The browser lands below the editor. The other browser stays on the left. An existing destination keeps its tile or accordion layout. [Watch the 7-second example](docs/0.2.2/06-option-drag.mp4).
+With two browsers in a left accordion and an editor on the right, grab the front browser.
 
-This gesture works between groups on the same visible workspace. Exit group zoom, Center Focus or fullscreen first. Regular content drags and Option-resizing stay available. Turn off macOS **Hold ⌥ key while dragging windows to tile** if its preview gets in the way. Set the top-level `'option-drag-groups': false` to disable Airframe’s gesture. The default is on in JSON5 and off in legacy TOML.
+- **Make a column nearby.** Drag left or right inside your own stack until **New column** appears. On a large display this takes about 96 points. Release for a new adjacent column. Keep dragging into the next group to join it. [Watch the short drag](docs/0.2.3/07-scrolling-and-drag.mp4#t=14).
+- **Place a column at the far side.** Move to the right edge until **New column** appears. The other browser stays on the left and the editor sits in the middle. Move to the divider instead to put the browser between them. The left edge works too. With groups arranged in rows, use the top, bottom or a horizontal divider.
+- **Join a group.** Drop over the lower half of the editor to put the browser below it. An existing group keeps its tile or accordion layout. [Watch the 7-second example](docs/0.2.2/06-option-drag.mp4).
+
+Use this gesture within the same visible workspace, outside Group Zoom, Center Focus and fullscreen. A short Option-click still reaches the app. A seven-point rim stays available for native resizing. If the macOS tiling preview gets in the way, turn off **Hold ⌥ key while dragging windows to tile** in System Settings.
+
+Airframe takes priority over in-app Option-drags such as copying files in a managed tile. Set `'option-drag-anywhere': false` for title-bar dragging only, or `'option-drag-groups': false` to turn the entire gesture off. Both default to on in JSON5 and off in legacy TOML.
+
+## Scrolling
+
+Go to the workspace you want to change and open **⌥ Return**. On the Desks row, click **C · Tiling ▾** (the letter follows your workspace). Pick **Scrolling** under **This workspace · C on Home**. Work · C keeps its own layout.
+
+- **Up to 2 columns ▾** sets the maximum from 1 to 5. With **Up to 3 columns**, one fills the screen, two split it equally and three get thirds. Scroll to reach a fourth. Two browsers in a stack count as one column. Move between them with **⌥J/K**. Use **⌥H/L** to focus left or right.
+- **The bottom indicator** appears on a display only when there are more columns to see. For example, **2–3 / 5** means columns 2 and 3 of 5 are visible. Scroll horizontally over the indicator, click an arrow, or click a mark to focus that column. Hold **⌥** and use the horizontal thumb wheel anywhere on the scrolling display to cycle through columns.
+- **Keep a reference visible.** Choose **Pin left** or **Pin right** from the column menu. In **Pinning → ⌥H/L and wheel**, select **Include pinned column** (default) or **Skip pinned column**. This applies to the current workspace on this desk. [Set a permanent default in JSON5](docs/scrolling-desks.md#save-a-default).
+- **Combine apps in tabs.** Use **⌥⇧[** or **⌥⇧]** to join the column next door. Click a tab or press **⌥J/K** to select it. Press **⌥⇧'** to switch between tabs and the original stack. Companion can also pop a window out or move a whole column. [All column commands](docs/scrolling-desks.md#share-one-column-between-apps).
+- **Resize a window** to change its column’s width. An adjacent column appears as soon as its full width and the gap fit. With less room, click a partial preview to bring the neighboring column into view. The maximum still applies. Pick a count to evenly size the columns again.
+- **Center on focus** with **⌥⇧.**. The column follows focus. Click a neighbor’s clipped preview to focus it. Screen Recording allows one in-memory image of each neighbor. Without it, you still get a clickable app label.
+- **Cycle width** with **⌥⇧,** and toggle **Full width** with **⌥⇧/**. Repeat Full width to restore the previous size. In the column menu, **Automatic width** clears the selected column’s custom width.
+- **Switch back** with **C · Scrolling ▾ → Tiling**. Choose **Clear workspace override** to return to the configured mode.
+
+[Watch scrolling in action](docs/0.2.3/07-scrolling-and-drag.mp4) · [Interactive example](docs/scrolling-desks.html) · [Configure by desk, workspace or display](docs/scrolling-desks.md)
 
 ## Window Deck
 
@@ -65,11 +100,13 @@ Hold **⌥ ⌘** to open the deck. Keep the keys down and press a number or clic
 
 **⌃ ⌥** opens All directly. **A** toggles between All and Workspace. Changing the filter alone leaves focus where it was.
 
+**Hover to peek.** Rest the pointer on a window for 450 ms. Its card expands to show a thumbnail. Move away to collapse it. Hover uses existing Screen Recording access and skips the preview when a window image is unavailable. Set `'hover-preview-ms'` under `switcher` to 150–5000, or 0 to turn it off.
+
 **Hold Space to peek** once the deck appears. Release Space to return to the list. Releasing a modifier during a peek cancels the switch. A quick **⌃ ⌥ Space** before the deck opens still runs its normal shortcut. Airframe requests one frame of the selected window and keeps it in memory. Without Screen Recording access, or if macOS can’t provide an image, the panel shows window details instead.
 
 The primary hold opens `switcher.scope`, which accepts `'workspace'` (default), `'desk'` or `'all'`. The second hold always opens All Windows and uses the same `'hold-ms'` delay. Add `'all-windows-trigger': 'control-option'` to an older config to enable it. Set it to `'off'` or remove the key to keep Control–Option free.
 
-The deck reserves no screen space. Its default delay is 100 ms. Set `switcher.placement` to `'right'` for a temporary rail or enable `'all-displays'` to show it everywhere.
+Both shortcuts open on the display under the pointer. The workspace filter still follows keyboard focus. The deck reserves no screen space. Its default delay is 100 ms. Set `switcher.placement` to `'right'` for a temporary rail or enable `'all-displays'` to show it everywhere.
 
 **Dock badges** appear on the app icon in every view and in the quit review. Each window of an app shares its count, dot or text. Hover over the row to read a longer label. Airframe reads the app’s Dock label when the deck opens and once a second while visible. Apps without an accessible Dock label show no badge. No notification messages are read. Set `'show-badges': false` to turn this off.
 
@@ -78,6 +115,8 @@ With `'include-running-apps'` enabled, selecting an app without a window asks ma
 ## Agent Terminal
 
 Install [Ghostty](https://ghostty.org/) and press **⌥ + backtick**. A dedicated Quick Terminal zooms in above the focused display’s tiles. Start a shell task such as Herdr. Press the shortcut again to hide the panel without ending the task. Reopening it brings back the selected shell and scrollback, even across Airframe restarts while Ghostty stays running.
+
+The terminal has a four-point outline in your focus color and a soft shadow. Under `agent-terminal`, set `'border-width'` to 0–6 points and `'shadow-opacity'` to 0–100 percent. Set either to zero to switch it off. The frame follows the terminal’s zoom and resize without intercepting clicks.
 
 The panel stays above your windows while you use Window Deck. Pick a window on another workspace and hide the panel to keep working in the window you picked.
 
@@ -100,6 +139,12 @@ Airframe supplies the Quick Terminal launch and positioning options. Your Ghostt
 ./dist/airframe agent-terminal rename
 ./dist/airframe agent-terminal reload-config
 ```
+
+### Clear just one Herdr pane
+
+In Herdr, put `clear_pane = "cmd+k"` in the `[keys]` section of `~/.config/herdr/config.toml`, then run `herdr server reload-config`. New Agent Terminal tabs let Ghostty forward **⌘K** to Herdr on the alternate screen. Open a new tab with **⌘T** and run `herdr` (or your `h` alias). **⌘K** clears only the focused pane. The other panes keep their output and all shells stay running. The Herdr binding applies to any client that forwards the key.
+
+Existing popup tabs retain their launch options and scrollback. In a regular shell, **⌘K** still clears the terminal. Companion opens above the popup tab strip.
 
 ### Pin a shell to a desk
 
@@ -146,6 +191,8 @@ A **desk** has its own Airframe workspaces on every display. **Home** and **Work
 3. On each desktop, check **Airframe → Desk → Link Current Space to Desk**. Link the original desktop to **Home** and the other to **Work**. Verify the current mapping with `./dist/airframe desk list --json`.
 4. Click a desk in the companion or press **⌃[** and **⌃]** while it is open. For linked desktops, enable Mission Control’s **⌃←** and **⌃→** shortcuts. Airframe waits for macOS to confirm the destination and checks the existing frames as the slide ends. Swiping and the native shortcuts also work. For a global shortcut, bind `'ctrl-alt-backslash'` to `'desk next'`.
 
+Companion shows the destination when you click. It can reuse a recent layout immediately and ask Airframe for the selected desk’s windows while macOS slides. If Airframe has never seen that desk, you’ll see a loading state until the first inventory arrives. Actions stay disabled until Airframe confirms the switch. On failure, Companion returns to the actual desk and shows the error.
+
 Right-click a companion window and choose **Move to Work · Workspace Z**. Just that window moves. You stay on Home, and the window keeps the workspace name and its destination’s monitor assignment.
 
 ```sh
@@ -155,7 +202,7 @@ Right-click a companion window and choose **Move to Work · Workspace Z**. Just 
 ./dist/airframe desk send --window-id 21 Home
 ```
 
-Omit `--window-id` to send the focused window. Native transfers depend on private macOS APIs. For a transfer that macOS cannot confirm, inspect the window in Mission Control before retrying. Trial links and layouts live for the current process. Normal launches with the default config path persist the desktop links. Airframe does not restore an entire tree after a logout.
+Omit `--window-id` to send the focused window. Native transfers depend on private macOS APIs. For a transfer that macOS cannot confirm, inspect the window in Mission Control before retrying. The trial launcher can transfer links and layouts across a local restart. Normal launches with the default config path persist the desktop links. Airframe does not restore an entire tree after a logout.
 
 ## Configuration
 
@@ -168,17 +215,22 @@ Airframe prefers `~/.config/airframe/airframe.json5` (or `$XDG_CONFIG_HOME/airfr
   'auto-reload-config': true,
   'show-reload-hud': true,
   'option-drag-groups': true,
+  'option-drag-anywhere': true,
   effects: { enabled: true, motion: 'spring', 'duration-ms': 220 },
   switcher: {
     enabled: true,
     trigger: 'option-command',
     'all-windows-trigger': 'control-option',
     'hold-ms': 100,
+    'hover-preview-ms': 450,
     scope: 'workspace',
     'show-badges': true,
     'hide-windowless-apps': ['24 Hour Wallpaper'],
   },
-  'agent-terminal': { 'width-percent': 64, 'height-percent': 65, 'duration-ms': 160 },
+  'agent-terminal': {
+    'width-percent': 64, 'height-percent': 65, 'duration-ms': 160,
+    'border-width': 4, 'shadow-opacity': 45,
+  },
   desks: { enabled: true, names: ['Home', 'Work'], 'follow-native-spaces': true },
 }
 ```
