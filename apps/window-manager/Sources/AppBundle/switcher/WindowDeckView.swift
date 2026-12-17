@@ -8,7 +8,7 @@ private struct DeckMetrics {
     var row: CGFloat { rail ? 58 : 66 }
     var spacing: CGFloat { rail ? 3 : 6 }
     var header: CGFloat { rail ? 62 : 64 }
-    var footer: CGFloat { rail ? 45 : 50 }
+    func footer(compact: Bool) -> CGFloat { compact ? 68 : 50 }
     static let narrowAction: CGFloat = 40
     static let compactWidth: CGFloat = 500
     var inset: CGFloat { rail ? 10 : 14 }
@@ -22,7 +22,8 @@ private struct DeckMetrics {
         let count = columns(entries: entries, panelWidth: available.width - Self.reserved)
         let ideal: CGFloat = rail ? 358 : (count == 2 ? 884 : 558)
         let width = min(ideal, max(1, available.width - Self.reserved))
-        let controls = header + footer + (showsQuit && width < Self.compactWidth ? Self.narrowAction : 0)
+        let compact = width < Self.compactWidth
+        let controls = header + footer(compact: compact) + (showsQuit && compact ? Self.narrowAction : 0)
         let limit = max(1, available.height - Self.reserved)
         let capacity = max(1, Int((limit - controls + spacing) / (row + spacing)))
         let rows = entries == 0 ? 2 : min(rail ? 12 : 8, (entries + count - 1) / count)
@@ -110,7 +111,7 @@ struct WindowDeckView: View {
                 } else {
                     entries(columns: columns)
                 }
-                shortcuts(compact: compact, columns: columns).frame(height: metrics.footer)
+                shortcuts(compact: compact, columns: columns).frame(height: metrics.footer(compact: compact))
             }
             .padding(.horizontal, metrics.inset)
             .frame(width: proxy.size.width, height: proxy.size.height)
@@ -340,41 +341,71 @@ struct WindowDeckView: View {
     }
 
     private func shortcuts(compact: Bool, columns: Int) -> some View {
-        let local = model.scope == .workspace
-        return HStack(spacing: compact ? 8 : 13) {
-            Button(action: model.onToggleScope) {
-                HStack(spacing: 5) {
-                    Image(systemName: local ? "square.stack.3d.up" : "rectangle.split.2x1")
-                    Text(local ? "All Windows" : "This Workspace")
-                    key("A", "")
+        let layout = compact ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 13))
+        return layout {
+            HStack(spacing: 1) {
+                ForEach(Array(WindowDeckConfig.Scope.allCases.enumerated()), id: \.element) { index, scope in
+                    scopeButton(scope, keyNumber: index + 1, compact: compact)
                 }
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Color.accentColor)
-                .padding(.leading, 9)
-                .padding(.trailing, 3)
-                .frame(height: 27)
-                .background(Color.accentColor.opacity(0.10), in: Capsule())
-                .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
-            .help(local ? "Show all workspaces and desks (A)" : "Return to the focused workspace (A)")
-            .accessibilityLabel(local ? "Show all windows" : "Show this workspace")
-            if !compact, !model.entries.isEmpty {
-                key(columns > 1 ? "←↑↓→" : "↑↓", "Select")
-                key("Tab", "Next")
+            .padding(2)
+            .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
+            HStack(spacing: columns == 1 ? 7 : 13) {
+                if !model.entries.isEmpty {
+                    if columns > 1 {
+                        key("←↑↓→", "Select")
+                        key("Tab", "Next")
+                    }
+                    key("Space", "Hold to peek").help("Hold Space to peek without switching windows")
+                }
+                Spacer(minLength: 0)
+                if !model.entries.isEmpty {
+                    let release = Text(columns == 1 ? "Release \(model.releaseKeys)" : model.releaseHint)
+                        .accessibilityLabel(model.accessibleHint)
+                        .help(model.accessibleHint)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: columns == 1 ? 8 : 13) {
+                            release.fixedSize()
+                            key("Esc", "Cancel")
+                        }
+                        release.lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                } else {
+                    key("Esc", "Cancel")
+                }
             }
-            Spacer(minLength: 0)
-            if !model.entries.isEmpty {
-                Text(compact ? "Release \(model.releaseKeys)" : model.releaseHint)
-                    .lineLimit(1).minimumScaleFactor(0.75)
-                    .accessibilityLabel(model.accessibleHint)
-                    .help(model.accessibleHint)
-            }
-            if !compact { key("Esc", "Cancel") }
+            .foregroundStyle(.primary.opacity(0.65))
         }
         .font(.system(size: 11))
-        .foregroundStyle(.primary.opacity(0.65))
-        .padding(.horizontal, 9)
+        .padding(.horizontal, 5)
+    }
+
+    private func scopeButton(_ scope: WindowDeckConfig.Scope, keyNumber: Int, compact: Bool) -> some View {
+        let selected = model.scope == scope
+        let title = switch scope {
+            case .workspace: "Workspace"
+            case .desk: "Desk"
+            case .all: "All"
+        }
+        return Button {
+            model.onScope(scope)
+        } label: {
+            HStack(spacing: 5) {
+                key(String(keyNumber), "")
+                Text(title).lineLimit(1).minimumScaleFactor(0.85)
+            }
+            .fontWeight(.medium)
+            .foregroundStyle(selected ? .white : Color.primary.opacity(0.82))
+            .padding(.horizontal, compact ? 4 : 7)
+            .frame(maxWidth: compact ? .infinity : nil, minHeight: 25)
+            .background(selected ? Color(red: 0.34, green: 0.29, blue: 0.83) : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("\(scope.label) (\(keyNumber)) · A toggles Workspace and All")
+        .accessibilityLabel(scope.label)
+        .accessibilityHint("Press \(keyNumber)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func key(_ glyph: String, _ description: String) -> some View {

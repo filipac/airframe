@@ -3,6 +3,18 @@ import AppKit
 import Testing
 
 struct WindowDeckTriggerTest {
+    @MainActor
+    @Test func currentDeskCanBeThePrimaryScopeInBothFormats() {
+        let json = parseConfig("{switcher:{scope:'desk'}}", json5: true)
+        let toml = parseConfig("[switcher]\nscope = 'desk'")
+        #expect(json.errors.isEmpty && toml.errors.isEmpty)
+        #expect(json.config.switcher.scope == .desk)
+        #expect(json.config.switcher == toml.config.switcher)
+        let previous = parseConfig("{}", json5: true)
+        #expect(ConfigChanges.describe(from: previous.config, to: json.config) == ["Window Deck · Current workspace → Current desk"])
+        #expect(!parseConfig("{switcher:{scope:'desks'}}", json5: true).errors.isEmpty)
+    }
+
     private func revealed() -> WindowDeckTrigger {
         var hold = WindowDeckTrigger()
         #expect(hold.flagsChanged(.option, keyCode: 58, mouseButtons: 0) == .arm(1))
@@ -134,11 +146,35 @@ struct WindowDeckTriggerTest {
     @Test func onlyNavigationKeyCodesAreRecognized() {
         let known: [UInt32: WindowDeckKey] = [
             0: .toggleScope, 48: .next, 123: .left, 124: .right, 125: .down, 126: .up,
+            18: .setScope(.workspace), 19: .setScope(.desk), 20: .setScope(.all),
             36: .confirm, 76: .confirm, 53: .escape,
         ]
         for code: UInt32 in 0...127 {
             #expect(WindowDeckKey(keyCode: code, modifiers: .option) == known[code])
             #expect(WindowDeckKey(keyCode: code, modifiers: [.option, .control]) == nil)
+        }
+    }
+
+    @Test func scopeShortcutsAreLocalToRevealedDeckAndAlwaysResetNavigation() {
+        for mode: WindowDeckConfig.Trigger in [.option, .optionCommand, .controlOption] {
+            for (key, scope): (UInt32, WindowDeckConfig.Scope) in [(18, .workspace), (19, .desk), (20, .all)] {
+                var hold = WindowDeckTrigger(mode: mode)
+                let chord = mode.modifiers
+                #expect(!hold.keyDown(keyCode: key, modifiers: chord).handled)
+                #expect(hold.flagsChanged(chord, keyCode: 58, mouseButtons: 0) == .arm(1))
+                let pending = hold.keyDown(keyCode: key, modifiers: chord)
+                #expect(!pending.handled && pending.effect == .cancelDelay)
+                #expect(hold.timeout(1, stillAlone: true) == .none)
+                #expect(hold.flagsChanged([], keyCode: 58, mouseButtons: 0) == .none)
+                #expect(hold.flagsChanged(chord, keyCode: 58, mouseButtons: 0) == .arm(2))
+                #expect(hold.timeout(2, stillAlone: true) == .show)
+                let review = hold.keyDown(keyCode: key, modifiers: chord, allowSelection: false)
+                #expect(review.handled && review.effect == .none)
+                hold.navigated(true)
+                let revealed = hold.keyDown(keyCode: key, modifiers: chord)
+                #expect(revealed.handled && revealed.effect == .setScope(scope))
+                #expect(hold.flagsChanged(chord.subtracting(.option), keyCode: 58, mouseButtons: 0) == .dismiss)
+            }
         }
     }
 
@@ -195,6 +231,18 @@ struct WindowDeckAllWindowsHoldTest {
                 }
             }
         }
+    }
+
+    @Test func configuredPrimaryDeskScopeLeavesSecondShortcutOnAll() {
+        var configured = settings
+        configured.scope = .desk
+        var hold = WindowDeckTrigger(settings: configured)
+        #expect(hold.initialScope == .desk)
+        #expect(hold.flagsChanged(all, keyCode: 59, mouseButtons: 0) == .arm(1))
+        #expect(hold.initialScope == .all)
+        #expect(hold.flagsChanged([], keyCode: 59, mouseButtons: 0) == .cancelDelay)
+        #expect(hold.flagsChanged([.option, .command], keyCode: 55, mouseButtons: 0) == .arm(2))
+        #expect(hold.initialScope == .desk)
     }
 
     @Test func existingBindingsAndCancelledHoldsKeepTheirKeys() {

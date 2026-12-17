@@ -38,6 +38,11 @@ final class WindowDeckPanel: NSPanel {
         if resized { layoutDeck() }
     }
 
+    var peekRequest: WindowDeckPeekRequest? {
+        guard let id = model.selection, let entry = model.entries.first(where: { $0.id == id }) else { return nil }
+        return .resolve(entry)
+    }
+
     private func layoutDeck() {
         let count = model.entries.count
         let size = WindowDeckView.preferredSize(rail: model.isRail, entries: count, available: visibleFrame.size,

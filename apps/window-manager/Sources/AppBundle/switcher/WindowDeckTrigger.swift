@@ -32,7 +32,7 @@ struct WindowDeckTrigger {
     }
 
     enum Effect: Equatable {
-        case none, arm(UInt64), cancelDelay, show, dismiss, choose, toggleScope, move(WindowDeckKey)
+        case none, arm(UInt64), cancelDelay, show, dismiss, choose, toggleScope, setScope(WindowDeckConfig.Scope), move(WindowDeckKey)
     }
 
     private let modes: [WindowDeckConfig.Trigger]
@@ -127,6 +127,9 @@ struct WindowDeckTrigger {
             case .toggleScope:
                 navigated(false)
                 return (true, .toggleScope)
+            case .setScope(let scope):
+                navigated(false)
+                return (true, .setScope(scope))
             default: return (true, .move(key))
         }
     }
@@ -149,7 +152,7 @@ struct WindowDeckTrigger {
 
 /// Translate only navigation keys while the palette is visible. No text is extracted.
 enum WindowDeckKey: Equatable {
-    case next, previous, left, right, up, down, confirm, escape, toggleScope
+    case next, previous, left, right, up, down, confirm, escape, toggleScope, setScope(WindowDeckConfig.Scope)
 
     init?(keyCode: UInt32, modifiers: NSEvent.ModifierFlags, mode: WindowDeckConfig.Trigger = .option) {
         // AppKit sets the function and numeric-pad bits on ordinary arrow keys.
@@ -157,6 +160,9 @@ enum WindowDeckKey: Equatable {
         if mode != .option, modifiers.contains(.shift), keyCode != 48 { return nil }
         switch keyCode {
             case 0: self = .toggleScope // A, only after the deck appears
+            case 18: self = .setScope(.workspace) // 1
+            case 19: self = .setScope(.desk) // 2
+            case 20: self = .setScope(.all) // 3
             case 48: self = modifiers.contains(.shift) ? .previous : .next
             case 123: self = .left
             case 124: self = .right
@@ -201,7 +207,7 @@ struct WindowDeckSelection {
             case .previous, .left: next = (index + count - 1) % count
             case .up: next = index >= width ? index - width : column + (count - column - 1) / width * width
             case .down: next = index + width < count ? index + width : column
-            case .escape, .confirm, .toggleScope: return false
+            case .escape, .confirm, .toggleScope, .setScope: return false
         }
         return select(entries[next].id, in: entries)
     }

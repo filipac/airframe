@@ -33,7 +33,7 @@ final class WindowDeckModel: ObservableObject {
     let quit: WindowDeckQuit?
     @Published var scope = WindowDeckConfig.Scope.workspace
     @Published var contextLabel = ""
-    var onToggleScope: () -> Void = {}
+    var onScope: (WindowDeckConfig.Scope) -> Void = { _ in }
     @Published var badges = WindowDeckBadges()
     @Published var entries: [WindowDeckEntry]
     @Published var selection: String?
@@ -64,7 +64,7 @@ final class WindowDeckModel: ObservableObject {
             case .optionCommand: "either Option or Command"
             case .controlOption: "either Control or Option"
         }
-        return "Select a window, then release \(keys) to switch. Release without selecting to cancel."
+        return "Select a window, then release \(keys) to switch. Hold Space to peek. Release without selecting to cancel."
     }
 
     func select(id: String) { onSelect(id) }
@@ -111,9 +111,13 @@ struct WindowDeckInventory {
     }
 
     func context(_ scope: WindowDeckConfig.Scope) -> String {
-        if scope == .all { return "All Windows" }
-        return [snapshot?.desks?.active, activeWorkspace.map { "Workspace \($0)" }]
-            .compactMap { $0 }.joined(separator: "  ·  ")
+        let detail: String?
+        switch scope {
+            case .workspace: detail = activeWorkspace.map { "Workspace \($0)" }
+            case .desk: detail = "All workspaces"
+            case .all: return "All Windows"
+        }
+        return [snapshot?.desks?.active, detail].compactMap { $0 }.joined(separator: "  ·  ")
     }
 
     @MainActor static func inactiveEntries() -> [WindowDeckEntry] {
@@ -143,7 +147,9 @@ struct WindowDeckInventory {
         let focused = activeWorkspace
         var groups: [UInt64: String] = [:]
         var displays: [String: String] = [:]
-        for space in snapshot.workspaces where settings.scope == .all || space.name == focused {
+        // A snapshot already covers every monitor on the active desk. Only
+        // All Windows may append cached entries from other desks below.
+        for space in snapshot.workspaces where settings.scope != .workspace || space.name == focused {
             displays[space.name] = snapshot.monitors.first { $0.id == space.monitor }?.name
             guard space.groups.count > 1 else { continue }
             for (index, group) in space.groups.enumerated() {
@@ -151,7 +157,7 @@ struct WindowDeckInventory {
             }
         }
         var byID: [UInt64: WindowDeckEntry] = [:]
-        for window in snapshot.windows where settings.scope == .all || window.workspace == focused {
+        for window in snapshot.windows where settings.scope != .workspace || window.workspace == focused {
             byID[window.id] = WindowDeckEntry(
                 id: "window-\(window.id)", title: window.title, applicationName: window.app,
                 bundleID: window.bundleId, pid: window.pid, workspace: window.workspace, group: groups[window.id],

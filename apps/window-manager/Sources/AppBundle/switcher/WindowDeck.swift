@@ -10,6 +10,7 @@ final class WindowDeck: NSObject {
     static let shared = WindowDeck()
     private override init() {}
 
+    private let peek = WindowDeckPeek()
     private var settings = WindowDeckConfig()
     private var trigger = WindowDeckTrigger()
     private var inventory = WindowDeckInventory()
@@ -149,7 +150,8 @@ final class WindowDeck: NSObject {
             case .show:
                 removeContactMonitors()
                 present()
-            case .toggleScope: toggleScope()
+            case .toggleScope: selectScope(scope == .all ? .workspace : .all)
+            case .setScope(let next): selectScope(next)
             case .move(let key):
                 pointer.anchor = NSEvent.mouseLocation
                 if selection.move(key, in: entries, columns: keyboardPanel?.columns ?? 1) { selectionChanged() }
@@ -193,20 +195,23 @@ final class WindowDeck: NSObject {
     // MARK: Navigation
 
     func handleHotkey(keyCode: UInt32, modifiers: NSEvent.ModifierFlags) -> Bool {
+        if keyCode == kVK_Space, isVisible, peek.press() { return true }
         let action = trigger.keyDown(keyCode: keyCode, modifiers: modifiers, allowSelection: quit?.blocksSwitching != true)
         perform(action.effect)
         return action.handled
     }
 
-    private func toggleScope() {
+    private func selectScope(_ next: WindowDeckConfig.Scope) {
         guard isVisible, quit?.blocksSwitching != true else { return }
         trigger.navigated(false)
         pointer.anchor = NSEvent.mouseLocation
-        scope = scope == .workspace ? .all : .workspace
+        guard next != scope else { return }
+        scope = next
         refreshEntries()
     }
 
     private func selectionChanged() {
+        defer { peek.refresh() }
         trigger.navigated(true)
         for panel in panels where panel.model.selection != selection.id {
             panel.model.selection = selection.id
@@ -217,9 +222,13 @@ final class WindowDeck: NSObject {
         let mouse: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         // An event delivered to another application is never a deck selection.
         let global = NSEvent.addGlobalMonitorForEvents(matching: mouse.union(.keyDown)) { [weak self] _ in self?.dismiss() }
-        let local = NSEvent.addLocalMonitorForEvents(matching: mouse.union(.keyDown)) { [weak self] event in
+        let local = NSEvent.addLocalMonitorForEvents(matching: mouse.union([.keyDown, .keyUp])) { [weak self] event in
             guard let self, self.isVisible else { return event }
+            if event.type == .keyUp {
+                return event.keyCode == kVK_Space && self.peek.release() ? nil : event
+            }
             if event.type == .keyDown {
+                if event.keyCode == kVK_Space && self.peek.press(repeated: event.isARepeat) { return nil }
                 if event.isARepeat, event.keyCode == 0 { return nil }
                 let handled = self.handleHotkey(keyCode: UInt32(event.keyCode), modifiers: event.modifierFlags)
                 return handled ? nil : event
@@ -243,6 +252,7 @@ final class WindowDeck: NSObject {
     }
 
     private func refreshEntries() {
+        defer { peek.refresh() }
         // Keep the review and its confirmation button still while other apps launch or quit.
         guard quit?.blocksSwitching != true else { return }
         let apps = running.values.compactMap { app -> WindowDeckApplication? in
@@ -309,9 +319,9 @@ final class WindowDeck: NSObject {
             )
             panel.model.scope = scope
             panel.model.contextLabel = inventory.context(scope)
-            panel.model.onToggleScope = { [weak self] in
+            panel.model.onScope = { [weak self] next in
                 guard let self, self.presentationID == token else { return }
-                self.toggleScope()
+                self.selectScope(next)
             }
             panel.model.onSelect = { [weak self, weak panel] id in
                 guard let self, let panel, self.presentationID == token, self.isVisible,
@@ -333,6 +343,11 @@ final class WindowDeck: NSObject {
         watchVisiblePanel()
         for panel in panels where panel !== keyboardPanel { panel.orderFrontRegardless() }
         keyboardPanel?.makeKeyAndOrderFront(nil)
+        peek.install { [weak self] in
+            guard let self, self.available, self.isVisible, self.quit?.blocksSwitching != true,
+                  self.trigger.mode.matches(NSEvent.modifierFlags.subtracting(.shift)) else { return nil }
+            return self.keyboardPanel
+        }
         quit?.refresh()
         if settings.showBadges, serverArgs.onlyPID == nil {
             // Share one refresh loop across displays. The inventory already
@@ -352,7 +367,8 @@ final class WindowDeck: NSObject {
     }
 
     private func finish(activate: Bool) {
-        let shouldActivate = activate && quit?.blocksSwitching != true
+        let shouldActivate = activate && quit?.blocksSwitching != true && !peek.isHeld
+        peek.uninstall()
         badgeRefresh?.cancel()
         badgeRefresh = nil
         quit?.close()

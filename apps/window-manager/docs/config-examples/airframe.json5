@@ -67,8 +67,10 @@
     placement:              'center',  // 'right' for a temporary vertical rail
     'all-displays':         false,     // true shows a deck on each display
 
-    // 'workspace' limits windows to the active workspace on this desk.
-    // 'all' includes all workspaces and known windows on other Airframe desks.
+    // 1 'workspace'   Current workspace on this desk
+    // 2 'desk'        Every workspace on this desk, across displays
+    // 3 'all'         Also include known windows on other desks
+    // Hold Space to peek without changing focus. Release Space to go back.
     scope:                  'workspace',
     'show-badges':          true,  // App badges from the Dock, while the deck is open
     'include-running-apps': true,

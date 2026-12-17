@@ -48,9 +48,15 @@ struct WindowDeckConfig: Equatable, Sendable {
     var trigger: Trigger = .option
     var allWindowsTrigger: Trigger?
     enum Placement: String { case center, right }
-    enum Scope: String, Sendable {
-        case workspace, all
-        var label: String { self == .workspace ? "Current workspace" : "All windows" }
+    enum Scope: String, Sendable, CaseIterable {
+        case workspace, desk, all
+        var label: String {
+            switch self {
+                case .workspace: "Current workspace"
+                case .desk: "Current desk"
+                case .all: "All windows"
+            }
+        }
     }
     var enabled = false
     var holdMS = 1300
@@ -105,7 +111,7 @@ func parseWindowDeck(_ raw: OrderedJson, _ c: inout ConfigParserContext) -> Wind
                 else { c.errors.append(.init(field, "Expected 'center' or 'right'")) }
             case "scope":
                 if let scope = value.asStringOrNil.flatMap(WindowDeckConfig.Scope.init(rawValue:)) { config.scope = scope }
-                else { c.errors.append(.init(field, "Expected 'workspace' or 'all'")) }
+                else { c.errors.append(.init(field, "Expected 'workspace', 'desk' or 'all'")) }
             case "show-badges":
                 config.showBadges = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.showBadges
             case "include-running-apps":
