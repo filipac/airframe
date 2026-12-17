@@ -5,6 +5,25 @@ import Common
 final class TestWindow: Window, CustomStringConvertible {
     private var _rect: Rect?
     var isMacosFullscreenForTest = false
+    private var parked = false
+    @MainActor var onNextHide: (@MainActor () async throws -> Void)?
+    override var isHiddenInCorner: Bool { parked }
+    @MainActor override func hideInCorner(_ corner: OptimalHideCorner) async throws {
+        if !parked { preParkFrame = preCenterFocusFrame ?? _rect }
+        parked = true
+        let callback = onNextHide
+        onNextHide = nil
+        try await callback?()
+    }
+    @MainActor override func unhideFromCorner() {
+        parked = false
+        preParkFrame = nil
+    }
+
+    override func setAxFrame(_ topLeft: Point?, _ size: CGSize?) {
+        guard let point = topLeft ?? _rect?.topLeftCorner, let size = size ?? _rect?.size else { return }
+        _rect = Rect(topLeftX: point.x, topLeftY: point.y, width: size.width, height: size.height)
+    }
 
     @MainActor
     private init(_ id: OpaqueWindowId, _ parent: NonLeafTreeNodeObject, _ adaptiveWeight: CGFloat, _ rect: Rect?) {
@@ -29,7 +48,9 @@ final class TestWindow: Window, CustomStringConvertible {
     }
 
     override func closeAxWindow() {
+        let nextGroupFocus = nextFocusAfterRemovingFromGroup()
         unbindFromParent()
+        _ = nextGroupFocus?.focusWindow()
     }
 
     override func getTitle(_ cm: CancellationMode) async throws -> String { description }

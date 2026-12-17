@@ -61,7 +61,7 @@ struct ConfigCommandTest {
         // The whole listing comes back as one stdout entry separated by newlines.
         // Dict iteration order isn't stable, so sort before asserting.
         let lines = (result.stdout.singleOrNil() ?? "").split(separator: "\n").map(String.init).sorted()
-        assertEquals(lines, [".", "mode", "mode.main.binding", "mode.service.binding"])
+        assertEquals(lines, [".", "auto-reload-config", "center-focus", "desks", "effects", "mode", "mode.main.binding", "mode.service.binding", "show-reload-hud", "startup-workspace", "switcher"])
     }
 
     @Test func testAllKeys() async {
@@ -72,10 +72,18 @@ struct ConfigCommandTest {
         let result = await parseCommand("config --all-keys").cmdOrDie.run(.defaultEnv, .emptyStdin)
         assertEquals(result.exitCode.rawValue, 0)
         assertEquals(result.stderr, [])
-        // Single mode + single binding => dict iteration order doesn't affect the output.
+        // All keys are sorted so clients can compare consecutive dumps.
         assertEquals(
             result.stdout,
-            [".\nmode\nmode.main\nmode.main.binding\nmode.main.binding.alt-h"],
+            [[
+                ".", "auto-reload-config", "center-focus", "center-focus.percent", "center-focus.small-percent",
+                "center-focus.small-width", "desks", "desks.display", "desks.enabled", "desks.follow-native-spaces",
+                "desks.names", "desks.names.0", "desks.names.1", "effects", "effects.border-width",
+                "effects.duration-ms", "effects.enabled", "effects.focus-color", "effects.motion", "mode",
+                "mode.main", "mode.main.binding", "mode.main.binding.alt-h", "show-reload-hud",
+                "startup-workspace", "switcher", "switcher.all-displays", "switcher.enabled", "switcher.hold-ms",
+                "switcher.include-running-apps", "switcher.placement", "switcher.trigger",
+            ].joined(separator: "\n")],
         )
     }
 
@@ -94,12 +102,35 @@ struct ConfigCommandTest {
         let result = await parseCommand("config --get . --keys").cmdOrDie.run(.defaultEnv, .emptyStdin)
         assertEquals(result.exitCode.rawValue, 0)
         assertEquals(result.stderr, [])
-        assertEquals(result.stdout, ["mode"])
+        assertEquals(result.stdout, ["auto-reload-config\ncenter-focus\ndesks\neffects\nmode\nshow-reload-hud\nstartup-workspace\nswitcher"])
     }
 
     @Test func testGetRoot_json() async {
         config.modes = ["main": Mode(bindings: [:])]
-        let expectedMap: ConfigMapValue = .map(["mode": .map(["main": .map(["binding": .map([:])])])])
+        let expectedMap: ConfigMapValue = .map([
+            "mode": .map(["main": .map(["binding": .map([:])])]),
+            "auto-reload-config": .scalar(.bool(false)),
+            "center-focus": .map([
+                "percent": .scalar(.int(60)), "small-percent": .scalar(.int(90)), "small-width": .scalar(.int(1920)),
+            ]),
+            "startup-workspace": .scalar(.string("")),
+            "show-reload-hud": .scalar(.bool(true)),
+            "desks": .map([
+                "enabled": .scalar(.bool(false)), "display": .scalar(.string("main")),
+                "follow-native-spaces": .scalar(.bool(true)),
+                "names": .array([.scalar(.string("Home")), .scalar(.string("Work"))]),
+            ]),
+            "switcher": .map([
+                "enabled": .scalar(.bool(false)), "hold-ms": .scalar(.int(1300)), "trigger": .scalar(.string("option")),
+                "placement": .scalar(.string("center")), "include-running-apps": .scalar(.bool(true)),
+                "all-displays": .scalar(.bool(false)),
+            ]),
+            "effects": .map([
+                "enabled": .scalar(.bool(true)), "motion": .scalar(.string("spring")),
+                "duration-ms": .scalar(.int(180)), "focus-color": .scalar(.string("#61C9BB")),
+                "border-width": .scalar(.int(2)),
+            ]),
+        ])
         let expectedJson = JSONEncoder.aeroSpaceDefault.encodeToString(expectedMap)
 
         let result = await parseCommand("config --get . --json").cmdOrDie.run(.defaultEnv, .emptyStdin)
@@ -112,7 +143,8 @@ struct ConfigCommandTest {
         config.modes = ["main": Mode(bindings: [:])]
         // --keys converts the map into an array of string-scalar keys, which is then JSON-encoded.
         let expected = JSONEncoder.aeroSpaceDefault.encodeToString(
-            ConfigMapValue.array([.scalar(.string("mode"))]),
+            ConfigMapValue.array(["auto-reload-config", "center-focus", "desks", "effects", "mode", "show-reload-hud", "startup-workspace", "switcher"]
+                .map { .scalar(.string($0)) }),
         )
 
         let result = await parseCommand("config --get . --keys --json").cmdOrDie.run(.defaultEnv, .emptyStdin)

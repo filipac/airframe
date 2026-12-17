@@ -1,0 +1,98 @@
+@testable import AppBundle
+import AppKit
+import Common
+import Testing
+
+@Suite
+struct AirframeEffectsTest {
+    private let screen = CGRect(x: -3840, y: -120, width: 3840, height: 2160)
+
+    @Test func ordinarySwapsHaveAPathButCrossDisplayMovesNeverFlyAcrossOtherMonitors() throws {
+        let animation = FrameTransition(kind: .reflow, settings: .init())
+        let old = CGRect(x: -3833, y: 7, width: 1800, height: 1920)
+        let next = CGRect(x: -1810, y: 7, width: 1800, height: 1920)
+        #expect(!old.intersects(next))
+        #expect(animation.origin(previous: old, target: next, display: screen) == old)
+        #expect(animation.origin(previous: nil, target: next, display: screen) == nil)
+        #expect(animation.origin(previous: next, target: next, display: screen) == nil)
+        let horizontal = try #require(animation.origin(previous: old.offsetBy(dx: 3840, dy: 0), target: next, display: screen))
+        let vertical = try #require(animation.origin(previous: next.offsetBy(dx: 0, dy: 2160), target: next, display: screen))
+        #expect(next.contains(horizontal) && next.contains(vertical))
+        #expect(horizontal.width < next.width && horizontal.maxX == next.maxX)
+        #expect(vertical.height < next.height && vertical.maxY == next.maxY)
+        #expect(animation.origin(previous: next, target: next.offsetBy(dx: 3840, dy: 0), display: screen) == nil)
+    }
+
+    @Test func disabledMotionSuppressesBothReflowAndIncomingEdges() {
+        for kind in [FrameTransition.Kind.reflow, .expand, .restore, .reveal(horizontal: false, forward: true)] {
+            for settings in [EffectsConfig(enabled: false), EffectsConfig(motion: .none)] {
+                let animation = FrameTransition(kind: kind, settings: settings)
+                #expect(animation.origin(previous: screen.insetBy(dx: 100, dy: 50), target: screen, display: screen) == nil)
+            }
+        }
+    }
+
+    @Test func springsAndEasingUseMultipleBoundedStepsWithExactEndpoints() {
+        let previous = CGRect(x: 8, y: 33, width: 1892, height: 2070)
+        let target = CGRect(x: 8, y: 33, width: 1992, height: 2070)
+        for motion in [EffectsConfig.Motion.easeOut, .spring] {
+            var settings = EffectsConfig()
+            settings.motion = motion
+            let animation = FrameTransition(kind: .reflow, settings: settings)
+            let frames = (0...12).map { animation.frame(from: previous, to: target, at: Double($0) / 12) }
+            #expect(frames.first == previous && frames.last == target)
+            #expect(Set(frames.map(\.width)).count >= 8)
+            #expect(frames.map(\.width) == frames.map(\.width).sorted())
+            #expect(frames.allSatisfy { $0.minX == previous.minX && $0.height == previous.height })
+            let interrupted = frames[3]
+            let reverse = animation.frame(from: interrupted, to: previous, at: 0.1)
+            #expect(reverse.width <= interrupted.width && reverse.width > previous.width)
+        }
+    }
+
+    @Test func aRevealedGroupStartsInsideItsDisplayEvenIfPreviouslyParked() throws {
+        for forward in [true, false] {
+            let animation = FrameTransition(kind: .reveal(horizontal: true, forward: forward), settings: .init())
+            let initial = try #require(animation.origin(previous: nil, target: screen))
+            #expect(screen.contains(initial) && initial.width < screen.width)
+            #expect(initial.height == screen.height)
+            #expect(animation.frame(from: initial, to: screen, at: 1) == screen)
+        }
+    }
+
+    @Test func correctOnlySmallRefusedHeightReductionsAtTheEndOfAResize() {
+        let target = CGSize(width: 3792, height: 701)
+        #expect(FrameRequest.settlingSize(actual: .init(width: 3792, height: 721), target: target) ==
+                CGSize(width: 3792, height: 685))
+        for actual in [target, .init(width: 3792, height: 700), .init(width: 3792, height: 701.5),
+                       .init(width: 3792, height: 850), .init(width: 3800, height: 721)] {
+            #expect(FrameRequest.settlingSize(actual: actual, target: target) == nil)
+        }
+    }
+
+    @Test func fractionalEdgesPreserveTheGapAfterAccessibilityRounding() {
+        let left = Rect(topLeftX: 8, topLeftY: 23, width: 1892.5, height: 1890).alignedForAccessibility
+        let right = Rect(topLeftX: 1907.5, topLeftY: 23, width: 1892.5, height: 1890).alignedForAccessibility
+        #expect(left.width == 1893 && right.width == 1892)
+        #expect(right.minX - left.maxX == 7)
+        let request = FrameRequest(native: 4, topLeft: left.topLeftCorner, size: left.size)
+        #expect(request.matches(left) && !request.matches(right))
+        #expect(!request.sameTarget(.init(native: 5, topLeft: left.topLeftCorner, size: left.size)))
+        #expect(request.matches(.init(topLeftX: 8.5, topLeftY: 23, width: 1892.5, height: 1890)))
+    }
+
+    @Test func centerFocusAdaptsToThePanelAndKeepsAsymmetricInsets() {
+        let settings = CenterFocusConfig()
+        let visible = Rect(topLeftX: -3811, topLeftY: -120, width: 3792, height: 2114)
+        let actual = settings.frame(available: visible, displayWidth: 3840, builtIn: false)
+        #expect(actual.width == 2275 && actual.height == 1268)
+        #expect(abs(actual.center.x - visible.center.x) <= 0.5)
+        #expect(abs(actual.center.y - visible.center.y) <= 0.5)
+        let retina = settings.frame(available: visible, displayWidth: 3840, builtIn: true)
+        #expect(retina.width == 3412 && retina.height == 1902)
+        let laptop = Rect(topLeftX: 11, topLeftY: 8, width: 1900, height: 1000)
+        #expect(settings.frame(available: laptop, displayWidth: 1920, builtIn: false).width == 1710)
+        #expect(settings.frame(available: laptop, displayWidth: 1921, builtIn: false).width == 1140)
+    }
+}
+

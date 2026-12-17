@@ -23,8 +23,13 @@ struct EnableCommand: Command {
             }
         }
 
+        if newState && !isUnitTest, let issue = managementConflict() {
+            return .fail(io.err(issue))
+        }
         TrayMenuModel.shared.isEnabled = newState
+        if !isUnitTest { WindowDeck.shared.dismiss(); WindowDeck.shared.configure() }
         if newState {
+            if !isUnitTest { DeskActions.configure() }
             for workspace in Workspace.all {
                 for window in workspace.allLeafWindowsRecursive where window.isFloating {
                     window.lastFloatingSize = (try? await window.getAxSize(.nonCancellable)) ?? window.lastFloatingSize

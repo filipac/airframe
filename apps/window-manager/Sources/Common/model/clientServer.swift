@@ -25,6 +25,8 @@ public struct ClientRequest: Codable, Sendable, Withable, Equatable {
     // periphery:ignore - Unused. keep it for API compatibility with old servers for a couple of version
     public var command: String? = nil
 
+    public var instance: UUID? = nil
+    public var expectedRevision: UInt64? = nil
     public let args: [String]
     public let stdin: String
 
@@ -49,6 +51,8 @@ public struct ClientRequest: Codable, Sendable, Withable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
+        case instance
+        case expectedRevision
         case args
         case stdin
         case windowId
@@ -64,6 +68,8 @@ public struct ClientRequest: Codable, Sendable, Withable, Equatable {
             workspace: data.workspace.flattenOptional(),
         )
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        raw.instance = try container.decodeIfPresent(UUID.self, forKey: .instance)
+        raw.expectedRevision = try container.decodeIfPresent(UInt64.self, forKey: .expectedRevision)
         if !container.contains(.windowId) { raw.windowId = nil }
         if !container.contains(.workspace) { raw.workspace = nil }
         self = raw

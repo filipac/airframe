@@ -5,9 +5,23 @@ struct ResizeCommand: Command {
     let args: ResizeCmdArgs
     /*conforms*/ let shouldResetClosedWindowsCache = true
 
-    func run(_ env: CmdEnv, _ io: CmdIo) -> BinaryExitCode {
+    func run(_ env: CmdEnv, _ io: CmdIo) async -> BinaryExitCode {
         guard let target = args.resolveTargetOrReportError(env, io) else { return .fail }
 
+        if let window = target.windowOrNil, window.isFloating {
+            return await window.adjustFloatingFrame(in: target.workspace, io) { frame in
+                let horizontal = args.dimension.val == .width || args.dimension.val == .smart
+                let old = horizontal ? frame.width : frame.height
+                let size: CGFloat = switch args.units.val {
+                    case .set(let units): CGFloat(units)
+                    case .add(let units): old + CGFloat(units)
+                    case .subtract(let units): old - CGFloat(units)
+                }
+                return Rect(topLeftX: frame.minX, topLeftY: frame.minY,
+                            width: horizontal ? max(1, size) : frame.width,
+                            height: horizontal ? frame.height : max(1, size))
+            }
+        }
         let candidates = target.windowOrNil?.parentsWithSelf
             .filter { ($0.parent as? TilingContainer)?.layout == .tiles }
             .filter {
@@ -41,17 +55,20 @@ struct ResizeCommand: Command {
                 parent = node?.parent as? TilingContainer
         }
         guard let parent else {
-            return .fail(io.err("resize command doesn't support floating windows yet https://github.com/nikitabobko/AeroSpace/issues/9"))
+            return .fail(io.err("No resizable split in the requested direction"))
         }
         guard let orientation else { return .fail }
         guard let node else { return .fail }
+        let inhabitedSiblings = parent.inhabitedChildren.filter { $0 != node }
+        guard !inhabitedSiblings.isEmpty else { return .fail }
+        target.workspace.endZoomIfEditingOutsideGroup(parent)
+        let scale = target.workspace.isGroupZoomed ? parent.weightPerProjectedPoint : 1
         let diff: CGFloat = switch args.units.val {
-            case .set(let unit): CGFloat(unit) - node.getWeight(orientation)
-            case .add(let unit): CGFloat(unit)
-            case .subtract(let unit): -CGFloat(unit)
+            case .set(let unit): CGFloat(unit) * scale - node.getWeight(orientation)
+            case .add(let unit): CGFloat(unit) * scale
+            case .subtract(let unit): -CGFloat(unit) * scale
         }
 
-        let inhabitedSiblings = parent.inhabitedChildren.filter { $0 != node }
         guard let childDiff = diff.div(inhabitedSiblings.count) else { return .fail }
         for sibling in inhabitedSiblings {
             sibling.setWeight(parent.orientation, sibling.getWeight(parent.orientation) - childDiff)

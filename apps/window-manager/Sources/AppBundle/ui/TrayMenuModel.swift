@@ -8,12 +8,12 @@ public final class TrayMenuModel: ObservableObject {
 
     @Published var trayText: String = ""
     @Published var trayItems: [TrayItem] = []
-    /// Is "layouting" enabled
     @Published var isEnabled: Bool = true
     @Published var workspaces: [WorkspaceViewModel] = []
-    @Published var experimentalUISettings: ExperimentalUISettings = ExperimentalUISettings()
-    @Published var sponsorshipMessage: String = sponsorshipPrompts.randomElement().orDie()
-    @Published var lastReloadConfigContainedWarnings: Bool = false
+    @Published var overview: GroupOverview?
+    @Published var desks: DeskMenuState?
+    @Published var experimentalUISettings = ExperimentalUISettings()
+    @Published var lastReloadConfigContainedWarnings = false
     @Published var axPermissionStatus: AxPermissionStatus = .waitingWithPrompt
 }
 
@@ -24,51 +24,54 @@ enum AxPermissionStatus: Equatable {
 }
 
 @MainActor func updateTrayText() {
-    let sortedMonitors = globalSortedMonitorInfos
+    let model = TrayMenuModel.shared
     let focus = globalFocus
-    TrayMenuModel.shared.trayText = (activeMode?.takeIf { $0 != mainModeId }?.first.map { "(\($0.uppercased())) " } ?? "") +
-        sortedMonitors
-        .lazy
-        .map {
-            let hasFullscreenWindows = $0.visibleWorkspace.allLeafWindowsRecursive.contains { $0.isFullscreen }
-            let visibleWorkspaceName = hasFullscreenWindows ? "[\($0.visibleWorkspace.name)]" : $0.visibleWorkspace.name
-            return ($0.visibleWorkspace == focus.workspace && sortedMonitors.count > 1 ? "*" : "") + visibleWorkspaceName
-        }
-        .joined(separator: " │ ")
-    TrayMenuModel.shared.workspaces = Workspace.all.map {
-        let apps = $0.allLeafWindowsRecursive.map { $0.app.name?.takeIf { !$0.isEmpty } }.filterNotNil().toSet()
-        let dash = " - "
+    let overview = GroupOverview(focus.workspace)
+    let desks = DeskActions.state
+    let workspaces = Workspace.all.map { workspace in
+        let windows = workspace.allInhabitedLeafWindowsRecursive
+        let apps = Set(windows.compactMap(\.app.name).filter { !$0.isEmpty })
         let suffix = switch true {
-            case !apps.isEmpty: dash + apps.sorted().joinTruncating(separator: ", ", length: 25)
-            case $0.isVisible: dash + $0.workspaceMonitorInfo.name
+            case !apps.isEmpty: " · " + apps.sorted().joinTruncating(separator: ", ", length: 34)
+            case workspace.isVisible: " · " + workspace.workspaceMonitorInfo.name
             default: ""
         }
-        let hasFullscreenWindows = $0.allLeafWindowsRecursive.contains { $0.isFullscreen }
         return WorkspaceViewModel(
-            name: $0.name,
+            name: workspace.name,
             suffix: suffix,
-            isFocused: focus.workspace == $0,
-            isEffectivelyEmpty: $0.isEffectivelyEmpty,
-            isVisible: $0.isVisible,
-            hasFullscreenWindows: hasFullscreenWindows,
+            isFocused: focus.workspace == workspace,
+            isEffectivelyEmpty: windows.isEmpty,
+            isVisible: workspace.isVisible,
+            hasFullscreenWindows: windows.contains { $0.isFullscreen },
         )
     }
-    var items = sortedMonitors.map {
-        let hasFullscreenWindows = $0.visibleWorkspace.allLeafWindowsRecursive.contains { $0.isFullscreen }
+
+    let monitors = globalSortedMonitorInfos
+    var items = monitors.map { monitor in
+        let visible = monitor.visibleWorkspace
         return TrayItem(
             type: .workspace,
-            name: $0.visibleWorkspace.name,
-            isActive: $0.visibleWorkspace == focus.workspace,
-            hasFullscreenWindows: hasFullscreenWindows,
+            name: visible.name,
+            isActive: visible == focus.workspace,
+            hasFullscreenWindows: workspaces.first { $0.name == visible.name }?.hasFullscreenWindows ?? false,
         )
     }
-    let mode = activeMode?.takeIf { $0 != mainModeId }?.first.map {
-        TrayItem(type: .mode, name: $0.uppercased(), isActive: true, hasFullscreenWindows: false)
-    }
+    let mode = activeMode?.takeIf { $0 != mainModeId }?.first.map { $0.uppercased() }
+    let text = (mode.map { "(\($0)) " } ?? "") + items.map { item in
+        let prefix = item.isActive && monitors.count > 1 ? "*" : ""
+        let name = item.hasFullscreenWindows ? "[\(item.name)]" : item.name
+        return prefix + name + (item.isActive ? overview.traySuffix : "")
+    }.joined(separator: " │ ")
     if let mode {
-        items.insert(mode, at: 0)
+        items.insert(TrayItem(type: .mode, name: mode, isActive: true, hasFullscreenWindows: false), at: 0)
     }
-    TrayMenuModel.shared.trayItems = items
+
+    // AX delivers many redundant notifications. Avoid repeatedly rasterizing identical menu labels.
+    if model.overview != overview { model.overview = overview }
+    if model.desks != desks { model.desks = desks }
+    if model.workspaces != workspaces { model.workspaces = workspaces }
+    if model.trayItems != items { model.trayItems = items }
+    if model.trayText != text { model.trayText = text }
 }
 
 struct WorkspaceViewModel: Hashable {

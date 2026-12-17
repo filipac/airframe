@@ -13,6 +13,13 @@ struct ConfigCommand: Command {
                 let out = """
                     .
                     mode
+                    effects
+                    center-focus
+                    desks
+                    switcher
+                    auto-reload-config
+                    show-reload-hud
+                    startup-workspace
                     \(config.modes.keys.lazy.map { "mode.\($0).binding" }.joined(separator: "\n"))
                     """
                 return .succ(io.out(out))
@@ -45,7 +52,7 @@ extension String {
             case .scalar(let scalar):
                 return .fail(io.err("--keys flag cannot be applied to scalar object '\(scalar)'"))
             case .map(let map):
-                configMap = .array(map.keys.map { .scalar(.string($0)) })
+                configMap = .array(map.keys.sorted().map { .scalar(.string($0)) })
             case .array(let array):
                 configMap = .array((0 ..< array.count).map { .scalar(.int($0)) })
         }
@@ -109,7 +116,7 @@ extension ConfigMapValue {
         switch self {
             case .scalar: break
             case .map(let map):
-                for (key, value) in map {
+                for (key, value) in map.sortedEntries {
                     let path = path == "." ? key : path + "." + key
                     value.dumpAllKeysRecursive(path: path, result: &result)
                 }
@@ -135,17 +142,51 @@ extension Shell<any Command> {
         }
         return .map(["binding": .map(keyNotationToScript)])
     }
-    return .map(["mode": .map(mode)])
+    let fx = config.effects
+    return .map([
+        "mode": .map(mode),
+        "center-focus": .map([
+            "percent": .scalar(.int(config.centerFocus.percent)),
+            "small-percent": .scalar(.int(config.centerFocus.smallPercent)),
+            "small-width": .scalar(.int(config.centerFocus.smallWidth)),
+        ]),
+        "startup-workspace": .scalar(.string(config.startupWorkspace ?? "")),
+        "show-reload-hud": .scalar(.bool(config.showReloadHUD)),
+        "auto-reload-config": .scalar(.bool(config.autoReloadConfig)),
+        "desks": .map([
+            "enabled": .scalar(.bool(config.desks.enabled)),
+            "names": .array(config.desks.names.map { .scalar(.string($0)) }),
+            "follow-native-spaces": .scalar(.bool(config.desks.followNativeSpaces)),
+            "display": .scalar(.string(config.desks.display)),
+        ]),
+        "switcher": .map([
+            "enabled": .scalar(.bool(config.switcher.enabled)),
+            "trigger": .scalar(.string(config.switcher.trigger.rawValue)),
+            "hold-ms": .scalar(.int(config.switcher.holdMS)),
+            "placement": .scalar(.string(config.switcher.placement.rawValue)),
+            "all-displays": .scalar(.bool(config.switcher.allDisplays)),
+            "include-running-apps": .scalar(.bool(config.switcher.includeRunningApps)),
+        ]),
+        "effects": .map([
+            "enabled": .scalar(.bool(fx.enabled)),
+            "motion": .scalar(.string(fx.motion.rawValue)),
+            "duration-ms": .scalar(.int(fx.durationMS)),
+            "focus-color": .scalar(.string(fx.focusColor)),
+            "border-width": .scalar(.int(fx.borderWidth)),
+        ]),
+    ])
 }
 
 enum ConfigScalarValue: Encodable {
     case string(String)
     case int(Int)
+    case bool(Bool)
 
     var describe: String {
         return switch self {
             case .string(let string): string
             case .int(let int): String(int)
+            case .bool(let flag): String(flag)
         }
     }
 
@@ -153,6 +194,7 @@ enum ConfigScalarValue: Encodable {
         let value: Encodable = switch self {
             case .string(let string): string
             case .int(let int): int
+            case .bool(let flag): flag
         }
         var container = encoder.singleValueContainer()
         try container.encode(value)

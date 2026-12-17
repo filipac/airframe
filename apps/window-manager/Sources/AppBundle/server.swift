@@ -2,8 +2,39 @@ import AppKit
 import Common
 import Network
 
+/// flock is released by the kernel on exit, including a crash. Only its owner
+/// may unlink a stale socket. Never remove a regular file or another user's path.
+@MainActor
+func acquireServerLock() {
+    let dir = URL(filePath: socketPath).deletingLastPathComponent()
+    let fm = FileManager.default
+    do {
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let attrs = try fm.attributesOfItem(atPath: dir.path)
+        guard attrs[.type] as? FileAttributeType == .typeDirectory,
+              (attrs[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),
+              socketPath.utf8.count < MemoryLayout.size(ofValue: sockaddr_un().sun_path)
+        else { exit(EXIT_CODE_TWO, err: "Invalid socket directory or path length: \(dir.path)") }
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+        let fd = unsafe open(dir.appending(path: "manager.lock").path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0, flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+            exit(EXIT_CODE_TWO, err: "Airframe is already running, or its socket directory is unavailable.")
+        }
+        // Keep fd open until process exit.
+        if fm.fileExists(atPath: socketPath) {
+            let item = try fm.attributesOfItem(atPath: socketPath)
+            guard item[.type] as? FileAttributeType == .typeSocket,
+                  (item[.ownerAccountID] as? NSNumber)?.uint32Value == getuid()
+            else { exit(EXIT_CODE_TWO, err: "Refusing to replace \(socketPath)") }
+            try fm.removeItem(atPath: socketPath)
+        }
+    } catch { exit(EXIT_CODE_TWO, err: "Cannot prepare Airframe socket: \(error.localizedDescription)") }
+}
+
+@MainActor private var serverListener: NWListener?
+
+@MainActor
 func startUnixSocketServer() {
-    try? FileManager.default.removeItem(atPath: socketPath)
     let params = NWParameters.tcp
     params.requiredLocalEndpoint = .unix(path: socketPath)
     let listener = Result { try NWListener(using: params) }.getOrDie()
@@ -14,22 +45,16 @@ func startUnixSocketServer() {
             await newConnection(connection)
         }
     }
-    listener.start(queue: .global())
-}
-
-func toggleReleaseServerIfDebug(_ state: EnableCmdArgs.State) async {
-    if serverArgs.isReadOnly { return }
-    if !isDebug { return }
-    let socketFile = "/tmp/\(stableAeroSpaceAppId)-\(unixUserName).sock"
-    let connection = NWConnection(to: NWEndpoint.unix(path: socketFile), using: .tcp)
-    defer { connection.cancel() }
-    if await connection.initConnection().error != nil { // Can't connect, AeroSpace.app is not running
-        return
+    serverListener = listener
+    listener.stateUpdateHandler = { state in
+        if case .failed(let error) = state {
+            Task { @MainActor in
+                terminationHandler?.beforeTermination()
+                exit(EXIT_CODE_TWO, err: "Cannot listen on Airframe socket: \(error)")
+            }
+        }
     }
-
-    let req = ClientRequest(args: ["enable", state.rawValue], stdin: "", windowId: nil, workspace: nil)
-    _ = await connection.writeAtomic(req)
-    _ = await connection.readNonAtomic()
+    listener.start(queue: .global())
 }
 
 private let serverVersionAndHash = "\(aeroSpaceAppVersion) \(gitHash)"
@@ -59,10 +84,41 @@ private func newConnection(_ connection: NWConnection) async { // todo add exit 
                 """
             return await answerToClient(exitCode: EXIT_CODE_TWO, stderr: msg)
         }) else { continue }
+        if let instance = request.instance, instance != (await DesktopState.shared.instance) {
+            await answerToClient(exitCode: EXIT_CODE_TWO, stderr: "Airframe restarted. Refresh before sending this command.")
+            continue
+        }
+        if let expected = request.expectedRevision, expected != (await DesktopState.shared.revision) {
+            await answerToClient(exitCode: EXIT_CODE_TWO, stderr: "Desktop changed. Read a fresh snapshot first.")
+            continue
+        }
+        if let verb = request.args.first, verb == "status" || verb == "snapshot" {
+            guard request.args.count == 1 || request.args.dropFirst() == ["--json"] else {
+                await answerToClient(exitCode: EXIT_CODE_TWO, stderr: "Usage: airframe \(verb) [--json]")
+                continue
+            }
+            do {
+                let value = try await DesktopState.shared.json(statusOnly: verb == "status")
+                await answerToClient(exitCode: EXIT_CODE_ZERO, stdout: value)
+            } catch {
+                await answerToClient(exitCode: EXIT_CODE_TWO, stderr: error.localizedDescription)
+            }
+            continue
+        }
+        if serverArgs.isReadOnly && request.args.first != "subscribe" {
+            await answerToClient(exitCode: EXIT_CODE_TWO, stderr: "Airframe is observing. Only status, snapshot and state-changed subscriptions are available.")
+            continue
+        }
         // Handle subscribe before parseCommand (subscribe doesn't have a Command impl)
         if request.args.first == "subscribe" {
             switch parseSubscribeCmdArgs(request.args.slice(1...).orDie()) {
-                case .cmd(let subscribeArgs): await handleSubscribeAndWaitTillError(connection, subscribeArgs)
+                case .cmd(let subscribeArgs):
+                    if serverArgs.isReadOnly && subscribeArgs.events != [.stateChanged] {
+                        await answerToClient(exitCode: EXIT_CODE_TWO, stderr: "Only state-changed is available in observe mode.")
+                        continue
+                    }
+                    await handleSubscribeAndWaitTillError(connection, subscribeArgs)
+                    return
                 case .help(let help): await answerToClient(exitCode: EXIT_CODE_ZERO, stdout: help)
                 case .failure(let err): await answerToClient(exitCode: err.exitCode, stderr: err.msg)
             }
@@ -73,7 +129,7 @@ private func newConnection(_ connection: NWConnection) async { // todo add exit 
             await answerToClient(
                 exitCode: EXIT_CODE_TWO,
                 stderr: "\(aeroSpaceAppName) server is disabled and doesn't accept commands. " +
-                    "You can use 'aerospace enable on' to enable the server",
+                    "You can use 'airframe enable on' to enable the server",
             )
             continue
         }
@@ -87,18 +143,13 @@ private func newConnection(_ connection: NWConnection) async { // todo add exit 
             case .cmd(let command):
                 var answer: ServerAnswer =
                     await Result {
-                        try await runLightSession(.socketServer(command.args), token) { () throws in
-                            let env = CmdEnv.init(
-                                windowId: request.windowId.flattenOptional(),
-                                workspaceName: request.workspace.flattenOptional(),
-                            )
-                            let cmdResult = await command.run(env, CmdStdin(request.stdin))
-                            return ServerAnswer(
-                                exitCode: cmdResult.exitCode.rawValue,
-                                stdout: cmdResult.stdout.joined(separator: "\n"),
-                                stderr: cmdResult.stderr.joined(separator: "\n"),
-                                serverVersionAndHash: serverVersionAndHash,
-                            )
+                        if command is ListModesCommand || command is ListMonitorsCommand ||
+                            command is ListWorkspacesCommand || command is ListWindowsCommand || command is ConfigCommand ||
+                            (command as? DeskCommand)?.args.action.val == .list {
+                            return await executeRequest(command, request)
+                        }
+                        return try await runLightSession(.socketServer(command.args), token) {
+                            await executeRequest(command, request)
                         }
                     }
                     .get { err in
@@ -109,10 +160,25 @@ private func newConnection(_ connection: NWConnection) async { // todo add exit 
                         )
                     }
                 if request.windowId == nil || request.workspace == nil {
-                    answer.stderr += "\n\nAeroSpace client has sent incomplete JSON request. 'windowId' or/and 'workspace' fields are missing. Please forward your AEROSPACE_WINDOW_ID and AEROSPACE_WORKSPACE environment variables to these JSON fields. If the appropriate environment variables are empty, pass explicit 'null' in the JSON."
+                    answer.stderr += "\n\nAirframe client has sent incomplete JSON request. 'windowId' or/and 'workspace' fields are missing. Please forward your AEROSPACE_WINDOW_ID and AEROSPACE_WORKSPACE environment variables to these JSON fields. If the appropriate environment variables are empty, pass explicit 'null' in the JSON."
                 }
                 await answerToClient(answer)
                 continue
         }
     }
+}
+
+@MainActor
+private func executeRequest(_ command: any Command, _ request: ClientRequest) async -> ServerAnswer {
+    if let expected = request.expectedRevision, !DesktopState.shared.matchesRevision(expected) {
+        return ServerAnswer(exitCode: EXIT_CODE_TWO, stderr: "Desktop changed. Read a fresh snapshot first.",
+                            serverVersionAndHash: serverVersionAndHash)
+    }
+    let env = CmdEnv(windowId: request.windowId.flattenOptional(), workspaceName: request.workspace.flattenOptional())
+    let result = await command.run(env, CmdStdin(request.stdin))
+    return ServerAnswer(
+        exitCode: result.exitCode.rawValue,
+        stdout: result.stdout.joined(separator: "\n"), stderr: result.stderr.joined(separator: "\n"),
+        serverVersionAndHash: serverVersionAndHash
+    )
 }

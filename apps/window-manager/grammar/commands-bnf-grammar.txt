@@ -10,6 +10,8 @@ aerospace -h;
 
     balance-sizes [--workspace <workspace>]
 
+    | center-focus [--window-id <window_id>] [on|off|toggle] [--window-id <window_id>]
+
     | close [--quit-if-last-window|--window-id <window_id>]...
 
     | close-all-windows-but-current [--quit-if-last-window]
@@ -40,6 +42,10 @@ aerospace -h;
 
     | focus-back-and-forth
 
+    | desk list [--json]
+    | desk (next|prev)
+    | desk (select|bind|send) <name>
+    | focus-group [--window-id <window_id>] (next|prev) [--window-id <window_id>]
     | focus-monitor [--wrap-around] (left|down|up|right) [--wrap-around]
     | focus-monitor [--wrap-around] (next|prev) [--wrap-around]
     | focus-monitor <monitor_pattern>...
@@ -47,6 +53,7 @@ aerospace -h;
     | fullscreen [--no-outer-gaps|--window-id <window_id>]...
     | fullscreen [--no-outer-gaps|--fail-if-noop|--window-id <window_id>]... on [--no-outer-gaps|--fail-if-noop|--window-id <window_id>]...
     | fullscreen [--fail-if-noop|--window-id <window_id>]... off [--fail-if-noop|--window-id <window_id>]...
+    | group-zoom [--window-id <window_id>] [toggle|on|off] [--window-id <window_id>]
 
     | join-with [--window-id <window_id>] (left|down|up|right)
 
@@ -69,6 +76,7 @@ aerospace -h;
     | move-node-to-workspace [--wrap-around|--focus-follows-window|--stdin|--no-stdin]... (next|prev) [--wrap-around|--focus-follows-window|--stdin|--no-stdin]...
     | move-node-to-workspace [--fail-if-noop|--window-id <window_id>|--focus-follows-window]... <workspace> [--fail-if-noop|--window-id <window_id>|--focus-follows-window]...
 
+    | move-workspace [--workspace <workspace>] [--] <empty_workspace>
     | move-workspace-to-monitor [--wrap-around] (left|down|up|right|next|prev) [--wrap-around]
     | move-workspace-to-monitor [--wrap-around] <monitor_pattern>... [--wrap-around]
 
@@ -123,6 +131,7 @@ aerospace -h;
 <binding> ::= {{{ aerospace config --get mode --keys | xargs -I{} aerospace config --get mode.{}.binding --keys }}};
 <mode_id> ::= {{{ aerospace config --get mode --keys }}};
 <workspace> ::= {{{ aerospace list-workspaces --monitor all --empty no }}};
+<empty_workspace> ::= {{{ airframe list-workspaces --monitor all --empty }}};
 <number> ::= {{{ true }}};
 <monitor_pattern> ::= {{{ true }}};
 <layouts> ::= h_tiles|v_tiles|h_accordion|v_accordion|tiles|accordion|horizontal|vertical|tiling|floating;

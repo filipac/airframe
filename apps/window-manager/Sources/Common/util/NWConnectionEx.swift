@@ -43,7 +43,7 @@ extension NWConnection {
                     Client SOCKET_PROTOCOL_VERSION: \(SOCKET_PROTOCOL_VERSION)
                     Server SOCKET_PROTOCOL_VERSION: \(serverVersion)
 
-                    The client and server versions are incompatible. (Potential fix: restart AeroSpace)
+                    The client and server versions are incompatible. (Potential fix: restart Airframe)
                     """
                 return ((), .customError(msg))
             case .success:
@@ -64,7 +64,9 @@ extension NWConnection {
             let remaining = size - data.count
             let chunk: Result<Data, NWError> = await withCheckedContinuation { cont in
                 receive(minimumIncompleteLength: remaining, maximumLength: remaining) { data, context, isComplete, error in
-                    cont.resume(returning: error.map(Result.failure) ?? Result.success(data ?? Data()))
+                    if let error { cont.resume(returning: .failure(error)) }
+                    else if let data, !data.isEmpty { cont.resume(returning: .success(data)) }
+                    else { cont.resume(returning: .failure(.posix(.ECONNRESET))) }
                 }
             }
             switch chunk {
@@ -89,7 +91,7 @@ extension NWConnection {
 
     public func readUInt32() async -> Result<UInt32, NWError> {
         await read(bytes: 4).map { data in
-            unsafe data.withUnsafeBytes { pointer in unsafe pointer.load(as: UInt32.self) }
+            unsafe data.withUnsafeBytes { pointer in unsafe pointer.loadUnaligned(as: UInt32.self) }
         }
     }
 
@@ -104,6 +106,7 @@ extension NWConnection {
     public func readNonAtomic() async -> Result<Data, NWError> {
         switch await readUInt32() {
             case .success(let count):
+                guard count <= 16_777_216 else { return .failure(.posix(.EMSGSIZE)) }
                 return await read(bytes: Int(count))
             case .failure(let e):
                 return .failure(e)

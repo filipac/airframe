@@ -72,7 +72,11 @@ struct LayoutCommand: Command {
                     case .tilingContainer:
                         return .succ // Nothing to do
                     case .floatingWindowsContainer(let container):
-                        window.lastFloatingSize = (try? await window.getAxSize(.nonCancellable)) ?? window.lastFloatingSize
+                        if let rect = try? await window.originalFloatingFrame(.nonCancellable) {
+                            window.lastFloatingSize = rect.size
+                            if window.lastAppliedLayoutPhysicalRect == nil { window.lastAppliedLayoutPhysicalRect = rect }
+                        }
+                        window.pendingFloatingFrame = nil
                         guard let workspace = container.nodeWorkspace else { return .fail(io.err(bugPrompt())) }
                         do {
                             try await window.relayoutWindow(on: workspace, .nonCancellable, forceTile: true)
@@ -85,7 +89,15 @@ struct LayoutCommand: Command {
                 guard let window = target.windowOrNil else { return .fail(io.err(noWindowIsFocused)) }
                 let workspace = target.workspace
                 window.bindAsFloatingWindow(to: workspace)
-                if let size = window.lastFloatingSize { window.setAxFrame(nil, size) }
+                if let size = window.lastFloatingSize {
+                    if let old = window.preCenterFocusFrame ?? window.preFullscreenFrame ?? window.lastAppliedLayoutPhysicalRect {
+                        let frame = Rect(topLeftX: old.minX, topLeftY: old.minY, width: size.width, height: size.height)
+                            .fittingFloatingFrame(in: workspace.workspaceMonitorInfo.visibleRect)
+                        if window === workspace.centerFocusedWindow { window.preCenterFocusFrame = frame }
+                        else if window.isFullscreen { window.preFullscreenFrame = frame }
+                        else { window.pendingFloatingFrame = frame }
+                    } else { window.setAxFrame(nil, size) }
+                }
                 return .succ
         }
     }
@@ -103,6 +115,7 @@ struct LayoutCommand: Command {
         case .floatingWindowsContainer:
             return .fail(io.err("The window is non-tiling"))
         case .tilingContainer(let parent):
+            parent.nodeWorkspace?.endZoomIfEditingOutsideGroup(parent)
             let targetOrientation = targetOrientation ?? parent.orientation
             let targetLayout = targetLayout ?? parent.layout
             parent.layout = targetLayout

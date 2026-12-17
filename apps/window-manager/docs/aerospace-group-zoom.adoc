@@ -1,0 +1,44 @@
+= aerospace-group-zoom(1)
+include::util/man-attributes.adoc[]
+:manname: aerospace-group-zoom
+// tag::purpose[]
+:manpurpose: Expand the focused group to fill the workspace or restore the split
+// end::purpose[]
+
+== Synopsis
+[verse]
+// tag::synopsis[]
+aerospace group-zoom [-h|--help] [toggle|on|off] [--window-id <window-id>]
+
+// end::synopsis[]
+
+== Description
+
+// tag::body[]
+{manpurpose}
+
+Airframe treats the children of the first tiling split with two or more live branches as groups.
+A group can contain a single window, an accordion or a layout of its own.
+With only one group this command has no effect.
+
+Zoom keeps the workspace's outer gaps, inner spacing and accordion padding.
+It temporarily removes the single-window aspect ratio limit.
+Focusing a tiled window in another group takes zoom with it.
+Use `focus-group next` or `focus-group prev` to move between groups.
+Each workspace remembers its own zoom state.
+Entering fullscreen or disabling Airframe ends zoom.
+
+include::./util/conditional-options-header.adoc[]
+
+-h, --help:: Print help
+--window-id <window-id>:: Use this window's workspace. When enabling zoom, focus this tiled window.
+
+include::./util/conditional-arguments-header.adoc[]
+
+toggle:: Switch between the full split and the focused group. This is the default.
+on:: Show the selected group.
+off:: Restore the split without changing focus.
+
+// end::body[]
+
+include::util/man-footer.adoc[]

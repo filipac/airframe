@@ -77,6 +77,12 @@ struct MenuBarLabel: View {
                             .opacity(item.isVisible ? 1 : 0.5)
                     }
             }
+            if style != .monospacedText, style != .systemText, let overview = viewModel.overview,
+               !overview.traySuffix.isEmpty {
+                Text(overview.traySuffix)
+                    .font(.system(.largeTitle, design: .monospaced))
+                    .foregroundStyle(finalColor)
+            }
         }
     }
 

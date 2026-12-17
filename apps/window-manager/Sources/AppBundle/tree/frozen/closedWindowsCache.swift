@@ -7,7 +7,10 @@ import Common
 /// becomes nil, etc.) which tricks AeroSpace into thinking that all windows were closed.
 /// That's why every time a window dies AeroSpace caches the "entire world" (unless window is already presented in the cache)
 /// so that once the screen is unlocked, AeroSpace could restore windows to where they were
-@MainActor private var closedWindowsCache = FrozenWorld(monitors: [], windowIds: [])
+@MainActor private var closedWindowsCache: FrozenWorld {
+    get { DeskTree.active.closed }
+    set { DeskTree.active.closed = newValue }
+}
 
 struct FrozenMonitor: Sendable {
     let visibleWorkspace: String

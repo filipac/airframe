@@ -1,10 +1,15 @@
 import AppBundle
 import SwiftUI
 
-// This file is shared between SPM and xcode project
-
 @main
-struct AeroSpaceApp: App {
+struct Launcher {
+    @MainActor static func main() {
+        prepareAirframe()
+        AirframeApp.main()
+    }
+}
+
+struct AirframeApp: App {
     @StateObject var viewModel = TrayMenuModel.shared
     @StateObject var messageModel = MessageModel.shared
     @Environment(\.openWindow) var openWindow: OpenWindowAction

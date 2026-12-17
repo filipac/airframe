@@ -21,7 +21,7 @@ struct ReadConfigResult {
 }
 
 @MainActor
-func readConfig(forceConfigUrl: URL?) -> ReadConfigResult {
+func readConfig(forceConfigUrl: URL?, observed: Data? = nil) -> ReadConfigResult {
     let configUrl: URL
     if let forceConfigUrl {
         configUrl = forceConfigUrl
@@ -39,12 +39,18 @@ func readConfig(forceConfigUrl: URL?) -> ReadConfigResult {
     }
     let configStr: String
     do {
-        configStr = try String(contentsOf: configUrl, encoding: .utf8)
+        let data = try observed ?? Data(contentsOf: configUrl)
+        guard let contents = String(data: data, encoding: .utf8) else {
+            return .fatal(configUrl: configUrl, message: "Expected UTF-8 text.")
+        }
+        configStr = contents
     } catch {
         let msg = "Can't read contents of \(configUrl.path.singleQuoted) as a utf8 string: \(error.localizedDescription)"
         return .fatal(configUrl: configUrl, message: msg)
     }
-    return ReadConfigResult(configUrl: configUrl, parseConfigResult: parseConfig(configStr))
+    let parsed = parseConfig(configStr, json5: configUrl.isJSONConfig,
+                             implicitToggle: !configUrl.isJSONConfig && (forceConfigUrl == nil || observed != nil))
+    return ReadConfigResult(configUrl: configUrl, parseConfigResult: parsed)
 }
 
 struct ConfigParseDiagnostic: Error, Equatable {
@@ -144,6 +150,7 @@ private let configParser: [String: any ParserProtocol<Config>] = [
 
     "start-at-login": Parser(\.startAtLogin, parseBool),
     "auto-reload-config": Parser(\.autoReloadConfig, parseBool),
+    "show-reload-hud": Parser(\.showReloadHUD, parseBool),
     "automatically-unhide-macos-hidden-apps": Parser(\.automaticallyUnhideMacosHiddenApps, parseBool),
     "accordion-padding": Parser(\.accordionPadding, parseInt),
     persistentWorkspacesKey: Parser(\.persistentWorkspaces, parsePersistentWorkspaces),
@@ -239,23 +246,21 @@ struct ParseConfigResult {
     var allowReloadConfig: Bool { errors.allSatisfy { !$0.preventConfigReload } }
 }
 
-@MainActor func parseConfig(_ rawToml: String) -> ParseConfigResult {
+@MainActor func parseConfig(
+    _ rawToml: String, json5: Bool = false, implicitToggle: Bool = false
+) -> ParseConfigResult {
     var errors = NonCopyable([ConfigParseDiagnostic]())
 
-    let rawTable: OrderedJson.JsonDict
+    var rawTable: OrderedJson.JsonDict = [:]
     do {
-        let dict: [String: Any] = try .init(try TOMLTable(source: rawToml))
-        let json = tomlAnyToOrderedJsonRecursive(any: dict, .emptyRoot, &errors.value)
-        switch json {
-            case .dict(let dict): rawTable = dict
-            default: // dead code
-                let msg = "Config parsing error: the top level type must be a TOML Table. But got: \((json ?? .null).tomlType)"
-                errors.value.append(.init(.emptyRoot, msg, preventConfigReload: true))
-                rawTable = [:]
+        if json5 {
+            rawTable = try decodeJSON5Config(rawToml)
+        } else {
+            let dict: [String: Any] = try .init(try TOMLTable(source: rawToml))
+            rawTable = tomlAnyToOrderedJsonRecursive(any: dict, .emptyRoot, &errors.value)?.asDictOrNil ?? [:]
         }
     } catch {
-        errors.value.append(.init(.emptyRoot, error.description, preventConfigReload: true))
-        rawTable = [:]
+        errors.value.append(.init(.emptyRoot, String(describing: error), preventConfigReload: true))
     }
 
     let configVersion: ConfigVersion = rawTable[configVersionConfigRootKey]
@@ -264,7 +269,15 @@ struct ParseConfigResult {
 
     var c = ConfigParserContext(configVersion: configVersion, errors: errors.consume(), warnings: [ConfigParseDiagnostic]())
 
-    var config = rawTable.parseTable(Config(), configParser, .emptyRoot, &c, allowEmpty: true)
+    let startup = rawTable.removeValue(forKey: "startup-workspace")
+    let centerFocus = rawTable.removeValue(forKey: "center-focus")
+    let effects = rawTable.removeValue(forKey: "effects")
+    let switcher = rawTable.removeValue(forKey: "switcher")
+    let desks = rawTable.removeValue(forKey: "desks")
+    let shortcuts = rawTable.removeValue(forKey: "workspace-shortcuts")
+    var defaults = Config()
+    defaults.autoReloadConfig = json5
+    var config = rawTable.parseTable(defaults, configParser, .emptyRoot, &c, allowEmpty: true)
     config.configVersion = configVersion
 
     if let mapping = rawTable[keyMappingConfigRootKey].flatMap({ parseKeyMapping($0, .rootKey(keyMappingConfigRootKey), &c) }) {
@@ -274,6 +287,28 @@ struct ParseConfigResult {
     // Parse modeConfigRootKey after keyMappingConfigRootKey
     if let modes = rawTable[modeConfigRootKey].flatMap({ parseModes($0, .rootKey(modeConfigRootKey), &c, config.keyMapping.resolve()) }) {
         config.modes = modes
+    }
+
+    if json5 && rawTable["start-at-login"] != nil { config.airframeLogin = config.startAtLogin }
+    if let startup {
+        let path = ConfigBacktrace.rootKey("startup-workspace")
+        if let name = startup.asStringOrNil, !name.isEmpty, !name.hasPrefix("-"),
+           name == name.trimmingCharacters(in: .whitespacesAndNewlines), name.rangeOfCharacter(from: .controlCharacters) == nil {
+            config.startupWorkspace = name
+        } else {
+            c.errors.append(.init(path, "Choose a workspace name, for example 'Z'"))
+        }
+    }
+    if let centerFocus { config.centerFocus = parseCenterFocus(centerFocus, &c) }
+    if let effects { config.effects = parseEffects(effects, &c) }
+    if let switcher { config.switcher = parseWindowDeck(switcher, &c) }
+    if let desks { config.desks = parseDesks(desks, &c) }
+    if let shortcuts { addWorkspaceShortcuts(shortcuts, to: &config, &c) }
+    if implicitToggle {
+        let binding = parseBindings(.dict(["alt-backslash": .string("group-zoom")]), .rootKey("mode"), &c, config.keyMapping.resolve())
+        for (code, shortcut) in binding where config.modes[mainModeId]?.bindings[code] == nil {
+            config.modes[mainModeId, default: .zero].bindings[code] = shortcut
+        }
     }
 
     if config.configVersion <= ._1 {
@@ -405,7 +440,7 @@ private func parsePersistentWorkspaces(_ raw: OrderedJson, _ backtrace: ConfigBa
         }
 }
 
-private func parseArrayOfStrings(_ raw: OrderedJson, _ backtrace: ConfigBacktrace) -> ResOrConfigParseDiagnostic<[String]> {
+func parseArrayOfStrings(_ raw: OrderedJson, _ backtrace: ConfigBacktrace) -> ResOrConfigParseDiagnostic<[String]> {
     parseTomlArray(raw, backtrace)
         .flatMap { arr in
             arr.enumerated().mapAllOrFailure { (index, elem) in

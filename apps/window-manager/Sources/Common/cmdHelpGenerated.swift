@@ -1,8 +1,11 @@
 // FILE IS GENERATED FROM docs/aerospace-*.adoc files
-// TO REGENERATE THE FILE RUN generate.sh
+// Regenerate with ./script/generate-cmd-help.sh
 
 let balance_sizes_help_generated = """
     USAGE: balance-sizes [-h|--help] [--workspace <workspace>]
+    """
+let center_focus_help_generated = """
+    USAGE: center-focus [-h|--help] [on|off|toggle] [--window-id <window-id>]
     """
 let close_all_windows_but_current_help_generated = """
     USAGE: close-all-windows-but-current [-h|--help] [--quit-if-last-window]
@@ -18,6 +21,11 @@ let config_help_generated = """
     """
 let debug_windows_help_generated = """
     USAGE: debug-windows [-h|--help] [--window-id <window-id>]
+    """
+let desk_help_generated = """
+    USAGE: desk [-h|--help] list [--json]
+       OR: desk [-h|--help] (next|prev)
+       OR: desk [-h|--help] (select|bind|send) <name>
     """
 let echo_help_generated = """
     USAGE: echo [-h|--help] [--stderr] [--window-id <window-id>] -- <string>...
@@ -42,6 +50,9 @@ let flatten_workspace_tree_help_generated = """
 let focus_back_and_forth_help_generated = """
     USAGE: focus-back-and-forth [-h|--help]
     """
+let focus_group_help_generated = """
+    USAGE: focus-group [-h|--help] (next|prev) [--window-id <window-id>]
+    """
 let focus_monitor_help_generated = """
     USAGE: focus-monitor [-h|--help] [--wrap-around] (left|down|up|right)
        OR: focus-monitor [-h|--help] [--wrap-around] (next|prev)
@@ -62,6 +73,9 @@ let fullscreen_help_generated = """
     USAGE: fullscreen [-h|--help]     [--window-id <window-id>] [--no-outer-gaps]
        OR: fullscreen [-h|--help] on  [--window-id <window-id>] [--no-outer-gaps] [--fail-if-noop]
        OR: fullscreen [-h|--help] off [--window-id <window-id>] [--fail-if-noop]
+    """
+let group_zoom_help_generated = """
+    USAGE: group-zoom [-h|--help] [toggle|on|off] [--window-id <window-id>]
     """
 let join_with_help_generated = """
     USAGE: join-with [-h|--help] [--window-id <window-id>] (left|down|up|right)
@@ -128,6 +142,9 @@ let move_workspace_to_monitor_help_generated = """
     USAGE: move-workspace-to-monitor [-h|--help] [--workspace <workspace>] [--wrap-around] (left|down|up|right)
        OR: move-workspace-to-monitor [-h|--help] [--workspace <workspace>] [--wrap-around] (next|prev)
        OR: move-workspace-to-monitor [-h|--help] [--workspace <workspace>] [--] <monitor-pattern>...
+    """
+let move_workspace_help_generated = """
+    USAGE: move-workspace [-h|--help] [--workspace <workspace>] [--] <workspace-name>
     """
 let move_help_generated = """
     USAGE: move [-h|--help] [--window-id <window-id>] [--boundaries <boundary>]

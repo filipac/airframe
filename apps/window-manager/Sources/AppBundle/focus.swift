@@ -30,7 +30,7 @@ struct LiveFocus: AeroAny, Equatable {
 /// It's safe to keep a hard reference to this object.
 /// Unlike in LiveFocus, information inside FrozenFocus isn't guaranteed to be self-consistent.
 /// window - workspace - monitor relation could change since the moment object was created
-private struct FrozenFocus: AeroAny, Equatable, Sendable {
+struct FrozenFocus: AeroAny, Equatable, Sendable {
     let windowId: OpaqueWindowId?
     let workspaceName: String
     // monitorId is not part of the focus. We keep it here only for 'on-focused-monitor-changed' to work
@@ -61,10 +61,14 @@ private struct FrozenFocus: AeroAny, Equatable, Sendable {
 @MainActor var globalFocus: LiveFocus { _focus.live }
 
 @MainActor func setFocus(to newFocus: LiveFocus) -> Bool {
+    if newFocus.workspace.centerFocusedWindow != nil, let window = newFocus.windowOrNil,
+       window.isConventionalWindow, window.lifeStatus.isInhabited {
+        newFocus.workspace.centerFocusTarget = window
+    }
     if _focus == newFocus.frozen { return true }
     let oldFocus = globalFocus
-    // Normalize mruWindow when focus away from a workspace
-    if oldFocus.workspace != newFocus.workspace {
+    // Bindings can update MRU without taking focus. Keep the actual last leaf on group changes too.
+    if oldFocus.workspace != newFocus.workspace || oldFocus.workspace.zoomedGroupContainer != nil {
         oldFocus.windowOrNil?.markAsMostRecentChild()
     }
 
@@ -90,10 +94,11 @@ extension Window {
 extension Workspace {
     @MainActor func focusWorkspace() -> Bool { setFocus(to: toLiveFocus()) }
 
-    func toLiveFocus() -> LiveFocus {
+    @MainActor func toLiveFocus() -> LiveFocus {
+        // A background window can become the newest binding without ever receiving focus.
         // todo unfortunately mostRecentWindowRecursive may recursively reach empty rootTilingContainer
         //      while floating or macos unconventional windows might be presented
-        if let wd = mostRecentWindowRecursive ?? anyLeafWindowRecursive {
+        if let wd = centerFocusedWindow ?? mostRecentWindowRecursive ?? anyLeafWindowRecursive {
             LiveFocus(windowOrNil: wd, workspace: self)
         } else {
             LiveFocus(windowOrNil: nil, workspace: self) // emptyWorkspace
@@ -115,6 +120,30 @@ extension Workspace {
 // Used by focus-back-and-forth
 @MainActor private var _prevFocus: FrozenFocus? = nil
 @MainActor var prevFocus: LiveFocus? { _prevFocus?.live.takeIf { $0 != globalFocus } }
+
+/// Preserve both focus histories independently. Saving just a workspace name loses
+/// the selected leaf of an accordion when a different desk has the same workspace.
+struct DeskFocus {
+    let current: FrozenFocus
+    let previous: FrozenFocus?
+    let previousWorkspace: String?
+    let date: Date
+
+    @MainActor static func capture() -> Self {
+        Self(current: _focus, previous: _prevFocus, previousWorkspace: _prevFocusedWorkspaceName,
+             date: prevFocusedWorkspaceDate)
+    }
+
+    @MainActor static func restore(_ saved: Self?) {
+        _focus = saved?.current ?? FrozenFocus(windowId: nil, workspaceName: mainMonitorInfo.visibleWorkspace.name,
+                                                monitorId_oneBased: mainMonitorInfo.monitorId_oneBased ?? 0)
+        _lastKnownFocus = _focus
+        _prevFocus = saved?.previous
+        _prevFocusedWorkspaceName = saved?.previousWorkspace
+        prevFocusedWorkspaceDate = saved?.date ?? .distantPast
+        lastKnownNativeFocusedWindowId = nil
+    }
+}
 
 @MainActor private var onFocusChangedRecursionGuard = false
 // Should be called in refreshSession

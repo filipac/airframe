@@ -1,0 +1,36 @@
+= aerospace-focus-group(1)
+include::util/man-attributes.adoc[]
+:manname: aerospace-focus-group
+// tag::purpose[]
+:manpurpose: Focus the most recent window of the next or previous group
+// end::purpose[]
+
+== Synopsis
+[verse]
+// tag::synopsis[]
+aerospace focus-group [-h|--help] (next|prev) [--window-id <window-id>]
+
+// end::synopsis[]
+
+== Description
+
+// tag::body[]
+{manpurpose}
+
+Airframe moves through the groups of the first tiling split with two or more live branches in layout order.
+It wraps at either end, skips empty groups and leaves Group Zoom on if you enabled it.
+With only one group this command has no effect.
+
+include::./util/conditional-options-header.adoc[]
+
+-h, --help:: Print help
+--window-id <window-id>:: Start from the group containing this window.
+
+include::./util/conditional-arguments-header.adoc[]
+
+next:: Focus the following group.
+prev:: Focus the previous group.
+
+// end::body[]
+
+include::util/man-footer.adoc[]

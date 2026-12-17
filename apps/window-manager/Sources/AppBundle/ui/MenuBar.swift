@@ -1,107 +1,181 @@
 import Common
-import Foundation
 import SwiftUI
 
 @MainActor
-public func menuBar(viewModel: TrayMenuModel) -> some Scene { // todo should it be converted to "SwiftUI struct"?
+public func menuBar(viewModel: TrayMenuModel) -> some Scene {
     MenuBarExtra {
-        let shortIdentification = "\(aeroSpaceAppName) v\(aeroSpaceAppVersion) \(gitShortHash)"
-        let identification      = "\(aeroSpaceAppName) v\(aeroSpaceAppVersion) \(gitHash)"
-        Text(shortIdentification)
-        Button("Copy to clipboard") { identification.copyToClipboard() }
-            .keyboardShortcut("C", modifiers: .command)
-        Divider()
-
-        if viewModel.axPermissionStatus == .granted {
-            if let token: RunSessionGuard = .isServerEnabled, viewModel.lastReloadConfigContainedWarnings {
-                Button {
-                    Task.startUnstructured {
-                        try await runLightSession(.menuBarButton, token) {
-                            let args: ReloadConfigCmdArgs = ReloadConfigCmdArgs(rawArgs: []).with(\.warningsAsErrors, true)
-                            _ = await reloadConfig_nonCancellable(args: args)
-                        }
-                    }
-                } label: {
-                    Label("Config contains warnings...", systemImage: "exclamationmark.triangle.fill")
-                }
-                Divider()
-            }
-            if let token: RunSessionGuard = .isServerEnabled {
-                Text("Workspaces:")
-                ForEach(viewModel.workspaces, id: \.name) { workspace in
-                    Button {
-                        Task.startUnstructured {
-                            try await runLightSession(.menuBarButton, token) { _ = Workspace.get(byName: workspace.name).focusWorkspace() }
-                        }
-                    } label: {
-                        Toggle(isOn: .constant(workspace.isFocused)) {
-                            Text(workspace.name + workspace.suffix).font(.system(.body, design: .monospaced))
-                        }
-                    }
-                }
-                Divider()
-            }
-            Button {
-                NSWorkspace.shared.open(URL(string: "https://github.com/sponsors/nikitabobko").orDie())
-                viewModel.sponsorshipMessage = sponsorshipPrompts.randomElement().orDie()
-            } label: {
-                Text("Sponsor AeroSpace on GitHub")
-                Text(viewModel.sponsorshipMessage)
-            }
-            Divider()
-            Button(viewModel.isEnabled ? "Disable" : "Enable") {
-                Task.startUnstructured {
-                    try await runLightSession(.menuBarButton, .forceRun) {
-                        _ = await EnableCommand(args: EnableCmdArgs(rawArgs: [], targetState: .toggle))
-                            .run(.defaultEnv, .emptyStdin)
-                    }
-                }
-            }.keyboardShortcut("E", modifiers: .command)
-            getExperimentalUISettingsMenu(viewModel: viewModel)
-            openConfigButton()
-            reloadConfigButton(warningsAsErrors: false)
-        } else {
-            Button("AeroSpace requires accessibility permission to move windows") {
-                viewModel.axPermissionStatus = .waitingWithPrompt
-            }
-        }
-        Button("Quit \(aeroSpaceAppName)") {
-            Task.startUnstructured {
-                terminationHandler?.beforeTermination()
-                terminateApp()
-            }
-        }.keyboardShortcut("Q", modifiers: .command)
+        AirframeMenu(model: viewModel)
     } label: {
         switch (viewModel.axPermissionStatus, viewModel.isEnabled) {
             case (.granted, true):
                 MenuBarLabel().environmentObject(viewModel)
             case (.granted, false):
-                Image(systemName: "pause.circle.fill")
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-            case (_, _):
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
+                Image(systemName: "pause.circle.fill").accessibilityLabel("Airframe paused")
+            default:
+                Image(systemName: "exclamationmark.triangle.fill").accessibilityLabel("Airframe requires Accessibility access")
         }
+    }
+}
+
+private struct AirframeMenu: View {
+    @ObservedObject var model: TrayMenuModel
+    @ObservedObject private var effects = AirframeEffects.shared
+
+    var body: some View {
+        if model.axPermissionStatus == .granted {
+            if model.isEnabled {
+                if let overview = model.overview {
+                    groupControls(overview)
+                }
+                Button("Workspace Inspector…", systemImage: "macwindow.on.rectangle") {
+                    WorkspaceInspectorPanel.shared.show()
+                }
+                .keyboardShortcut("i")
+                workspaceMenu
+                if let desks = model.desks {
+                    DesksMenu(state: desks)
+                }
+                Divider()
+            }
+            Button(model.isEnabled ? "Pause Airframe" : "Resume Airframe",
+                   systemImage: model.isEnabled ? "pause.circle" : "play.circle") {
+                Task.startUnstructured {
+                    try await runLightSession(.menuBarButton, .forceRun) {
+                        let result = await EnableCommand(args: EnableCmdArgs(rawArgs: [], targetState: .toggle))
+                            .run(.defaultEnv, .emptyStdin)
+                        if !result.stderr.isEmpty {
+                            MessageModel.shared.message = Message(
+                                type: .management, description: "Airframe could not change management state",
+                                body: result.stderr.joined(separator: "\n"), containsWarnings: false,
+                            )
+                        }
+                    }
+                }
+            }
+            .keyboardShortcut("e")
+            Toggle("Window Effects", isOn: $effects.isEnabled)
+            getExperimentalUISettingsMenu(viewModel: model)
+            Divider()
+            openConfigButton()
+            if hasSeparateConfig {
+                Button("Create Airframe Config…") { openAirframeConfig() }
+            }
+            if model.lastReloadConfigContainedWarnings {
+                reloadConfigButton(warningsAsErrors: true)
+            }
+            reloadConfigButton(warningsAsErrors: false)
+        } else {
+            Text("Allow Accessibility access to manage windows.")
+            Button("Grant Accessibility Access…") { model.axPermissionStatus = .waitingWithPrompt }
+        }
+        Divider()
+        MCPMenu()
+        Menu("About Airframe") {
+            Text("Airframe \(aeroSpaceAppVersion) · \(gitShortHash)")
+            Button("Copy Version") { "Airframe \(aeroSpaceAppVersion) \(gitHash)".copyToClipboard() }
+                .keyboardShortcut("c")
+            Button("Sponsor AeroSpace on GitHub") {
+                NSWorkspace.shared.open(URL(string: "https://github.com/sponsors/nikitabobko").orDie())
+            }
+        }
+        Button("Quit Airframe") {
+            Task.startUnstructured {
+                terminationHandler?.beforeTermination()
+                terminateApp()
+            }
+        }
+        .keyboardShortcut("q")
+    }
+
+    @ViewBuilder private func groupControls(_ overview: GroupOverview) -> some View {
+        Text("Workspace \(overview.workspace) · \(overview.display)")
+        Button(overview.centerLabel, systemImage: overview.centerSymbol) { overview.toggleCenterFocus() }
+            .disabled(overview.centerTarget == nil)
+            .keyboardShortcut(overview.hasCenterShortcut ? KeyboardShortcut("\\", modifiers: [.option, .shift]) : nil)
+        if let group = overview.activeGroup, overview.canZoom {
+            Button(overview.isZoomed ? "Restore Split" : "Zoom Group \(group.number)",
+                   systemImage: overview.isZoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+                overview.toggleZoom()
+            }
+        }
+        if overview.canNavigate {
+            Button("Previous Group", systemImage: "arrow.left") { overview.step(forward: false) }
+            Button("Next Group", systemImage: "arrow.right") { overview.step(forward: true) }
+            Menu("Focus Group") {
+                ForEach(overview.groups) { branch in
+                    Button(branch.label, systemImage: overview.isSelected(branch) ? "checkmark" : "square") {
+                        overview.select(branch)
+                    }
+                }
+            }
+        }
+        Divider()
+    }
+
+    private var workspaceMenu: some View {
+        Menu("Switch Workspace") {
+            workspaceItems(model.workspaces.filter { $0.isVisible || !$0.isEffectivelyEmpty })
+            let remaining = model.workspaces.filter { !$0.isVisible && $0.isEffectivelyEmpty }
+            if !remaining.isEmpty {
+                Divider()
+                Menu("Empty Workspaces") { workspaceItems(remaining) }
+            }
+        }
+    }
+
+    private func workspaceItems(_ entries: [WorkspaceViewModel]) -> some View {
+        ForEach(entries, id: \.name) { workspace in
+            Button(workspace.name + workspace.suffix, systemImage: workspace.isFocused ? "checkmark" : "rectangle") {
+                Task.startUnstructured {
+                    guard let token = RunSessionGuard.isServerEnabled else { return }
+                    try await runLightSession(.menuBarButton, token) {
+                        _ = Workspace.get(byName: workspace.name).focusWorkspace()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@MainActor private var hasSeparateConfig: Bool {
+    configUrl != defaultConfigUrl && configUrl.standardizedFileURL != airframeConfigURL.standardizedFileURL
+}
+
+@MainActor private func openAirframeConfig() {
+    let config = airframeConfigURL
+    do {
+        if !FileManager.default.fileExists(atPath: config.path) {
+            if hasSeparateConfig, serverArgs.configLocation == nil {
+                // A new JSON5 profile takes precedence over existing AeroSpace shortcuts on reload.
+                let alert = NSAlert()
+                alert.messageText = "Create a new Airframe configuration?"
+                alert.informativeText = """
+                    Airframe will use the default shortcuts in \(config.lastPathComponent) on the next reload. \
+                    Your existing \(configUrl.lastPathComponent) will stay unchanged. Choose Cancel to keep using it.
+                    """
+                alert.addButton(withTitle: "Create Config")
+                alert.addButton(withTitle: "Cancel")
+                guard alert.runModal() == .alertFirstButtonReturn else { return }
+            }
+            try FileManager.default.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(airframeConfigTemplate.utf8).write(to: config, options: .withoutOverwriting)
+        }
+        config.open(with: editor(for: config))
+    } catch {
+        MessageModel.shared.message = Message(body: "\(config.path)\n\(error.localizedDescription)", containsWarnings: false)
     }
 }
 
 @MainActor @ViewBuilder
 func openConfigButton(showShortcutGroup: Bool = false) -> some View {
-    let editor = getTextEditorToOpenConfig()
-    let button = Button("Open config in '\(editor.lastPathComponent)'") {
-        let fallbackConfig: URL = FileManager.default.homeDirectoryForCurrentUser.appending(path: configDotfileName)
-        switch findCustomConfigUrl() {
-            case .file(let url):
-                url.open(with: editor)
-            case .noCustomConfigExists:
-                _ = try? FileManager.default.copyItem(atPath: defaultConfigUrl.path, toPath: fallbackConfig.path)
-                fallbackConfig.open(with: editor)
-            case .ambiguousConfigError:
-                fallbackConfig.open(with: editor)
+    let button = Button(hasSeparateConfig ? "Open Active Config…" : "Open Airframe Config…") {
+        if hasSeparateConfig {
+            configUrl.open(with: editor(for: configUrl))
+        } else {
+            openAirframeConfig()
         }
-    }.keyboardShortcut(",", modifiers: .command)
+    }
+    .keyboardShortcut(",")
     switch showShortcutGroup {
         case true: shortcutGroup(label: Text("⌘ ,"), content: button)
         case false: button
@@ -111,16 +185,17 @@ func openConfigButton(showShortcutGroup: Bool = false) -> some View {
 @MainActor @ViewBuilder
 func reloadConfigButton(showShortcutGroup: Bool = false, warningsAsErrors: Bool) -> some View {
     if let token: RunSessionGuard = .isServerEnabled {
-        let button = Button("Reload config") {
+        let button = Button(warningsAsErrors ? "Review Configuration Warnings…" : "Reload Configuration") {
             Task.startUnstructured {
                 try await runLightSession(.menuBarButton, token) {
                     let args: ReloadConfigCmdArgs = ReloadConfigCmdArgs(rawArgs: []).with(\.warningsAsErrors, warningsAsErrors)
                     _ = await reloadConfig_nonCancellable(args: args)
                 }
             }
-        }.keyboardShortcut("R", modifiers: .command)
+        }
+        .keyboardShortcut("r", modifiers: warningsAsErrors ? [.command, .shift] : .command)
         switch showShortcutGroup {
-            case true: shortcutGroup(label: Text("⌘ R"), content: button)
+            case true: shortcutGroup(label: Text(warningsAsErrors ? "⇧ ⌘ R" : "⌘ R"), content: button)
             case false: button
         }
     }
@@ -129,15 +204,15 @@ func reloadConfigButton(showShortcutGroup: Bool = false, warningsAsErrors: Bool)
 func shortcutGroup(label: some View, content: some View) -> some View {
     GroupBox {
         VStack(alignment: .trailing, spacing: 6) {
-            label
-                .foregroundStyle(Color.secondary)
+            label.foregroundStyle(Color.secondary)
             content
         }
     }
 }
 
-func getTextEditorToOpenConfig() -> URL {
-    NSWorkspace.shared.urlForApplication(toOpen: findCustomConfigUrl().urlOrNil ?? defaultConfigUrl)?
-        .takeIf { $0.lastPathComponent != "Xcode.app" } // Blacklist Xcode. It is too heavy to open plain text files
+private func editor(for config: URL) -> URL {
+    NSWorkspace.shared.urlForApplication(toOpen: config)?
+        .takeIf { $0.lastPathComponent != "Xcode.app" }
         ?? URL(filePath: "/System/Applications/TextEdit.app")
 }
+

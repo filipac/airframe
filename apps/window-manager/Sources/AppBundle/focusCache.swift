@@ -1,6 +1,6 @@
 import Common
 
-@MainActor private var lastKnownNativeFocusedWindowId: OpaqueWindowId? = nil
+@MainActor var lastKnownNativeFocusedWindowId: OpaqueWindowId? = nil
 
 /// The data should flow (from nativeFocused to focused) and
 ///                      (from nativeFocused to lastKnownNativeFocusedWindowId)

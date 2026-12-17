@@ -15,10 +15,17 @@ func handleSubscribeAndWaitTillError(_ connection: NWConnection, _ args: Subscri
     subscribers[id] = Subscriber(connection: connection, events: args.events)
     defer { subscribers.removeValue(forKey: id) }
     if args.sendInitial {
-        let f = globalFocus
+        // Avoid creating a workspace when a headless observer receives a state subscription.
         for eventType in args.events {
             let event: ServerEvent
+            if eventType == .stateChanged {
+                if await connection.writeAtomic(DesktopState.shared.event, jsonEncoder).error != nil { return }
+                continue
+            }
+            if serverArgs.isReadOnly { continue }
+            let f = globalFocus
             switch eventType {
+                case .stateChanged: continue
                 case .focusChanged:
                     event = .focusChanged(windowId: f.windowOrNil?.windowId, workspace: f.workspace.name)
                 case .workspaceChanged:

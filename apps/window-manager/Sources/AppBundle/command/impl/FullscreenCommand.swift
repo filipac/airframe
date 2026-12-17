@@ -25,6 +25,10 @@ struct FullscreenCommand: Command {
                     return .succ(io.err(msg))
             }
         }
+        if newState {
+            target.workspace.centerFocusTarget = nil
+            target.workspace.zoomedGroupContainer = nil
+        }
         window.isFullscreen = newState
         window.noOuterGapsInFullscreen = args.noOuterGaps
 

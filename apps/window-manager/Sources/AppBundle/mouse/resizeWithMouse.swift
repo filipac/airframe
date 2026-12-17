@@ -12,9 +12,12 @@ func resizedObs(_: AXObserver, ax: AXUIElement, notif: CFString, _: UnsafeMutabl
         guard let token: RunSessionGuard = .isServerEnabled else { return }
         guard let nativeWindowId,
               let pid,
-              let window = Window.get(byNativeId: nativeWindowId, pid: pid),
-              try await isManipulatedWithMouse(window)
-        else {
+              let window = Window.get(byNativeId: nativeWindowId, pid: pid) else {
+            scheduleCancellableCompleteRefreshSession(.ax(notif))
+            return
+        }
+        if let mac = window as? MacWindow, mac.macApp.geometryChanged(mac.windowId, dragging: isLeftMouseButtonDown) { return }
+        guard try await isManipulatedWithMouse(window) else {
             scheduleCancellableCompleteRefreshSession(.ax(notif))
             return
         }
@@ -42,7 +45,7 @@ func resetManipulatedWithMouseIfPossible() async throws {
 private let adaptiveWeightBeforeResizeWithMouseKey = TreeNodeUserDataKey<CGFloat>(key: "adaptiveWeightBeforeResizeWithMouseKey")
 
 @MainActor
-private func resizeWithMouse(_ window: Window) async throws { // todo cover with tests
+func resizeWithMouse(_ window: Window) async throws {
     resetClosedWindowsCache()
     switch window.windowParentCases {
         case nil: return
@@ -62,9 +65,13 @@ private func resizeWithMouse(_ window: Window) async throws { // todo cover with
                 (lastAppliedLayoutRect.minY - rect.minY, uParent, 0,                        uOwnIndex),               // Vertical, to the up of the window
                 (rect.maxX - lastAppliedLayoutRect.maxX, rParent, rOwnIndex.map { $0 + 1 }, rParent?.children.count), // Horizontal, to the right of the window
             ]
+            let zoom = window.nodeWorkspace?.zoomedGroupScope
             for (diff, parent, startIndex, untilIndex) in table {
                 if let parent, let startIndex, let untilIndex, untilIndex - startIndex > 0 && abs(diff) > 5 { // 5 pixels should be enough to fight with accumulated floating precision error
+                    // The edge of the display is not a divider between the projected and parked groups.
+                    if let zoom, parent.childBelow(zoom.container) !== zoom.activeBranch { continue }
                     let orientation = parent.orientation
+                    let scale = zoom == nil ? 1 : parent.weightPerProjectedPoint
 
                     window.parentsWithSelf.lazy
                         .prefix(while: { $0 != parent })
@@ -72,12 +79,16 @@ private func resizeWithMouse(_ window: Window) async throws { // todo cover with
                             let parent = $0.parent as? TilingContainer
                             return parent?.orientation == orientation && parent?.layout == .tiles
                         }
-                        .forEach { $0.setWeight(orientation, $0.getWeightBeforeResize(orientation) + diff) }
+                        .forEach { node in
+                            let parent = node.parent as? TilingContainer
+                            let nodeScale = zoom == nil ? 1 : (parent?.weightPerProjectedPoint ?? 1)
+                            node.setWeight(orientation, node.getWeightBeforeResize(orientation, projected: zoom != nil) + diff * nodeScale)
+                        }
                     let inhabitedSiblings = (parent.children.slice(startIndex ..< untilIndex) ?? [])
                         .filter { $0.tilingTreeNodeCasesOrDie().isInhabited }
-                    guard let siblingDiff = diff.div(inhabitedSiblings.count) else { return }
+                    guard let siblingDiff = (diff * scale).div(inhabitedSiblings.count) else { return }
                     for sibling in inhabitedSiblings {
-                        sibling.setWeight(orientation, sibling.getWeightBeforeResize(orientation) - siblingDiff)
+                        sibling.setWeight(orientation, sibling.getWeightBeforeResize(orientation, projected: zoom != nil) - siblingDiff)
                     }
                 }
             }
@@ -87,11 +98,11 @@ private func resizeWithMouse(_ window: Window) async throws { // todo cover with
 
 extension TreeNode {
     @MainActor
-    fileprivate func getWeightBeforeResize(_ orientation: Orientation) -> CGFloat {
+    fileprivate func getWeightBeforeResize(_ orientation: Orientation, projected: Bool) -> CGFloat {
         let currentWeight = getWeight(orientation) // Check assertions
+        let baseline = projected ? currentWeight : (lastAppliedLayoutVirtualRect?.getDimension(orientation) ?? currentWeight)
         return getUserData(key: adaptiveWeightBeforeResizeWithMouseKey)
-            ?? (lastAppliedLayoutVirtualRect?.getDimension(orientation) ?? currentWeight)
-            .also { putUserData(key: adaptiveWeightBeforeResizeWithMouseKey, data: $0) }
+            ?? baseline.also { putUserData(key: adaptiveWeightBeforeResizeWithMouseKey, data: $0) }
     }
 
     fileprivate func resetResizeWeightBeforeResizeRecursive() {

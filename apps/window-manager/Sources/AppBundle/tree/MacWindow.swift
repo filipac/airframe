@@ -17,25 +17,29 @@ final class MacWindow: Window {
         super.init(id: id, actor, lastFloatingSize: lastFloatingSize, parent: parent, adaptiveWeight: adaptiveWeight, index: index)
     }
 
-    @MainActor static var allWindowsMap: [OpaqueWindowId: MacWindow] = [:]
+    @MainActor static var allWindowsMap: [OpaqueWindowId: MacWindow] {
+        get { DeskTree.active.windows }
+        _modify { yield &DeskTree.active.windows }
+    }
     @MainActor static var allWindows: [MacWindow] { Array(allWindowsMap.values) }
 
     @MainActor
     @discardableResult
     static func getOrRegister(windowId: OpaqueWindowId, macApp: MacApp) async throws -> MacWindow {
         if let existing = allWindowsMap[windowId] { return existing }
+        let tree = DeskTree.active
         let rect = try await macApp.getAxRect(windowId, .cancellable)
+        guard tree === DeskTree.active, DeskActions.accepts(windowId, in: macApp) else { throw CancellationError() }
         let data = try await unbindAndGetBindingDataForNewWindow(
             windowId,
             macApp,
-            isStartup
-                ? (rect?.center.monitorApproximation ?? mainMonitorInfo).visibleWorkspace
-                : globalFocus.workspace,
+            tree.workspaceForNewWindow(rect),
             window: nil,
             .cancellable,
         )
 
         // atomic synchronous section
+        guard tree === DeskTree.active, DeskActions.accepts(windowId, in: macApp) else { throw CancellationError() }
         if let existing = allWindowsMap[windowId] { return existing }
         let window = MacWindow(windowId, macApp, lastFloatingSize: rect?.size, parent: data.parent, adaptiveWeight: data.adaptiveWeight, index: data.index)
         allWindowsMap[windowId] = window
@@ -87,11 +91,13 @@ final class MacWindow: Window {
     //                        If you are unsure, it's better to pass `false`
     @MainActor
     func garbageCollect(skipClosedWindowsCache: Bool) {
+        let nextGroupFocus = nextFocusAfterRemovingFromGroup()
         if MacWindow.allWindowsMap.removeValue(forKey: windowId) == nil {
             return
         }
         if !skipClosedWindowsCache { cacheClosedWindowIfNeeded() }
         let parent = unbindFromParent().parent
+        nextGroupFocus?.markAsMostRecentChild()
         let deadWindowWorkspace = parent.nodeWorkspace
         let focus = globalFocus
         if let deadWindowWorkspace, deadWindowWorkspace == focus.workspace ||
@@ -126,6 +132,7 @@ final class MacWindow: Window {
     }
 
     @MainActor override func nativeFocus() {
+        guard Self.allWindowsMap[windowId] === self, DeskActions.canPosition(self) else { return }
         macApp.nativeFocus(windowId)
     }
 
@@ -136,13 +143,30 @@ final class MacWindow: Window {
 
     // todo it's part of the window layout and should be moved to layoutRecursive.swift
     @MainActor
-    func hideInCorner(_ corner: OptimalHideCorner) async throws {
+    override func hideInCorner(_ corner: OptimalHideCorner) async throws {
+        guard DeskActions.canPosition(self) else { return }
         guard let nodeMonitorInfo else { return }
+        let generation = layoutGeneration
+        var measuredSize: CGSize?
         // Don't accidentally override prevUnhiddenEmulationPosition in case of subsequent `hideInCorner` calls
         if !isHiddenInCorner {
-            guard let windowRect = try await getAxRect(.cancellable) else { return }
+            let windowRect: Rect
+            // Tiled windows return through layout. Reuse their last frame for the fallback position.
+            if isFloating, let intended = pendingFloatingFrame ?? preCenterFocusFrame ?? preFullscreenFrame ??
+                macApp.transitionTarget(windowId) {
+                // Parking can interrupt restoration or a rapid sequence of commands.
+                windowRect = intended
+            } else if parent is TilingContainer, let lastAppliedLayoutPhysicalRect {
+                windowRect = lastAppliedLayoutPhysicalRect
+            } else {
+                guard let rect = try await getAxRect(.cancellable) else { return }
+                guard generation == layoutGeneration else { return }
+                windowRect = rect
+                measuredSize = rect.size
+            }
             // Check for isHiddenInCorner for the second time because of the suspension point above
             if !isHiddenInCorner {
+                preParkFrame = windowRect
                 let topLeftCorner = windowRect.topLeftCorner
                 let monitorRect = windowRect.center.monitorApproximation.rect // Similar to layoutFloatingWindow. Non idempotent
                 let absolutePoint = topLeftCorner - monitorRect.topLeftCorner
@@ -156,7 +180,9 @@ final class MacWindow: Window {
         let p: Point
         switch corner {
             case .bottomLeftCorner:
-                guard let s = try await getAxSize(.cancellable) else { fallthrough }
+                // Apps can enforce a minimum size. Use the actual width when parking on the left.
+                let size: CGSize? = if let measuredSize { measuredSize } else { try await getAxSize(.cancellable) }
+                guard let s = size else { fallthrough }
                 // Zoom will jump off if you do one pixel offset https://github.com/nikitabobko/AeroSpace/issues/527
                 // todo this ad hoc won't be necessary once I implement optimization suggested by Zalim
                 let onePixelOffset = macApp.appId == .zoom ? .zero : Point(x: 1, y: -1)
@@ -167,19 +193,26 @@ final class MacWindow: Window {
                 let onePixelOffset = macApp.appId == .zoom ? .zero : Point(x: 1, y: 1)
                 p = nodeMonitorInfo.visibleRect.bottomRightCorner - onePixelOffset
         }
+        guard generation == layoutGeneration else { return }
+        try checkCancellation()
         setAxFrame(p, nil)
     }
 
     @MainActor
-    func unhideFromCorner() {
+    override func unhideFromCorner() {
+        guard DeskActions.canPosition(self) else { return }
         guard let prevUnhiddenProportionalPositionInsideWorkspaceRect else { return }
         guard let nodeWorkspace else { return } // hiding only makes sense for workspace windows
         guard let parent else { return }
 
+        needsReveal = true
         switch getChildParentRelation(child: self, parent: parent) {
             // Just a small optimization to avoid unnecessary AX calls for non floating windows
             // Tiling windows should be unhidden with layoutRecursive anyway
             case .floatingWindow:
+                // A centered floating leaf is restored by its projection, including the original size.
+                if nodeWorkspace.centerFocusedWindow === self { break }
+                if preCenterFocusFrame != nil || preFullscreenFrame != nil || pendingFloatingFrame != nil { break }
                 let workspaceRect = nodeWorkspace.workspaceMonitorInfo.rect
                 var newX = workspaceRect.topLeftX + workspaceRect.width * prevUnhiddenProportionalPositionInsideWorkspaceRect.x
                 var newY = workspaceRect.topLeftY + workspaceRect.height * prevUnhiddenProportionalPositionInsideWorkspaceRect.y
@@ -190,12 +223,17 @@ final class MacWindow: Window {
                 newX = newX.coerce(in: workspaceRect.minX ... max(workspaceRect.minX, workspaceRect.maxX - windowWidth))
                 newY = newY.coerce(in: workspaceRect.minY ... max(workspaceRect.minY, workspaceRect.maxY - windowHeight))
 
-                setAxFrame(Point(x: newX, y: newY), nil)
+                if windowWidth > 0 && windowHeight > 0 {
+                    pendingFloatingFrame = Rect(topLeftX: newX, topLeftY: newY, width: windowWidth, height: windowHeight)
+                } else {
+                    setAxFrame(Point(x: newX, y: newY), nil)
+                }
             case .macosNativeFullscreenWindow, .macosNativeHiddenAppWindow, .macosNativeMinimizedWindow,
                  .macosPopupWindow, .tiling, .rootTilingContainer, .shimContainerRelation: break
         }
 
         self.prevUnhiddenProportionalPositionInsideWorkspaceRect = nil
+        self.preParkFrame = nil
     }
 
     override var isHiddenInCorner: Bool {
@@ -207,6 +245,7 @@ final class MacWindow: Window {
     }
 
     override func setAxFrame(_ topLeft: Point?, _ size: CGSize?) {
+        guard DeskActions.canPosition(self) else { return }
         macApp.setAxFrame(windowId, topLeft, size)
     }
 

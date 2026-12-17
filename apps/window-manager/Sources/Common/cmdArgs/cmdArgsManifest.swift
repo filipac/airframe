@@ -2,6 +2,7 @@ public enum CmdKind: String, CaseIterable, Equatable, Sendable {
     // Sorted
 
     case balanceSizes = "balance-sizes"
+    case centerFocus = "center-focus"
     case close
     case closeAllWindowsButCurrent = "close-all-windows-but-current"
     case config
@@ -16,8 +17,11 @@ public enum CmdKind: String, CaseIterable, Equatable, Sendable {
     case flattenWorkspaceTree = "flatten-workspace-tree"
     case focus
     case focusBackAndForth = "focus-back-and-forth"
+    case desk
+    case focusGroup = "focus-group"
     case focusMonitor = "focus-monitor"
     case fullscreen
+    case groupZoom = "group-zoom"
     case joinWith = "join-with"
     case layout
     case listApps = "list-apps"
@@ -33,6 +37,7 @@ public enum CmdKind: String, CaseIterable, Equatable, Sendable {
     case moveMouse = "move-mouse"
     case moveNodeToMonitor = "move-node-to-monitor"
     case moveNodeToWorkspace = "move-node-to-workspace"
+    case moveWorkspace = "move-workspace"
     case moveWorkspaceToMonitor = "move-workspace-to-monitor"
     case reloadConfig = "reload-config"
     case resize
@@ -58,6 +63,8 @@ func initSubcommands() -> [String: any SubCommandParserProtocol] {
         switch kind {
             case .balanceSizes:
                 result[kind.rawValue] = SubCommandParser(BalanceSizesCmdArgs.init)
+            case .centerFocus:
+                result[kind.rawValue] = SubCommandParser(CenterFocusCmdArgs.init)
             case .close:
                 result[kind.rawValue] = SubCommandParser(CloseCmdArgs.init)
             case .closeAllWindowsButCurrent:
@@ -82,10 +89,16 @@ func initSubcommands() -> [String: any SubCommandParserProtocol] {
                 result[kind.rawValue] = SubCommandParser(parseFocusCmdArgs)
             case .focusBackAndForth:
                 result[kind.rawValue] = SubCommandParser(FocusBackAndForthCmdArgs.init)
+            case .desk:
+                result[kind.rawValue] = SubCommandParser(parseDeskCmdArgs)
+            case .focusGroup:
+                result[kind.rawValue] = SubCommandParser(parseFocusGroupCmdArgs)
             case .focusMonitor:
                 result[kind.rawValue] = SubCommandParser(parseFocusMonitorCmdArgs)
             case .fullscreen:
                 result[kind.rawValue] = SubCommandParser(parseFullscreenCmdArgs)
+            case .groupZoom:
+                result[kind.rawValue] = SubCommandParser(parseGroupZoomCmdArgs)
             case .joinWith:
                 result[kind.rawValue] = SubCommandParser(JoinWithCmdArgs.init)
             case .layout:
@@ -118,6 +131,8 @@ func initSubcommands() -> [String: any SubCommandParserProtocol] {
                 result[kind.rawValue] = SubCommandParser(parseMoveNodeToMonitorCmdArgs)
             case .moveNodeToWorkspace:
                 result[kind.rawValue] = SubCommandParser(parseMoveNodeToWorkspaceCmdArgs)
+            case .moveWorkspace:
+                result[kind.rawValue] = SubCommandParser(MoveWorkspaceCmdArgs.init)
             case .moveWorkspaceToMonitor:
                 result[kind.rawValue] = SubCommandParser(parseWorkspaceToMonitorCmdArgs)
                 // deprecated

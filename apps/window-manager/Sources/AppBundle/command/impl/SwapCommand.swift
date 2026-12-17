@@ -47,6 +47,8 @@ struct SwapCommand: Command {
             return .fail
         }
 
+        target.workspace.endZoomIfEditingOutsideGroup(currentWindow)
+        target.workspace.endZoomIfEditingOutsideGroup(targetWindow)
         swapWindows(mruDominant: currentWindow, targetWindow)
 
         if args.swapFocus {

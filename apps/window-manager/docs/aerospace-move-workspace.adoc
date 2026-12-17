@@ -1,0 +1,39 @@
+= aerospace-move-workspace(1)
+include::util/man-attributes.adoc[]
+:manname: aerospace-move-workspace
+// tag::purpose[]
+:manpurpose: Move a whole layout to an empty workspace on the current desk
+// end::purpose[]
+
+== Synopsis
+[verse]
+// tag::synopsis[]
+aerospace move-workspace [-h|--help] [--workspace <workspace>] [--] <workspace-name>
+
+// end::synopsis[]
+
+== Description
+
+// tag::body[]
+{manpurpose}
+
+`airframe move-workspace --workspace 3 Z` carries nested groups, split proportions,
+floating windows and focus state from 3 to Z.
+The command fails if the destination has windows or the source is empty.
+It respects the destination's monitor assignment.
+A new unassigned workspace uses the source monitor.
+The focused window follows its layout.
+To move back, run `airframe move-workspace --workspace Z 3` while 3 is empty.
+
+include::./util/conditional-options-header.adoc[]
+
+-h, --help:: Print help
+--workspace <workspace>:: Select a source workspace. Defaults to the focused workspace.
+
+include::./util/conditional-arguments-header.adoc[]
+
+<workspace-name>:: Select an empty destination on this Airframe desk.
+
+// end::body[]
+
+include::util/man-footer.adoc[]

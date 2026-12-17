@@ -1,4 +1,5 @@
 import Common
+import Foundation
 
 public struct ServerEvent: Codable, Sendable {
     private let _event: ServerEventType
@@ -19,6 +20,13 @@ public struct ServerEvent: Codable, Sendable {
     private var mode: String?
     // periphery:ignore - false positive unused warning. The var properties are serialized to JSON
     private var binding: String?
+
+    private var revision: UInt64?
+    private var instance: UUID?
+
+    static func stateChanged(revision: UInt64, instance: UUID, windowId: OpaqueWindowId?) -> Self {
+        .init(_event: .stateChanged, windowId: windowId, revision: revision, instance: instance)
+    }
 
     public var eventType: ServerEventType { _event }
 

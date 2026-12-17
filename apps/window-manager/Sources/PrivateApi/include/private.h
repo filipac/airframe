@@ -25,4 +25,7 @@
 // func _AXUIElementGetWindow(_ axUiElement: AXUIElement, _ id: inout CGWindowID) -> AXError
 AXError _AXUIElementGetWindow(AXUIElementRef element, uint32_t *identifier);
 
+// Requests one asynchronous move. The caller must check the window's resulting Space membership.
+bool AirframeRequestNativeSpaceMove(uint32_t windowID, uint64_t destination);
+
 #endif

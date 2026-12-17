@@ -10,11 +10,15 @@ func movedObs(_: AXObserver, ax: AXUIElement, notif: CFString, _: UnsafeMutableR
     let pid = ax.pid
     Task.startUnstructured { @MainActor in
         guard let token: RunSessionGuard = .isServerEnabled else { return }
+        if let nativeWindowId { DeskActions.nativeWindowMoved(nativeWindowId) }
         guard let nativeWindowId,
               let pid,
-              let window = Window.get(byNativeId: nativeWindowId, pid: pid),
-              try await isManipulatedWithMouse(window)
-        else {
+              let window = Window.get(byNativeId: nativeWindowId, pid: pid) else {
+            scheduleCancellableCompleteRefreshSession(.ax(notif))
+            return
+        }
+        if let mac = window as? MacWindow, mac.macApp.geometryChanged(mac.windowId, dragging: isLeftMouseButtonDown) { return }
+        guard try await isManipulatedWithMouse(window) else {
             scheduleCancellableCompleteRefreshSession(.ax(notif))
             return
         }
@@ -99,6 +103,18 @@ extension Point {
         virtual: Bool,
         fullscreenCoversAll: Bool,
     ) -> Window? {
+        if tree.isRootContainer, let centered = tree.nodeWorkspace?.centerFocusedWindow {
+            let visible = virtual ? centered.lastAppliedLayoutVirtualRect : centered.lastAppliedLayoutPhysicalRect
+            return !centered.isFloating && visible?.contains(self) == true ? centered : nil
+        }
+        if tree.isRootContainer, let group = tree.nodeWorkspace?.zoomedGroupScope?.activeBranch {
+            // A suppressed sibling can still have a valid rectangle from the previous layout.
+            guard (virtual ? group.lastAppliedLayoutVirtualRect : group.lastAppliedLayoutPhysicalRect)?.contains(self) == true else { return nil }
+            return switch group.tilingTreeNodeCasesOrDie() {
+                case .window(let window): window
+                case .tilingContainer(let container): _findWindowRecursively(in: container, virtual: virtual)
+            }
+        }
         if fullscreenCoversAll {
             if let window = tree.mostRecentWindowRecursive, window.isFullscreen {
                 return window

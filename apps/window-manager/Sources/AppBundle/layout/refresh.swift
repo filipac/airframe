@@ -5,6 +5,13 @@ import Common
 private var activeRefreshTask: Task<(), any Error>? = nil
 
 @MainActor
+func invalidateLayout() {
+    layoutGeneration &+= 1
+    activeRefreshTask?.cancel()
+    activeRefreshTask = nil
+}
+
+@MainActor
 func scheduleCancellableCompleteRefreshSession(
     _ event: RefreshSessionEvent,
     optimisticallyPreLayoutWorkspaces: Bool = false,
@@ -29,28 +36,32 @@ func runHeavyCompleteRefreshSession(
 ) async {
     let state = signposter.beginInterval(#function, "event: \(event) axTaskLocalAppThreadToken: \(axTaskLocalAppThreadToken?.idForDebug)")
     defer { signposter.endInterval(#function, state) }
-    if !TrayMenuModel.shared.isEnabled { return }
+    if !TrayMenuModel.shared.isEnabled || DeskActions.suspended { return }
+    let tree = DeskTree.active
     let res = await Result {
         try await $refreshSessionEvent.withValue(event) {
             let nativeFocused = try await getNativeFocusedWindow(.cancellable)
             if let nativeFocused { try await debugWindowsIfRecording(nativeFocused, .cancellable) }
+            guard tree === DeskTree.active, !DeskActions.suspended else { return }
             updateFocusCache(nativeFocused)
 
             if shouldLayoutWorkspaces && optimisticallyPreLayoutWorkspaces { try await layoutWorkspaces() }
 
             await refreshModel_nonCancellable()
             try await refresh()
+            guard tree === DeskTree.active, !DeskActions.suspended else { return }
             gcMonitors()
 
             updateTrayText()
             SecureInputPanel.shared.refresh()
             try await normalizeLayoutReason()
             if shouldLayoutWorkspaces { try await layoutWorkspaces() }
+            DesktopState.shared.refresh()
         }
     }
     switch res {
         case .success(()): break
-        case .failure(let err as CancellationError): check(assumeCancellable, "Non cancellable refresh session was canceled: \(err) (\(type(of: err)))")
+        case .failure(let err as CancellationError): check(assumeCancellable || tree !== DeskTree.active || DeskActions.suspended, "Non cancellable refresh session was canceled: \(err) (\(type(of: err)))")
         case .failure(let err): die("Illegal error: \(err)")
     }
 }
@@ -79,10 +90,15 @@ func runLightSession<T>(
 
         updateTrayText()
         SecureInputPanel.shared.refresh()
-        if !event.isFocusFollowsMouse { try await layoutWorkspaces() }
-        if focusBefore != focusAfter {
+        if !event.isFocusFollowsMouse {
+            try await layoutWorkspaces()
+        } else if focusBefore != focusAfter {
+            AirframeEffects.shared.didLayout()
+        }
+        if !DeskActions.suspended && focusBefore != focusAfter {
             focusAfter?.nativeFocus() // syncFocusToMacOs
         }
+        DesktopState.shared.refresh()
         if !event.isFocusFollowsMouse { scheduleCancellableCompleteRefreshSession(event) }
         return result
     }
@@ -118,9 +134,12 @@ func refreshModel_nonCancellable() async {
 @MainActor
 private func refresh() async throws {
     // Garbage collect terminated apps and windows before working with all windows
+    let tree = DeskTree.active
     let mapping = try await MacApp
         .refreshAllAndGetAliveWindowIds(frontmostAppBundleId: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+    guard tree === DeskTree.active, !DeskActions.suspended else { return }
     let aliveWindowIds = mapping.values.flatMap(\.keys).toSet()
+    DeskActions.pruneInactive(aliveWindowIDs: aliveWindowIds)
 
     for window in MacWindow.allWindows {
         if !aliveWindowIds.contains(window.windowId) {
@@ -130,10 +149,16 @@ private func refresh() async throws {
     }
     for (app, windows) in mapping {
         for (windowId, lifeStatus) in windows {
+            guard tree === DeskTree.active, !DeskActions.suspended else { return }
+            guard DeskActions.accepts(windowId, in: app) else {
+                MacWindow.allWindowsMap[windowId]?.lifeStatus = .invisible
+                continue
+            }
             try await MacWindow.getOrRegister(windowId: windowId, macApp: app).lifeStatus = lifeStatus
         }
     }
 
+    guard try tree.completeWindowInventory() else { return }
     // Garbage collect workspaces after apps, because workspaces contain apps.
     Workspace.garbageCollectUnusedWorkspaces()
 }
@@ -141,7 +166,7 @@ private func refresh() async throws {
 func refreshObs(_: AXObserver, _: AXUIElement, notif: CFString, _: UnsafeMutableRawPointer?) {
     let notif = notif as String
     Task.startUnstructured { @MainActor in
-        if !TrayMenuModel.shared.isEnabled { return }
+        if !TrayMenuModel.shared.isEnabled || DeskActions.suspended { return }
         scheduleCancellableCompleteRefreshSession(.ax(notif))
     }
 }
@@ -150,12 +175,23 @@ enum OptimalHideCorner {
     case bottomLeftCorner, bottomRightCorner
 }
 
+// AX reads suspend the main actor. A later layout (including disable) supersedes pending moves.
+@MainActor private(set) var layoutGeneration: UInt = 0
+
 @MainActor
-private func layoutWorkspaces() async throws {
-    if !TrayMenuModel.shared.isEnabled {
+func layoutWorkspaces(enabled: Bool = TrayMenuModel.shared.isEnabled) async throws {
+    guard !enabled || !DeskActions.suspended else { return }
+    layoutGeneration &+= 1
+    let generation = layoutGeneration
+    if !enabled {
+        DeskActions.revealInactive()
+        if !isUnitTest { AirframeEffects.shared.reset() }
         for workspace in Workspace.all {
-            workspace.allLeafWindowsRecursive.forEach { ($0 as! MacWindow).unhideFromCorner() } // todo as!
+            workspace.zoomedGroupContainer = nil
+            workspace.centerFocusTarget = nil
+            workspace.allLeafWindowsRecursive.forEach { $0.unhideFromCorner() }
             try await workspace.layoutWorkspace() // Unhide tiling windows from corner
+            guard generation == layoutGeneration else { return }
         }
         return
     }
@@ -185,18 +221,33 @@ private func layoutWorkspaces() async throws {
         monitorToOptimalHideCorner[monitor.rect.topLeftCorner] = corner
     }
 
-    // to reduce flicker, first unhide visible workspaces, then hide invisible ones
+    // Reveal incoming groups on every display before moving any outgoing windows.
+    var projections: [Workspace: WorkspaceProjection] = [:]
     for monitor in monitors {
         let workspace = monitor.visibleWorkspace
-        workspace.allLeafWindowsRecursive.forEach { ($0 as! MacWindow).unhideFromCorner() } // todo as!
-        try await workspace.layoutWorkspace()
+        let projection = try await workspace.prepareProjection()
+        guard generation == layoutGeneration else { return }
+        if projection.zoom != nil || projection.centered != nil { projections[workspace] = projection }
+        for window in workspace.allLeafWindowsRecursive where !projection.suppresses(window) {
+            window.unhideFromCorner()
+        }
+        try await workspace.layoutWorkspace(projection: projection)
+        guard generation == layoutGeneration else { return }
     }
-    for workspace in Workspace.all where !workspace.isVisible {
+    for workspace in Workspace.all {
+        let hidden = !workspace.isVisible
+        let projection = projections[workspace]
+        guard hidden || projection != nil else { continue }
         let corner = monitorToOptimalHideCorner[workspace.workspaceMonitorInfo.rect.topLeftCorner] ?? .bottomRightCorner
-        for window in workspace.allLeafWindowsRecursive {
-            try await (window as! MacWindow).hideInCorner(corner) // todo as!
+        for window in workspace.allLeafWindowsRecursive where hidden || projection?.suppresses(window) == true {
+            try checkCancellation()
+            try await window.hideInCorner(corner)
+            guard generation == layoutGeneration else { return }
         }
     }
+    try await DeskActions.parkInactive(monitorToOptimalHideCorner, generation: generation)
+    guard generation == layoutGeneration else { return }
+    if !isUnitTest { AirframeEffects.shared.didLayout() }
 }
 
 @MainActor

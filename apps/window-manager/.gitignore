@@ -1,0 +1,4 @@
+.incremental/
+.swiftpm/
+.release/
+.build-*/

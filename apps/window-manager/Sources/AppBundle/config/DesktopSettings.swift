@@ -1,0 +1,86 @@
+import Common
+import Foundation
+
+struct WindowDeckConfig: Equatable, Sendable {
+    enum Trigger: String {
+        case option, optionCommand = "option-command"
+        var label: String { self == .option ? "Option" : "Option + Command" }
+    }
+    var trigger: Trigger = .option
+    enum Placement: String { case center, right }
+    var enabled = false
+    var holdMS = 1300
+    var placement = Placement.center
+    var includeRunningApps = true
+    var allDisplays = false
+}
+
+struct DesksConfig: Equatable, Sendable {
+    var enabled = false
+    var names = ["Home", "Work"]
+    var display = "main"
+    var followNativeSpaces = true
+}
+
+func parseWindowDeck(_ raw: OrderedJson, _ c: inout ConfigParserContext) -> WindowDeckConfig {
+    var config = WindowDeckConfig()
+    let path = ConfigBacktrace.rootKey("switcher")
+    guard let values = raw.asDictOrNil else {
+        c.errors.append(.init(path, "Expected an object"))
+        return config
+    }
+    for (name, value) in values {
+        let field = path + .key(name)
+        switch name {
+            case "enabled":
+                config.enabled = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.enabled
+            case "trigger":
+                if let trigger = value.asStringOrNil.flatMap(WindowDeckConfig.Trigger.init(rawValue:)) { config.trigger = trigger }
+                else { c.errors.append(.init(field, "Expected 'option' or 'option-command'")) }
+            case "hold-ms":
+                if let delay = value.asIntOrNil, (50...5000).contains(delay) { config.holdMS = delay }
+                else { c.errors.append(.init(field, "Use a delay between 50 and 5000 milliseconds")) }
+            case "placement":
+                if let placement = value.asStringOrNil.flatMap(WindowDeckConfig.Placement.init(rawValue:)) { config.placement = placement }
+                else { c.errors.append(.init(field, "Expected 'center' or 'right'")) }
+            case "include-running-apps":
+                config.includeRunningApps = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.includeRunningApps
+            case "all-displays":
+                config.allDisplays = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.allDisplays
+            default: c.errors.append(unknownKeyDiagnostic(field))
+        }
+    }
+    if config.trigger == .optionCommand, values["hold-ms"] == nil { config.holdMS = 100 }
+    return config
+}
+
+func parseDesks(_ raw: OrderedJson, _ c: inout ConfigParserContext) -> DesksConfig {
+    var config = DesksConfig()
+    let path = ConfigBacktrace.rootKey("desks")
+    guard let values = raw.asDictOrNil else {
+        c.errors.append(.init(path, "Expected an object"))
+        return config
+    }
+    for (name, value) in values {
+        let field = path + .key(name)
+        switch name {
+            case "enabled":
+                config.enabled = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.enabled
+            case "names":
+                guard let names = parseArrayOfStrings(value, field).getOrNil(appendErrorTo: &c.errors) else { continue }
+                if (2...12).contains(names.count), Set(names).count == names.count, names.allSatisfy({
+                    (1...40).contains($0.count) && !$0.hasPrefix("-") && $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines) &&
+                    $0.rangeOfCharacter(from: .controlCharacters) == nil
+                }) {
+                    config.names = names
+                } else { c.errors.append(.init(field, "Choose 2–12 distinct desk names of 1–40 characters")) }
+            case "display":
+                if let display = value.asStringOrNil, !display.isEmpty { config.display = display }
+                else { c.errors.append(.init(field, "Use 'main' or a display name")) }
+            case "follow-native-spaces":
+                config.followNativeSpaces = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.followNativeSpaces
+            default: c.errors.append(unknownKeyDiagnostic(field))
+        }
+    }
+    return config
+}

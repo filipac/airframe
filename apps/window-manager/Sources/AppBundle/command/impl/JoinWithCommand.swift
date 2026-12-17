@@ -14,6 +14,7 @@ struct JoinWithCommand: Command {
         guard let (parent, _, neighborIndex) = currentWindow.closestParent(hasInhabitedChildrenInDirection: direction, withLayout: nil) else {
             return .fail(io.err("No windows in the specified direction"))
         }
+        target.workspace.endZoomIfEditingOutsideGroup(parent)
         let joinWithTarget = parent.children[neighborIndex]
         let prevBinding = joinWithTarget.unbindFromParent()
         let newParent = TilingContainer(

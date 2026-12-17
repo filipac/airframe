@@ -40,6 +40,12 @@ func moveWindowToWorkspace(_ window: Window, _ targetWorkspace: Workspace, _ io:
     let targetContainer: NonLeafTreeNodeObject = window.isFloating
         ? targetWorkspace.floatingWindowsContainer
         : targetWorkspace.rootTilingContainer
+    let nextGroupFocus = window.nextFocusAfterRemovingFromGroup()
     window.bind(to: targetContainer, adaptiveWeight: WEIGHT_AUTO, index: index)
-    return .from(bool: focusFollowsWindow ? window.focusWindow() : true)
+    if focusFollowsWindow {
+        nextGroupFocus?.markAsMostRecentChild()
+        return .from(bool: window.focusWindow())
+    }
+    // Keep an explicit logical focus when the old ID now resolves to a different workspace.
+    return .from(bool: nextGroupFocus?.focusWindow() ?? true)
 }

@@ -32,6 +32,16 @@ extension CGRect {
 }
 
 extension Rect {
+    /// Snap edges, not widths. With a seven-point gap, two 1892.5-point
+    /// windows must consistently receive 1893 and 1892 points. AppKit otherwise
+    /// rounds in opposite directions when growing and shrinking an NSWindow.
+    var alignedForAccessibility: Rect {
+        func snap(_ value: CGFloat) -> CGFloat { floor(value + 0.5) }
+        let x = snap(minX)
+        let y = snap(minY)
+        return Rect(topLeftX: x, topLeftY: y, width: snap(maxX) - x, height: snap(maxY) - y)
+    }
+
     func contains(_ point: Point) -> Bool {
         minX.until(excl: maxX)?.contains(point.x) == true && minY.until(excl: maxY)?.contains(point.y) == true
     }

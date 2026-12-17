@@ -1,8 +1,9 @@
+import AirframeProtocol
 import AppKit
 import Darwin
 import Foundation
 
-public let socketPath = "/tmp/\(aeroSpaceAppId)-\(unixUserName).sock"
+public let socketPath = LocalClient.airframe.path
 public let unixUserName = NSUserName()
 public let mainModeId = "main"
 
@@ -16,9 +17,7 @@ public func bugPrompt(_ __message: String = "", isDie: Bool = false, fileId: MyF
     let _message = __message.contains("\n") ? "\n" + __message.prefixLines(with: "    ") : __message
     let thread = Thread.current
     return """
-        Please report to:
-            https://github.com/nikitabobko/AeroSpace/discussions/categories/potential-bugs
-            Please describe what you did to trigger this error
+        Airframe diagnostics. Include the action that triggered the failure.
 
         Message: \(_message)
         Version: \(aeroSpaceAppVersion)
@@ -46,9 +45,9 @@ public func dieT<T>(_ __message: String = "", fileId: MyFileId = #myFileId) -> T
     if !isUnitTest && isServer {
         showMessageInGui(
             filenameIfConsoleApp: recursionDetectorDuringTermination
-                ? "aerospace-runtime-error-recursion.txt"
-                : "aerospace-runtime-error.txt",
-            title: "AeroSpace Runtime Error",
+                ? "airframe-runtime-error-recursion.txt"
+                : "airframe-runtime-error.txt",
+            title: "Airframe Runtime Error",
             message: message,
         )
     }

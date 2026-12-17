@@ -1,3 +1,4 @@
+import AirframeProtocol
 import AppKit
 import Common
 
@@ -16,6 +17,14 @@ final class MacApp: AbstractApp {
     var lastFocusedNativeWindowOpaqueId: OpaqueWindowId? = nil
     private var thread: Thread?
     private var setFrameJobs: [OpaqueWindowId: RunLoopJob] = [:]
+    private struct Animation {
+        let native: UInt32
+        let target: CGRect
+        var presented: CGRect
+        let task: Task<Void, Never>
+    }
+    private var animating: [OpaqueWindowId: Animation] = [:]
+    private var requests: [OpaqueWindowId: FrameRequest] = [:]
     // Never pruned: while the screen is locked, AX reports windows as gone, and closedWindowsCache matches
     // the windows re-detected after unlock by their OpaqueWindowId
     // todo: start prunning after we get rid of closedWindowsCache
@@ -48,6 +57,7 @@ final class MacApp: AbstractApp {
     }
 
     @MainActor @discardableResult static func getOrRegister(_ nsApp: NSRunningApplication) async throws -> MacApp? {
+        if let allowed = serverArgs.onlyPID, nsApp.processIdentifier != allowed { return nil }
         // Don't perceive any of the lock screen windows as real windows
         // Otherwise, false positive ax notifications might trigger that lead to gcWindows
         if nsApp.bundleIdentifier == lockScreenAppBundleId { return nil }
@@ -114,7 +124,7 @@ final class MacApp: AbstractApp {
 
     func closeAndUnregisterAxWindow(_ windowId: OpaqueWindowId) {
         if serverArgs.isReadOnly { return }
-        setFrameJobs.removeValue(forKey: windowId)?.cancel()
+        cancelFrame(windowId)
         guard let nativeWindowId = windowIdMapping.forward[windowId] else { return }
         _ = withWindowAsync(windowId, .cancellable) { [windows] window, job in
             guard let closeButton = window.get(Ax.closeButtonAttr) else { return }
@@ -138,11 +148,13 @@ final class MacApp: AbstractApp {
                 .windowId
         }
         guard let nativeWindowId else { return nil }
-        return try await MacWindow.getOrRegister(windowId: getOrRegisterOpaqueWindowId(nativeWindowId), macApp: self)
+        let id = getOrRegisterOpaqueWindowId(nativeWindowId)
+        guard DeskActions.accepts(id, in: self) else { return nil }
+        return try await MacWindow.getOrRegister(windowId: id, macApp: self)
     }
 
     @MainActor func nativeFocus(_ windowId: OpaqueWindowId) {
-        if serverArgs.isReadOnly { return }
+        if serverArgs.isReadOnly || LocalClient.fixtureID != nil { return }
         MacApp.focusJob?.cancel()
         // Performance optimization. If possible avoid doing AX requests
         // (important for apps which are slow at responding even such basic AX requests. E.g. Godot)
@@ -171,17 +183,108 @@ final class MacApp: AbstractApp {
         }
     }
 
+    @MainActor
+    func cancelPendingGeometry() {
+        for id in Set(setFrameJobs.keys).union(animating.keys) { cancelFrame(id) }
+        MacApp.focusJob?.cancel()
+    }
+
+    func cancelFrame(_ id: OpaqueWindowId) {
+        animating.removeValue(forKey: id)?.task.cancel()
+        setFrameJobs.removeValue(forKey: id)?.cancel()
+        requests[id] = nil
+    }
+
+    /// The same target often returns through AX move/resize notifications. Coalesce
+    /// duplicates, then confirm actual geometry on the app's AX queue after invalidation.
     func setAxFrame(_ windowId: OpaqueWindowId, _ topLeft: Point?, _ size: CGSize?) {
-        setFrameJobs.removeValue(forKey: windowId)?.cancel()
+        guard !serverArgs.isReadOnly, let native = nativeWindowId(of: windowId) else { return }
+        if let run = animating[windowId], run.native == native, run.target.origin == topLeft?.asCGPoint, run.target.size == size { return }
+        let request = FrameRequest(native: native, topLeft: topLeft, size: size)
+        let repeated = requests[windowId]?.sameTarget(request) == true
+        if repeated, requests[windowId]?.fresh == true { return }
+        cancelFrame(windowId)
+        requests[windowId] = request
         setFrameJobs[windowId] = withWindowAsync(windowId, .cancellable) { [axApp] window, job in
+            if repeated, let actual = try AppBundle::getAxRect(window: window, job: job), request.matches(actual) { return }
             try disableAnimations(app: axApp.threadGuarded, job) {
                 try setFrame(window, topLeft, size, job)
             }
         }
     }
 
+    /// Limit AX traffic to one in-flight frame per window. If an app takes 45 ms
+    /// to resize, skip past the missing samples instead of accumulating a backlog.
+    @MainActor
+    func transition(_ id: OpaqueWindowId, from old: Rect?, to new: Rect, using transition: FrameTransition,
+                    on display: Rect) {
+        let target = CGRect(origin: new.topLeftCorner.asCGPoint, size: new.size)
+        guard !serverArgs.isReadOnly, let native = nativeWindowId(of: id) else { return }
+        let running = animating[id].flatMap { $0.native == native ? $0 : nil }
+        if running?.target == target { return }
+        // When holding a resize shortcut, continue from the last displayed frame,
+        // never the previous (possibly distant) destination.
+        let previous = running?.presented ?? old.map { CGRect(origin: $0.topLeftCorner.asCGPoint, size: $0.size) }
+        let bounds = CGRect(origin: display.topLeftCorner.asCGPoint, size: display.size)
+        guard let start = transition.origin(previous: previous, target: target, display: bounds) else {
+            setAxFrame(id, new.topLeftCorner, new.size)
+            return
+        }
+        cancelFrame(id)
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let started = CACurrentMediaTime()
+            let duration = Double(transition.settings.durationMS) / 1000
+            var last: CGRect?
+            while !Task.isCancelled, self.nativeWindowId(of: id) == native {
+                let elapsed = CACurrentMediaTime() - started
+                if elapsed >= duration || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { break }
+                let frame = transition.frame(from: start, to: target, at: max(0.06, elapsed / duration))
+                if frame != last {
+                    let wrote: Bool? = try? await self.withWindow(id, .cancellable) { [axApp] window, job in
+                        try disableAnimations(app: axApp.threadGuarded, job) {
+                            try setFrame(window, frame.origin.asMyPoint, frame.size, job, final: false)
+                        }
+                        return true
+                    }
+                    guard wrote == true else { break }
+                    guard !Task.isCancelled, self.animating[id]?.native == native else { return }
+                    self.animating[id]?.presented = frame
+                    last = frame
+                }
+                let remaining = 1.0 / 60 - (CACurrentMediaTime() - started - elapsed)
+                if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
+            }
+            guard !Task.isCancelled else { return }
+            self.animating[id] = nil
+            if self.nativeWindowId(of: id) == native { self.setAxFrame(id, new.topLeftCorner, new.size) }
+        }
+        animating[id] = Animation(native: native, target: target, presented: start, task: task)
+    }
+
+    /// AX can report an intermediate size while a floating window is still restoring.
+    @MainActor func transitionTarget(_ id: OpaqueWindowId) -> Rect? {
+        guard let frame = animating[id]?.target else { return nil }
+        return Rect(topLeftX: frame.minX, topLeftY: frame.minY, width: frame.width, height: frame.height)
+    }
+
+    @MainActor func finishTransitions() {
+        for (id, run) in animating {
+            cancelFrame(id)
+            setAxFrame(id, run.target.origin.asMyPoint, run.target.size)
+        }
+    }
+
+    /// Return true only for notifications generated by an in-flight transition.
+    @MainActor func geometryChanged(_ id: OpaqueWindowId, dragging: Bool) -> Bool {
+        if dragging { cancelFrame(id) }
+        if animating[id] != nil { return true }
+        requests[id]?.invalidated = true
+        return false
+    }
+
     func setAxFrameForTermination(_ windowId: OpaqueWindowId, _ topLeft: Point?, _ size: CGSize?) {
-        setFrameJobs.removeValue(forKey: windowId)?.cancel()
+        cancelFrame(windowId)
         let semaphore = DispatchSemaphore(value: 0)
         let job = withWindowAsync(windowId, .nonCancellable) { [axApp] window, job in
             try? disableAnimations(app: axApp.threadGuarded, job) {
@@ -191,7 +294,7 @@ final class MacApp: AbstractApp {
         }
         switch job.isCancelled {
             case true: return
-            case false: semaphore.wait()
+            case false: _ = semaphore.wait(timeout: .now() + .milliseconds(500))
         }
     }
 
@@ -214,7 +317,7 @@ final class MacApp: AbstractApp {
         }
         return switch job.isCancelled {
             case true: nil
-            case false: future.blockingGet()
+            case false: future.blockingGet(timeout: .now() + .milliseconds(350)) ?? nil
         }
     }
 
@@ -237,14 +340,14 @@ final class MacApp: AbstractApp {
     }
 
     func setNativeFullscreen(_ windowId: OpaqueWindowId, _ value: Bool) {
-        setFrameJobs.removeValue(forKey: windowId)?.cancel()
+        cancelFrame(windowId)
         setFrameJobs[windowId] = withWindowAsync(windowId, .cancellable) { window, job in
             window.set(Ax.isFullscreenAttr, value)
         }
     }
 
     func setNativeMinimized(_ windowId: OpaqueWindowId, _ value: Bool) {
-        setFrameJobs.removeValue(forKey: windowId)?.cancel()
+        cancelFrame(windowId)
         setFrameJobs[windowId] = withWindowAsync(windowId, .cancellable) { window, job in
             window.set(Ax.minimizedAttr, value)
         }
@@ -302,6 +405,11 @@ final class MacApp: AbstractApp {
             if app.nsApp.isTerminated {
                 await app.destroy()
             }
+        }
+        if let allowed = serverArgs.onlyPID {
+            guard let process = NSRunningApplication(processIdentifier: allowed),
+                  let app = try await getOrRegister(process) else { return [:] }
+            return [app: try await app.refreshAndGetAliveWindowIds(frontmostAppBundleId: frontmostAppBundleId)]
         }
         return try await withThrowingTaskGroup(
             of: (MainActorRef<MacApp>, [OpaqueWindowId: WindowLifeStatus]).self,
@@ -373,9 +481,9 @@ final class MacApp: AbstractApp {
         for (id, lifeStatus) in aliveOrInvisible {
             aliveOrInvisibleMap[getOrRegisterOpaqueWindowId(id)] = lifeStatus
         }
-        for windowId in setFrameJobs.keys {
-            if !aliveOrInvisibleMap.keys.contains(windowId) {
-                setFrameJobs.removeValue(forKey: windowId)?.cancel()
+        for windowId in Set(setFrameJobs.keys).union(animating.keys) {
+            if aliveOrInvisibleMap[windowId] == nil {
+                cancelFrame(windowId)
             }
         }
         return aliveOrInvisibleMap
@@ -388,7 +496,8 @@ final class MacApp: AbstractApp {
         let becameAlive = aliveOrInvisible.filter { (id, lifeStatus) in lifeStatus == .alive && lifeStatusesOfLastRefresh[id] != .alive }
         lifeStatusesOfLastRefresh = aliveOrInvisible
         if let backgroundTabId = noLongerAlive.singleOrNil()?.key,
-           let frontmostTabId = becameAlive.singleOrNil()?.key
+           let frontmostTabId = becameAlive.singleOrNil()?.key,
+           DeskActions.maySwapTab(backgroundTabId, frontmostTabId, in: self)
         {
             let tabGroupWindowId = getOrRegisterOpaqueWindowId(backgroundTabId)
             windowIdMapping.put(tabGroupWindowId, frontmostTabId)
@@ -403,6 +512,9 @@ final class MacApp: AbstractApp {
             job.cancel()
         }
         setFrameJobs = [:]
+        for run in animating.values { run.task.cancel() }
+        animating = [:]
+        requests = [:]
         thread?.runInLoopAsync(job: RunLoopJob(.nonCancellable)) { job in CFRunLoopStop(CFRunLoopGetCurrent()) }
         thread = nil // Disallow all future job submissions
     }
@@ -428,6 +540,33 @@ final class MacApp: AbstractApp {
     }
 }
 
+struct FrameRequest: Sendable {
+    let native: UInt32
+    let topLeft: Point?
+    let size: CGSize?
+    var invalidated = false
+    let time = ContinuousClock.now
+
+    var fresh: Bool { !invalidated && time.duration(to: .now) < .seconds(1) }
+
+    func sameTarget(_ other: FrameRequest) -> Bool {
+        native == other.native && topLeft == other.topLeft && size == other.size
+    }
+
+    static func settlingSize(actual: CGSize, target: CGSize) -> CGSize? {
+        let dh = actual.height - target.height
+        guard abs(actual.width - target.width) < 1, (1...32).contains(dh), target.height > 32 else { return nil }
+        return CGSize(width: target.width, height: target.height - 16)
+    }
+
+    func matches(_ actual: Rect) -> Bool {
+        // AppKit snaps frame edges to backing pixels, including fractional Retina points.
+        if let topLeft, abs(topLeft.x - actual.minX) >= 1 || abs(topLeft.y - actual.minY) >= 1 { return false }
+        if let size, abs(size.width - actual.width) >= 1 || abs(size.height - actual.height) >= 1 { return false }
+        return true
+    }
+}
+
 private final class AxWindow {
     let windowId: UInt32
     let ax: AXUIElement
@@ -445,6 +584,7 @@ private final class AxWindow {
         let handlers: HandlerToNotifKeyMapping = unsafe [
             (refreshObs, [kAXUIElementDestroyedNotification, kAXWindowDeminiaturizedNotification, kAXWindowMiniaturizedNotification]),
             (movedObs, [kAXMovedNotification]),
+            (titleChangedObs, [kAXTitleChangedNotification]),
             (resizedObs, [kAXResizedNotification]),
         ]
         let subscriptions = try unsafe AxSubscription.bulkSubscribe(nsApp, ax, job, handlers)
@@ -481,14 +621,23 @@ private func getAxRect(window: AXUIElement, job: RunLoopJob) throws -> Rect? {
     return Rect(topLeftX: topLeftCorner.x, topLeftY: topLeftCorner.y, width: size.width, height: size.height)
 }
 
-private func setFrame(_ window: AXUIElement, _ topLeft: Point?, _ size: CGSize?, _ job: RunLoopJob) throws {
+private func setFrame(_ window: AXUIElement, _ topLeft: Point?, _ size: CGSize?, _ job: RunLoopJob, final: Bool = true) throws {
     // Set size and then the position. The order is important https://github.com/nikitabobko/AeroSpace/issues/143
     //                                                        https://github.com/nikitabobko/AeroSpace/issues/335
     if let size { window.set(Ax.sizeAttr, size) }
     try job.checkCancellation()
     if let topLeft { window.set(Ax.topLeftCornerAttr, topLeft) } else { return }
     try job.checkCancellation()
-    if let size { window.set(Ax.sizeAttr, size) }
+    guard let size, window.set(Ax.sizeAttr, size), final else { return }
+    // A small reduction near the edge of a stacked screen can succeed in AX
+    // but leave the previous height in place. Correct only the settled size,
+    // with one bounded retry on the same AX queue. Never retry a large
+    // mismatch (e.g. minimum size), or read back intermediate animation frames.
+    guard let actual = window.get(Ax.sizeAttr),
+          let inset = FrameRequest.settlingSize(actual: actual, target: size) else { return }
+    try job.checkCancellation()
+    window.set(Ax.sizeAttr, inset)
+    window.set(Ax.sizeAttr, size)
 }
 
 // Some undocumented magic

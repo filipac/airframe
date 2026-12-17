@@ -5,6 +5,14 @@ open class Window: TreeNode, Hashable {
     let windowId: OpaqueWindowId
     let app: any AbstractApp
     var lastFloatingSize: CGSize?
+    @MainActor var preParkFrame: Rect?
+    @MainActor var preCenterFocusFrame: Rect?
+    @MainActor var preFullscreenFrame: Rect?
+    // Floating windows belong to the owning app between commands. Keep their
+    // observed frame separate from the tile used by drag and split calculations.
+    @MainActor var lastFloatingFrame: Rect?
+    @MainActor var pendingFloatingFrame: Rect?
+    @MainActor var needsReveal = false
     var isFullscreen: Bool = false
     var noOuterGapsInFullscreen: Bool = false
     var layoutReason: LayoutReason = .standard
@@ -47,11 +55,13 @@ open class Window: TreeNode, Hashable {
     }
 
     var isHiddenInCorner: Bool { die("Not implemented") }
+    @MainActor func hideInCorner(_ corner: OptimalHideCorner) async throws { die("Not implemented") }
+    @MainActor func unhideFromCorner() { die("Not implemented") }
     @MainActor func nativeFocus() { die("Not implemented") }
     func getAxRect(_ cm: CancellationMode) async throws -> Rect? { die("Not implemented") }
     func getCenter(_ cm: CancellationMode) async throws -> Point? { try await getAxRect(cm)?.center }
 
-    func setAxFrame(_ topLeft: Point?, _ size: CGSize?) { die("Not implemented") }
+    @MainActor func setAxFrame(_ topLeft: Point?, _ size: CGSize?) { die("Not implemented") }
 }
 
 enum MacosWindowNativeState: Sendable {

@@ -1,10 +1,17 @@
 import AppKit
 import Common
 
-@MainActor private var workspaceNameToWorkspace: [String: Workspace] = [:]
+@MainActor private var workspaceNameToWorkspace: [String: Workspace] {
+    get { DeskTree.active.workspaces }
+    _modify { yield &DeskTree.active.workspaces }
+}
 
 final class Workspace: TreeNode, NonLeafTreeNodeObject, Hashable, Comparable {
     let name: String
+    // Keep only the identity of the split. Focus and the order of its children can change at any time.
+    @MainActor weak var zoomedGroupContainer: TilingContainer?
+    @MainActor weak var centerFocusTarget: Window?
+    @MainActor var scaleWeightsOnNextLayout = false
     nonisolated private let nameLogicalSegments: StringLogicalSegments
 
     @MainActor private init(_ name: String) {
@@ -77,9 +84,9 @@ final class Workspace: TreeNode, NonLeafTreeNodeObject, Hashable, Comparable {
     }
 
     nonisolated static func == (lhs: Workspace, rhs: Workspace) -> Bool {
-        check((lhs === rhs) == (lhs.name == rhs.name), "lhs: \(lhs) rhs: \(rhs)")
-        return lhs === rhs
+        // Each desk can have a different workspace with the same name.
+        lhs === rhs
     }
 
-    nonisolated func hash(into hasher: inout Hasher) { hasher.combine(name) }
+    nonisolated func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
 }

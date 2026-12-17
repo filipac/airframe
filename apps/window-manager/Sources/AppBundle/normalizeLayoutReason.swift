@@ -30,6 +30,8 @@
                 guard let parent = window.windowParentCases else { continue }
                 switch true {
                     case isMacosFullscreen:
+                        workspace.centerFocusTarget = nil
+                        workspace.zoomedGroupContainer = nil
                         window.layoutReason = .macos(prevParentKind: parent.kind)
                         window.bind(to: workspace.macOsNativeFullscreenWindowsContainer, adaptiveWeight: WEIGHT_DOESNT_MATTER, index: INDEX_BIND_LAST)
                     case isMacosMinimized:

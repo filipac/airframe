@@ -1,0 +1,189 @@
+@testable import AppBundle
+import Common
+import Foundation
+import Testing
+
+@MainActor
+@Suite(.serializedGlobally)
+struct AirframeConfigTest {
+    init() { setUpWorkspacesForTests() }
+
+    @Test func templateAndTomlDefaults() throws {
+        let template = parseConfig(airframeConfigTemplate, json5: true)
+        #expect(template.errors.isEmpty)
+        #expect(template.warnings.isEmpty)
+        #expect(template.config.switcher.enabled)
+        #expect(template.config.startupWorkspace == "1")
+        #expect(template.config.autoReloadConfig && template.config.showReloadHUD)
+        #expect(parseConfig("{}", json5: true).config.autoReloadConfig)
+        #expect(!parseConfig("").config.autoReloadConfig)
+        #expect(!parseConfig("{'auto-reload-config':false}", json5: true).config.autoReloadConfig)
+        #expect(!parseConfig("{'show-reload-hud':false}", json5: true).config.showReloadHUD)
+        #expect(parseConfig("start-at-login = true").config.airframeLogin == nil)
+        #expect(parseConfig("{'start-at-login':false}", json5: true).config.airframeLogin == false)
+    }
+
+    @Test func migrationKeepsRealHotkeysAndFallbackGap() {
+        let toml = parseConfig("""
+            config-version = 2
+            auto-reload-config = true
+            [gaps]
+            outer.right = [{ monitor."retina" = 6 }, 40]
+            [mode.main.binding]
+            alt-1 = 'workspace 1'
+            alt-shift-1 = 'move-node-to-workspace 1'
+            alt-backslash = 'fullscreen'
+            """, implicitToggle: true)
+        let json = parseConfig("""
+            { // comment
+              'config-version': 2, /* inline */
+              gaps: { outer: { right: [{ monitor: { retina: 6 } }, 40], } },
+              mode: { main: { binding: {'alt-backslash':'fullscreen'} } },
+              'workspace-shortcuts': [{keys:'1', focus:'alt', move:'alt-shift'}],
+            }
+            """, json5: true)
+        #expect(toml.errors.isEmpty)
+        #expect(json.errors.isEmpty)
+        #expect(toml.config.modes == json.config.modes)
+        #expect(ConfigChanges.describe(from: toml.config, to: json.config).isEmpty)
+    }
+
+    @Test func json5ValidatesWithoutEvaluatingJavaScript() {
+        for input in [
+            "{'startup-workspace':123}", "{'startup-workspace':''}", "{'startup-workspace':' 1 '}",
+            "{'center-focus':{percent:0}}", "{'center-focus':{'small-percent':101}}",
+            "{'center-focus':{'small-width':-1}}", "{'center-focus':{size:90}}",
+            "{effects:{motion:'slide'}}", "{effects:{'duration-ms':0}}", "{effects:{'focus-color':'#bad'}}",
+            "{effects:{enabled:1}}", "{effects:{enabled:false,'enabled':true}}", "{effects:{foo:true}}",
+            "{desks:{names:['Home','Home']}}", "{switcher:{'hold-ms':49}}", "{switcher:{placement:'top'}}",
+            "{'auto-reload-config':'false'}", "{'show-reload-hud':null}", "{'accordion-padding':0.42}",
+            "{effects:{enabled:eval('test')}}", "{'workspace-shortcuts':[{keys:'11',focus:'alt'}]}",
+            "{'workspace-shortcuts':[{keys:'1',workspaces:['1; exit'],focus:'alt'}]}",
+            "{'workspace-shortcuts':[{keys:'1',focus:'alt'}],mode:{main:{binding:{'alt-1':'workspace 2'}}}}",
+        ] {
+            #expect(!parseConfig(input, json5: true).errors.isEmpty, "\(input)")
+        }
+        let escaped = parseConfig(#"{effects:{'enabled':true,'\u0065nabled':false}}"#, json5: true)
+        #expect(escaped.errors.first?.message.contains("duplicate key") == true)
+        #expect(parseConfig("{ /*x*/ effects:{enabled:true}, desks:{enabled:false}}", json5: true).errors.isEmpty)
+    }
+
+    @Test func fastChordIsExplicitAndSingleOptionStaysCompatible() {
+        let chord = parseConfig("{switcher:{trigger:'option-command'}}", json5: true)
+        #expect(chord.errors.isEmpty)
+        #expect(chord.config.switcher.trigger == .optionCommand && chord.config.switcher.holdMS == 100)
+        let option = parseConfig("{switcher:{enabled:true}}", json5: true)
+        #expect(option.config.switcher.trigger == .option && option.config.switcher.holdMS == 1300)
+        let custom = parseConfig("{switcher:{trigger:'option-command','hold-ms':75}}", json5: true)
+        #expect(custom.errors.isEmpty && custom.config.switcher.holdMS == 75)
+        #expect(!parseConfig("{switcher:{trigger:'cmd'}}", json5: true).errors.isEmpty)
+    }
+
+    @Test func summaryCountsEditedShortcutsWithoutRevealingTheirCommands() {
+        let a = parseConfig("""
+            {mode:{main:{binding:{'alt-h':'focus left','alt-j':'focus down'}}},
+             gaps:{outer:{right:[{monitor:{retina:6}},40]}}}
+            """, json5: true)
+        let b = parseConfig("""
+            {mode:{main:{binding:{'alt-h':'exec-and-forget echo secret','alt-j':'focus up'}}},
+             gaps:{outer:{right:[{monitor:{retina:6}},7]}}}
+            """, json5: true)
+        #expect(a.errors.isEmpty)
+        #expect(b.errors.isEmpty)
+        #expect(ConfigChanges.describe(from: a.config, to: b.config) == ["2 shortcuts changed", "Right gap 40 → 7"])
+        #expect(ConfigChanges.describe(from: b.config, to: b.config).isEmpty)
+    }
+
+    @Test func summaryIncludesOnlyTheChangedSettings() {
+        var a = Config()
+        a.gaps.outer.right = .constant(14)
+        var b = a
+        b.switcher.holdMS = 1500
+        b.effects.durationMS = 220
+        b.gaps.outer.right = .constant(6)
+        b.execConfig.envVariables["EXAMPLE"] = "do not show this"
+        #expect(ConfigChanges.describe(from: a, to: b) ==
+                ["Right gap 14 → 6", "Option hold 1300 → 1500 ms", "Animation 180 → 220 ms", "Command environment changed"])
+    }
+
+    @Test func hudShowsUsefulLocationOnFailure() throws {
+        let error = try #require(parseConfig("{effects:{'duration-ms':42}}", json5: true).errors.first)
+        #expect(ConfigChanges.problem(error, count: 1).first?.contains("effects.duration-ms") == true)
+        let duplicate = try #require(parseConfig("{effects:{enabled:true,\n enabled:false}}", json5: true).errors.first)
+        #expect(ConfigChanges.problem(duplicate, count: 1).first?.contains("line 2") == true)
+    }
+
+    @Test func invalidEditKeepsLastGoodConfigThenCorrectedSaveTakesEffect() async {
+        let url = URL(filePath: "/tmp/airframe-test.json5")
+        let original = configUrl
+        let previous = config
+        defer { config = previous; configUrl = original }
+        func edit(_ body: String) async -> ReloadConfigResult {
+            await reloadConfig_nonCancellable(forceConfigUrl: url, observed: Data(body.utf8))
+        }
+        let valid = "{'config-version':2,effects:{'duration-ms':320}}"
+        let initial = await edit(valid)
+        #expect(initial.isOk && initial.appliedChanges)
+        #expect(config.effects.durationMS == 320)
+        for invalid in ["{", "{effects:{'duration-ms':1}}", "{mode:{main:{binding:{'alt-5':'unknown-command'}}}}"] {
+            let result = await edit(invalid)
+            #expect(!result.isOk && !result.appliedChanges)
+            #expect(config.effects.durationMS == 320)
+            #expect(configUrl == url)
+        }
+        let noOp = await edit(valid + " // same")
+        #expect(noOp.isOk && !noOp.appliedChanges)
+        let next = await edit(valid.replacingOccurrences(of: "320", with: "190"))
+        #expect(next.isOk && next.appliedChanges)
+        #expect(config.effects.durationMS == 190)
+    }
+
+    @Test func companionRoutingUsesOnlyExplicitInvocations() {
+        let environment = ["AIRFRAME_COMPANION": "/a path/companion"]
+        #expect(companionLaunch("~/.local/bin/aerospace-companion toggle", environment: environment)?.1 == "toggle")
+        #expect(companionLaunch("aerospace-companion browser", environment: environment)?.0.path == "/a path/companion")
+        #expect(companionLaunch("aerospace-companion toggle; ls", environment: environment) == nil)
+        #expect(companionLaunch("aerospace-companion toggle", environment: [:]) == nil)
+    }
+
+    @Test func watcherFollowsAtomicReplacementRemovalAndInPlaceWrites() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "airframe.json5")
+        let link = dir.appending(path: "config")
+        try FileManager.default.createDirectory(at: link, withIntermediateDirectories: true)
+        let url = link.appending(path: "link.json5")
+        try Data("old".utf8).write(to: file)
+        try FileManager.default.createSymbolicLink(at: url, withDestinationURL: file)
+        var received: [String] = []
+        let watcher = ConfigFileWatcher(url: url, delay: .milliseconds(45)) {
+            received.append($0.flatMap { String(data: $0, encoding: .utf8) } ?? "missing")
+        }
+        defer { watcher.stop() }
+        func waitFor(_ value: String) async throws {
+            for _ in 0..<120 {
+                if received.last == value { return }
+                try await Task.sleep(for: .milliseconds(15))
+            }
+            Issue.record("Missing \(value) after \(received)")
+        }
+        try Data("partial".utf8).write(to: file, options: .atomic)
+        try Data("complete".utf8).write(to: file, options: .atomic)
+        try await waitFor("complete")
+        try Data("complete".utf8).write(to: file, options: .atomic)
+        try Data().write(to: dir.appending(path: "unrelated"))
+        try await Task.sleep(for: .milliseconds(130))
+        try Data("in place".utf8).write(to: file)
+        try await waitFor("in place")
+        try FileManager.default.removeItem(at: file)
+        try await waitFor("missing")
+        try Data("fixed".utf8).write(to: file, options: .atomic)
+        try await waitFor("fixed")
+        watcher.stop()
+        try Data("after stop".utf8).write(to: file)
+        try await Task.sleep(for: .milliseconds(90))
+        #expect(received == ["complete", "in place", "missing", "fixed"])
+    }
+}
+

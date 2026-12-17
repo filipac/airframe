@@ -1,0 +1,350 @@
+import AirframeProtocol
+import AppKit
+import Carbon
+import Common
+
+/// A nonactivating, hold-to-reveal window chooser. Only modifier changes are monitored
+/// while idle. Key text is never read, stored, transformed or replayed.
+@MainActor
+final class WindowDeck: NSObject {
+    static let shared = WindowDeck()
+    private override init() {}
+
+    private var settings = WindowDeckConfig()
+    private var trigger = WindowDeckTrigger()
+    private var inventory = WindowDeckInventory()
+    private var latest: DesktopSnapshot?
+    private var selection = WindowDeckSelection()
+    private var entries: [WindowDeckEntry] = []
+    private var running: [Int32: NSRunningApplication] = [:]
+    private var panels: [WindowDeckPanel] = []
+    private var quit: WindowDeckQuit?
+    private weak var keyboardPanel: WindowDeckPanel?
+    private var pointer = WindowDeckPointer()
+    private var delay: Task<Void, Never>?
+    private var firstModifierAt: TimeInterval = 0
+    private var modifierMonitors: [Any] = []
+    private var contactMonitors: [Any] = []
+    private var presentationID = 0
+
+    var isVisible: Bool { trigger.isVisible && !panels.isEmpty }
+
+    /// Called after startup and config changes. No monitor, timers or windows when disabled.
+    func configure() {
+        dismiss()
+        modifierMonitors.forEach(NSEvent.removeMonitor)
+        modifierMonitors.removeAll()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        NotificationCenter.default.removeObserver(self)
+        settings = config.switcher
+        trigger = WindowDeckTrigger(mode: settings.trigger)
+        if serverArgs.onlyPID != nil { settings.includeRunningApps = false }
+        guard settings.enabled, !isUnitTest, !serverArgs.isReadOnly, TrayMenuModel.shared.isEnabled, AXIsProcessTrusted() else {
+            inventory = WindowDeckInventory()
+            return
+        }
+        if let latest { inventory.update(latest) }
+        guard let global = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged, handler: { [weak self] event in
+            self?.flagsChanged(event)
+        }) else { return }
+        guard let local = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged, handler: { [weak self] event in
+            self?.flagsChanged(event)
+            return event
+        }) else {
+            NSEvent.removeMonitor(global)
+            return
+        }
+        modifierMonitors = [global, local]
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            workspace.addObserver(self, selector: #selector(applicationsChanged), name: name, object: nil)
+        }
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.sessionDidResignActiveNotification,
+                     NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
+            workspace.addObserver(self, selector: #selector(environmentChanged), name: name, object: nil)
+        }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(environmentChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil,
+        )
+    }
+
+    func update(_ snapshot: DesktopSnapshot) {
+        guard snapshot.status.instance == DesktopState.shared.instance else { return }
+        if let latest, latest.revision > snapshot.revision { return }
+        latest = snapshot
+        guard settings.enabled, !modifierMonitors.isEmpty else { return }
+        let previous = inventory.snapshot
+        inventory.update(snapshot)
+        guard snapshot.status.role == .managing, snapshot.desks?.suspended != true,
+              previous?.desks?.active == snapshot.desks?.active, previous?.monitors == snapshot.monitors else {
+            dismiss()
+            return
+        }
+        if isVisible {
+            refreshEntries()
+            if let previous, !previous.windows.elementsEqual(snapshot.windows, by: { $0.pid == $1.pid }) {
+                quit?.refresh()
+            }
+        }
+    }
+
+    @objc private func applicationsChanged(_: Notification) {
+        guard isVisible else { return }
+        if settings.includeRunningApps {
+            readApplications()
+            refreshEntries()
+        }
+        quit?.refresh()
+    }
+
+    @objc private func environmentChanged(_: Notification) { dismiss() }
+
+    func dismiss() {
+        if trigger.isVisible || trigger.isWaiting || trigger.phase == .partial {
+            perform(trigger.interrupt())
+        } else if NSEvent.modifierFlags.intersection(trigger.mode.modifiers).isEmpty {
+            trigger = WindowDeckTrigger(mode: settings.trigger)
+        }
+    }
+
+    // MARK: Modifier hold
+
+    private var available: Bool {
+        guard settings.enabled, !modifierMonitors.isEmpty, let snapshot = inventory.snapshot,
+              snapshot.status.role == .managing, snapshot.desks?.suspended != true,
+              !DeskActions.suspended, DeskActions.state?.active == snapshot.desks?.active,
+              TrayMenuModel.shared.isEnabled, DesktopState.shared.status.role == .managing else { return false }
+        return !IsSecureEventInputEnabled()
+    }
+
+    private func flagsChanged(_ event: NSEvent) {
+        if trigger.phase == .idle {
+            guard !event.modifierFlags.intersection(trigger.mode.modifiers).isEmpty, available else { return }
+            // Check for a shortcut between the first and second modifier without starting
+            // a key monitor on every standalone Command press.
+            firstModifierAt = event.timestamp
+        }
+        let action = trigger.flagsChanged(event.modifierFlags, keyCode: event.keyCode, mouseButtons: NSEvent.pressedMouseButtons)
+        perform(action, pressedAt: event.timestamp)
+    }
+
+    private func perform(_ effect: WindowDeckTrigger.Effect, pressedAt: TimeInterval = 0) {
+        switch effect {
+            case .none: return
+            case .arm(let token):
+                watchForInterruptions()
+                let deadline = pressedAt + Double(settings.holdMS) / 1000
+                let first = firstModifierAt
+                delay = Task.startUnstructured { @MainActor [weak self] in
+                    let remaining = max(0, deadline - ProcessInfo.processInfo.systemUptime)
+                    do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+                    self?.holdElapsed(token: token, pressedAt: first)
+                }
+            case .cancelDelay: removeContactMonitors()
+            case .show:
+                removeContactMonitors()
+                present()
+            case .move(let key):
+                pointer.anchor = NSEvent.mouseLocation
+                if selection.move(key, in: entries, columns: keyboardPanel?.columns ?? 1) { selectionChanged() }
+            case .dismiss, .choose:
+                finish(activate: effect == .choose)
+        }
+    }
+
+    private func holdElapsed(token: UInt64, pressedAt: TimeInterval) {
+        // A fast chord may already be queued by the time the flags event reaches AppKit.
+        // Query elapsed times once at the deadline, without sampling or recording key codes.
+        let elapsed = max(0, ProcessInfo.processInfo.systemUptime - pressedAt)
+        let interrupted = [CGEventType.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+            .contains { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) < elapsed }
+        let alone = !interrupted && available && AXIsProcessTrusted() && NSEvent.pressedMouseButtons == 0
+            && trigger.mode.matches(NSEvent.modifierFlags)
+        perform(trigger.timeout(token, stillAlone: alone))
+    }
+
+    private func watchForInterruptions() {
+        let mask: NSEvent.EventTypeMask = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+        let global = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in self?.cancelDelay() }
+        let local = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+            self?.cancelDelay()
+            return event
+        }
+        contactMonitors = [global, local].compactMap { $0 }
+    }
+
+    private func cancelDelay() {
+        if trigger.isWaiting { perform(trigger.interrupt()) }
+    }
+
+    private func removeContactMonitors() {
+        delay?.cancel()
+        delay = nil
+        contactMonitors.forEach(NSEvent.removeMonitor)
+        contactMonitors.removeAll()
+    }
+
+    // MARK: Navigation
+
+    func handleHotkey(keyCode: UInt32, modifiers: NSEvent.ModifierFlags) -> Bool {
+        let action = trigger.keyDown(keyCode: keyCode, modifiers: modifiers, allowSelection: quit?.blocksSwitching != true)
+        perform(action.effect)
+        return action.handled
+    }
+
+    private func selectionChanged() {
+        trigger.navigated(true)
+        for panel in panels where panel.model.selection != selection.id {
+            panel.model.selection = selection.id
+        }
+    }
+
+    private func watchVisiblePanel() {
+        let mouse: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        // An event delivered to another application is never a deck selection.
+        let global = NSEvent.addGlobalMonitorForEvents(matching: mouse.union(.keyDown)) { [weak self] _ in self?.dismiss() }
+        let local = NSEvent.addLocalMonitorForEvents(matching: mouse.union(.keyDown)) { [weak self] event in
+            guard let self, self.isVisible else { return event }
+            if event.type == .keyDown {
+                let handled = self.handleHotkey(keyCode: UInt32(event.keyCode), modifiers: event.modifierFlags)
+                return handled ? nil : event
+            }
+            if !self.panels.contains(where: { $0 === event.window }) { self.dismiss() }
+            return event
+        }
+        contactMonitors = [global, local].compactMap { $0 }
+    }
+
+    // MARK: Presentation
+
+    private func readApplications() {
+        running.removeAll(keepingCapacity: true)
+        guard settings.includeRunningApps else { return }
+        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular
+            && app.processIdentifier != myPid && !app.isTerminated && app.isFinishedLaunching {
+            running[app.processIdentifier] = app
+        }
+    }
+
+    private func refreshEntries() {
+        // Keep the review and its confirmation button still while other apps launch or quit.
+        guard quit?.blocksSwitching != true else { return }
+        let apps = running.values.compactMap { app -> WindowDeckApplication? in
+            guard !app.isTerminated, let name = app.localizedName else { return nil }
+            return WindowDeckApplication(pid: app.processIdentifier, bundleID: app.bundleIdentifier ?? "", name: name)
+        }
+        let next = inventory.entries(runningApps: apps)
+        if selection.reconcile(next) { trigger.navigated(false) }
+        guard entries != next else { return }
+        entries = next
+        // New rows appearing beneath a stationary pointer must never count as user navigation.
+        pointer.anchor = NSEvent.mouseLocation
+        for panel in panels { panel.update(entries: entries, selection: selection.id) }
+    }
+
+    private func present() {
+        guard let snapshot = inventory.snapshot else { dismiss(); return }
+        let screens = NSScreen.screens
+        let display = snapshot.monitors.first { $0.id == snapshot.focusedMonitor }
+        let index = (display?.screenIndex ?? 0) - 1
+        let focused = screens.indices.contains(index) ? screens[index] : NSScreen.main
+        guard let focused else { dismiss(); return }
+        presentationID += 1
+        let token = presentationID
+        if serverArgs.onlyPID == nil {
+            quit = WindowDeckQuit(
+                scan: { await WindowlessApps.candidates() },
+                send: { await WindowlessApps.quit($0) },
+                interact: { [weak self] in
+                    guard let self, self.isVisible, self.presentationID == token else { return false }
+                    self.trigger.navigated(false)
+                    self.pointer.anchor = NSEvent.mouseLocation
+                    return self.available && self.trigger.mode.matches(NSEvent.modifierFlags)
+                },
+                onCancel: { [weak self] in self?.refreshEntries() },
+            )
+        }
+        readApplications()
+        refreshEntries()
+        pointer.anchor = NSEvent.mouseLocation
+        for screen in settings.allDisplays ? screens : [focused] {
+            let panel = WindowDeckPanel(
+                screen: screen, isRail: settings.placement == .right, trigger: settings.trigger,
+                quit: quit, entries: entries, selection: selection.id,
+            )
+            panel.model.onSelect = { [weak self, weak panel] id in
+                guard let self, let panel, self.presentationID == token, self.isVisible,
+                      self.quit?.blocksSwitching != true else { return }
+                guard self.pointer.moved(to: NSEvent.mouseLocation, in: panel.frame) else { return }
+                self.keyboardPanel = panel
+                if self.selection.select(id, in: self.entries) { self.selectionChanged() }
+            }
+            panel.model.onActivate = { [weak self] id in
+                guard let self, self.presentationID == token, self.isVisible, self.quit?.blocksSwitching != true,
+                      self.entries.contains(where: { $0.id == id }) else { return }
+                _ = self.selection.select(id, in: self.entries)
+                self.perform(self.trigger.confirm())
+            }
+            panels.append(panel)
+            if screen === focused { keyboardPanel = panel }
+        }
+        if keyboardPanel == nil { keyboardPanel = panels.first }
+        watchVisiblePanel()
+        for panel in panels where panel !== keyboardPanel { panel.orderFrontRegardless() }
+        keyboardPanel?.makeKeyAndOrderFront(nil)
+        quit?.refresh()
+    }
+
+    private func finish(activate: Bool) {
+        let shouldActivate = activate && quit?.blocksSwitching != true
+        quit?.close()
+        quit = nil
+        let selected = entries.first { $0.id == selection.id }
+        let application = selected.flatMap { running[$0.pid] }
+        presentationID += 1
+        removeContactMonitors()
+        for panel in panels {
+            panel.orderOut(nil)
+            panel.contentView = nil
+        }
+        panels.removeAll()
+        running.removeAll()
+        entries.removeAll()
+        selection = WindowDeckSelection()
+        guard shouldActivate, let selected, let current = inventory.snapshot, available else { return }
+        let target = WindowDeckTarget(entry: selected, snapshot: current)
+        if target.entry.isApp {
+            guard target.isValid(in: current), let application, !application.isTerminated,
+                  application.processIdentifier == selected.pid, (application.bundleIdentifier ?? "") == selected.bundleID else { return }
+            application.activate()
+        } else {
+            focus(target)
+        }
+    }
+
+    private func focus(_ target: WindowDeckTarget) {
+        let opening = presentationID
+        Task.startUnstructured {
+            guard let token = RunSessionGuard.isServerEnabled, self.available, opening == self.presentationID else { return }
+            try await runLightSession(.menuBarButton, token) {
+                guard self.available, let current = self.inventory.snapshot, opening == self.presentationID,
+                      let command = target.focusCommand(in: current, instance: DesktopState.shared.instance) else { return }
+                _ = await command.run(.defaultEnv, .emptyStdin)
+            }
+        }
+    }
+}
+
+extension WindowDeckTarget {
+    /// Resolve against both the committed snapshot and the live tree inside the refresh
+    /// session. The manager command also handles workspace switches and parked groups.
+    @MainActor
+    func focusCommand(in snapshot: DesktopSnapshot, instance: UUID) -> (any Command)? {
+        guard self.instance == instance, isValid(in: snapshot), !entry.isApp, let windowID = entry.windowID,
+              let window = Window.get(byId: OpaqueWindowId(windowID)), window.lifeStatus.isInhabited,
+              window.app.pid == entry.pid, (window.app.rawAppBundleId ?? "") == entry.bundleID,
+              window.nodeWorkspace?.name == entry.workspace,
+              case .cmd(let command) = parseCommand(["focus", "--window-id", String(windowID)]) else { return nil }
+        return command
+    }
+}

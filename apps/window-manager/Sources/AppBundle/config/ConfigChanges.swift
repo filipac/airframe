@@ -1,0 +1,133 @@
+import Common
+import Foundation
+
+/// Compare the effective settings after validation and shortcut expansion. Summaries
+/// never include shell commands, environment variables, window titles or rule patterns.
+enum ConfigChanges {
+    static func describe(from old: Config, to new: Config) -> [String] {
+        var lines: [String] = []
+        func toggle(_ name: String, _ a: Bool, _ b: Bool) {
+            if a != b { lines.append("\(name) \(b ? "on" : "off")") }
+        }
+        func setting<T: Equatable>(_ name: String, _ a: T, _ b: T, _ unit: String = "") {
+            if a != b { lines.append("\(name) \(a) → \(b)\(unit)") }
+        }
+        var keys: [String] = []
+        for mode in Set(old.modes.keys).union(new.modes.keys).sorted() {
+            let a = old.modes[mode]?.bindings ?? [:]
+            let b = new.modes[mode]?.bindings ?? [:]
+            for key in Set(a.keys).union(b.keys).sorted() where a[key] != b[key] {
+                guard let binding = b[key] ?? a[key] else { continue }
+                let verb = a[key] == nil ? "added" : (b[key] == nil ? "removed" : "changed")
+                keys.append("\(binding.descriptionWithKeyNotation) \(verb)" + (mode == mainModeId ? "" : " in \(mode)"))
+            }
+        }
+        if keys.count == 1 { lines += keys }
+        else if !keys.isEmpty { lines.append("\(keys.count) shortcuts changed") }
+        else if old.modes.keys != new.modes.keys { lines.append("Binding modes changed") }
+        if old.keyMapping != new.keyMapping { lines.append("Keyboard mapping changed") }
+
+        let gaps: [(String, DynamicConfigValue<Int>, DynamicConfigValue<Int>)] = [
+            ("Left", old.gaps.outer.left, new.gaps.outer.left),
+            ("Right", old.gaps.outer.right, new.gaps.outer.right),
+            ("Top", old.gaps.outer.top, new.gaps.outer.top),
+            ("Bottom", old.gaps.outer.bottom, new.gaps.outer.bottom),
+            ("Horizontal", old.gaps.inner.horizontal, new.gaps.inner.horizontal),
+            ("Vertical", old.gaps.inner.vertical, new.gaps.inner.vertical),
+        ]
+        for (name, a, b) in gaps where a != b {
+            let delta = GapChange(a, b)
+            if delta.before != delta.after {
+                lines.append("\(name) gap \(delta.before) → \(delta.after)" + (delta.rulesChanged ? " · displays updated" : ""))
+            } else {
+                lines.append("\(name) gap changed per display")
+            }
+        }
+        setting("Accordion padding", old.accordionPadding, new.accordionPadding)
+        if old.startupWorkspace != new.startupWorkspace { lines.append("Startup workspace changed · applies next launch") }
+        if old.persistentWorkspaces != new.persistentWorkspaces { lines.append("Workspace list changed") }
+        let a = old.workspaceToMonitorForceAssignment, b = new.workspaceToMonitorForceAssignment
+        let changed = Set(a.keys).union(b.keys).count { a[$0] != b[$0] }
+        if changed != 0 { lines.append("\(changed) display assignment\(changed == 1 ? "" : "s") changed") }
+        if old.onWindowDetected != new.onWindowDetected {
+            let count = new.onWindowDetected.count
+            lines.append("Window rules updated · \(count) total")
+        }
+        if old.desks != new.desks {
+            if old.desks.enabled != new.desks.enabled { toggle("Desks", old.desks.enabled, new.desks.enabled) }
+            else { lines.append("Desk settings changed") }
+        }
+        let deck = old.switcher, next = new.switcher
+        toggle("Window Deck", deck.enabled, next.enabled)
+        setting("Window Deck shortcut", deck.trigger.label, next.trigger.label)
+        setting("\(next.trigger.label) hold", deck.holdMS, next.holdMS, " ms")
+        setting("Window Deck", deck.placement.rawValue, next.placement.rawValue)
+        toggle("Deck on all displays", deck.allDisplays, next.allDisplays)
+        toggle("Show running apps", deck.includeRunningApps, next.includeRunningApps)
+
+        setting("Center Focus", old.centerFocus.percent, new.centerFocus.percent, "%")
+        setting("Center Focus on small screens", old.centerFocus.smallPercent, new.centerFocus.smallPercent, "%")
+        setting("Small display limit", old.centerFocus.smallWidth, new.centerFocus.smallWidth, " pt")
+        let fx = old.effects, target = new.effects
+        toggle("Effects", fx.enabled, target.enabled)
+        setting("Motion", fx.motion.rawValue, target.motion.rawValue)
+        setting("Animation", fx.durationMS, target.durationMS, " ms")
+        setting("Focus border", fx.borderWidth, target.borderWidth, " pt")
+        setting("Focus color", fx.focusColor, target.focusColor)
+        if old.singleWindowAspectRatio != new.singleWindowAspectRatio || old.applyAspectToAccordion != new.applyAspectToAccordion {
+            lines.append("Aspect ratio settings changed")
+        }
+        if old.defaultRootContainerLayout != new.defaultRootContainerLayout ||
+            old.defaultRootContainerOrientation != new.defaultRootContainerOrientation { lines.append("Default layout changed") }
+        if old.enableNormalizationFlattenContainers != new.enableNormalizationFlattenContainers ||
+            old.enableNormalizationOppositeOrientationForNestedContainers != new.enableNormalizationOppositeOrientationForNestedContainers {
+            lines.append("Layout normalization changed")
+        }
+        toggle("Focus follows mouse", old.focusFollowsMouse.enabled, new.focusFollowsMouse.enabled)
+        toggle("Unhide apps", old.automaticallyUnhideMacosHiddenApps, new.automaticallyUnhideMacosHiddenApps)
+        if old.startAtLogin != new.startAtLogin || old.airframeLogin != new.airframeLogin { lines.append("Login settings changed") }
+        if !old.onFocusChanged.strictEquals(new.onFocusChanged) ||
+            !old.onFocusedMonitorChanged.strictEquals(new.onFocusedMonitorChanged) ||
+            !old.onModeChanged.strictEquals(new.onModeChanged) ||
+            !old.afterStartupCommand.strictEquals(new.afterStartupCommand) ||
+            old.execOnWorkspaceChange != new.execOnWorkspaceChange { lines.append("Event commands changed") }
+        if old.execConfig != new.execConfig { lines.append("Command environment changed") }
+        setting("Config version", old.configVersion, new.configVersion)
+        toggle("Auto reload", old.autoReloadConfig, new.autoReloadConfig)
+        toggle("Reload HUD", old.showReloadHUD, new.showReloadHUD)
+        return lines
+    }
+
+    private struct GapChange {
+        let before, after: Int
+        let rulesChanged: Bool
+
+        init(_ a: DynamicConfigValue<Int>, _ b: DynamicConfigValue<Int>) {
+            func parts(_ value: DynamicConfigValue<Int>) -> (Int, [PerMonitorValue<Int>]) {
+                switch value {
+                    case .constant(let n): (n, [])
+                    case .perMonitor(let rules, let n): (n, rules)
+                }
+            }
+            let x = parts(a), y = parts(b)
+            before = x.0
+            after = y.0
+            rulesChanged = x.1 != y.1
+        }
+    }
+
+    /// Keep a useful location in the HUD without echoing raw values from the config.
+    static func problem(_ first: ConfigParseDiagnostic?, count: Int) -> [String] {
+        guard let first else { return ["A desk is still in use", "Kept your previous settings"] }
+        let field = first.backtrace.description
+        let text = first.message
+        var hint = field.isEmpty ? "Check the config syntax" : String(field.prefix(94))
+        if let match = text.firstMatch(of: /(?i)\bline\s+(\d+)(?:\s*,?\s*(?:column|character)\s+(\d+))?/) {
+            hint += " · line \(match.1)"
+            if let column = match.2 { hint += ", column \(column)" }
+        }
+        let additional = count > 1 ? " · \(count - 1) more" : ""
+        return [hint + additional, "Kept your previous settings"]
+    }
+}
+

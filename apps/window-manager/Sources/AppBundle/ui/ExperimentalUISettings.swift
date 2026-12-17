@@ -10,7 +10,6 @@ struct ExperimentalUISettings {
         }
         set {
             UserDefaults.standard.setValue(newValue.rawValue, forKey: ExperimentalUISettingsItems.displayStyle.rawValue)
-            UserDefaults.standard.synchronize()
         }
     }
 }
@@ -24,11 +23,11 @@ enum MenuBarStyle: String, CaseIterable, Identifiable, Equatable, Hashable {
     var id: String { rawValue }
     var title: String {
         switch self {
-            case .monospacedText: "Monospaced font"
-            case .systemText: "System font"
-            case .squares: "Square images"
-            case .i3: "i3 style grouped"
-            case .i3Ordered: "i3 style ordered"
+            case .monospacedText: "Monospaced"
+            case .systemText: "System"
+            case .squares: "Squares"
+            case .i3: "Grouped"
+            case .i3Ordered: "Ordered"
         }
     }
 }
@@ -41,12 +40,11 @@ enum ExperimentalUISettingsItems: String {
 func getExperimentalUISettingsMenu(viewModel: TrayMenuModel) -> some View {
     let color = AppearanceTheme.current == .dark ? Color.white : Color.black
     return Menu {
-        Text("Menu bar style (macOS 14 or later):")
         ForEach(MenuBarStyle.allCases, id: \.id) { style in
             MenuBarStyleButton(style: style, color: color).environmentObject(viewModel)
         }
     } label: {
-        Text("Experimental UI Settings (No stability guarantees)")
+        Text("Menu Bar Style")
     }
 }
 
@@ -62,7 +60,7 @@ struct MenuBarStyleButton: View {
         } label: {
             Toggle(isOn: .constant(viewModel.experimentalUISettings.displayStyle == style)) {
                 Label {
-                    Text(" -  " + style.title)
+                    Text(style.title)
                 } icon: {
                     MenuBarLabel(style: style, color: color)
                         .environmentObject(viewModel)

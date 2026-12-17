@@ -1,0 +1,147 @@
+//  ╭──────────────────────────────────────────────────────────────────────────╮
+//  │  AIRFRAME    /    A keyboard-first desktop                               │
+//  ╰──────────────────────────────────────────────────────────────────────────╯
+//
+//  ⌥ \       Zoom a group         ⌥ [  ]     Previous / next group
+//  ⌥ H J K L Focus a window       ⌥ ⇧ ;      Service mode
+//
+//  Validate with  airframe doctor    ·    Save to apply changes
+//  Use // comments, single or double quotes, and trailing commas.
+
+{
+  // 01   Session ──────────────────────────────────────────────────────────────
+  // Choose which empty workspaces should remain available.
+  'config-version': 2,
+  'start-at-login': false,
+  'startup-workspace': '1',       // Select this display and space before arranging windows.
+  // Save to apply. A small notice summarizes changes on the active display.
+  // If validation fails, your previous settings stay in effect.
+  'auto-reload-config': true,
+  'show-reload-hud': true,
+  'persistent-workspaces': ['1', '2', '3', '4', '5', '6', '7', '8', '9'],
+  'key-mapping': { preset: 'qwerty' },
+
+  // 02   Layout ───────────────────────────────────────────────────────────────
+  // A group is a branch of the outer split. Join windows to keep them together.
+  'default-root-container-layout': 'tiles',
+  'default-root-container-orientation': 'horizontal',
+  'accordion-padding': 8,
+  gaps: {
+    inner: { horizontal: 8, vertical: 8 },
+    outer: { top: 8, right: 8, bottom: 8, left: 8 },
+  },
+
+  // 03   Motion ───────────────────────────────────────────────────────────────
+  // Window moves, resizes, layouts, groups and the focus outline share this curve.
+  // Choose 'none' for instant frames or disable effects to hide the outline too.
+  // The Window Effects menu toggle is temporary. macOS Reduce Motion takes priority.
+  effects: {
+    enabled: true,
+    motion: 'spring',              // 'spring', 'ease-out' or 'none'
+    'duration-ms': 180,            // 60–600
+    'focus-color': '#61C9BB',      // six hexadecimal digits
+    'border-width': 2,             // 1–6 points
+  },
+
+  // ⌥ ⇧ \   Center one window, then return it to its original group.
+  // Percentages apply to both dimensions after the menu bar, Dock and gaps.
+  'center-focus': {
+    percent:         60,        // Large external displays
+    'small-percent': 90,        // Built-in panel or a smaller external screen
+    'small-width':   1920,      // Logical points, independent of pixel density
+  },
+
+  // 04   Window Deck  ─────────────────────────────────────────────────────────
+  // Hold ⌥ ⌘ and choose a window with the arrow keys. Release to switch.
+  // Esc cancels. For Option alone, set trigger to 'option' and hold-ms to 1300.
+  // Quit Windowless Apps lets you review the list and send normal quit requests.
+  switcher: {
+    enabled:                true,
+    trigger:                'option-command',
+    'hold-ms':              100,
+    placement:              'center',  // 'right' for a temporary vertical rail
+    'all-displays':         false,     // true shows a deck on each display
+    'include-running-apps': true,
+  },
+
+  // 05   Desks  ───────────────────────────────────────────────────────────────
+  // Give each context its own set of virtual workspaces.
+  // Link a second native desktop from Airframe’s Desks menu to follow a swipe.
+  // Each desk remembers its own workspaces, split ratios and zoom on every screen.
+  desks: {
+    enabled:                false,
+    names:                  ['Home', 'Work'],
+    display:                'main',
+    'follow-native-spaces': true,
+  },
+
+  // 06   Workspaces ───────────────────────────────────────────────────────────
+  // One line per key family. Follow moves a window and switches with it.
+  'workspace-shortcuts': [
+    { keys: '123456789', focus: 'alt', move: 'alt-shift', follow: 'ctrl-shift' },
+  ],
+  // 'workspace-to-monitor-force-assignment': {
+  //   '1': ['main'],              // The first available display wins.
+  //   '2': ['secondary', 'main'],
+  // },
+
+  // 07   Keyboard ─────────────────────────────────────────────────────────────
+  mode: {
+    main: {
+      binding: {
+        // Zoom keeps each group's split, ratios and most recent window.
+        'alt-backslash':           'group-zoom',
+        'alt-shift-backslash':     'center-focus',
+        'alt-leftSquareBracket':   'focus-group prev',
+        'alt-rightSquareBracket':  'focus-group next',
+
+        // Focus with Option. Add Shift to move a window.
+        'alt-h':                   'focus left',
+        'alt-j':                   'focus down',
+        'alt-k':                   'focus up',
+        'alt-l':                   'focus right',
+        'alt-shift-h':             'move left',
+        'alt-shift-j':             'move down',
+        'alt-shift-k':             'move up',
+        'alt-shift-l':             'move right',
+
+        'alt-slash':               'layout tiles horizontal vertical',
+        'alt-comma':               'layout accordion horizontal vertical',
+        'alt-shift-f':             'fullscreen',
+        'alt-shift-minus':         'resize smart -80',
+        'alt-shift-equal':         'resize smart +80',
+        'alt-tab':                 'workspace-back-and-forth',
+        'alt-shift-semicolon':     'mode service',
+
+        // The Airframe bundle includes both companion views.
+        'alt-enter':               'exec-and-forget aerospace-companion toggle',
+        'alt-shift-enter':         'exec-and-forget aerospace-companion browser',
+
+        // Enable Desks above before uncommenting these shortcuts.
+        // 'ctrl-alt-backslash':    'desk next',
+        // 'ctrl-alt-w':            'desk send Work',
+        // 'ctrl-alt-h':            'desk send Home',
+      },
+    },
+
+    service: {
+      binding: {
+        esc: ['reload-config', 'mode main'],
+        f:   ['layout floating tiling', 'mode main'],
+        r:   ['flatten-workspace-tree', 'mode main'],
+
+        'alt-shift-h': ['join-with left',  'mode main'],
+        'alt-shift-j': ['join-with down',  'mode main'],
+        'alt-shift-k': ['join-with up',    'mode main'],
+        'alt-shift-l': ['join-with right', 'mode main'],
+      },
+    },
+  },
+
+  // 08   App rules ────────────────────────────────────────────────────────────
+  // Order matters. The first matching rule normally ends the search.
+  'on-window-detected': [
+    { if: { 'app-id': 'com.apple.finder' }, run: 'layout floating' },
+    // { if: { 'app-id': 'com.apple.Safari' }, run: 'move-node-to-workspace 2' },
+  ],
+}

@@ -1,0 +1,41 @@
+= aerospace-center-focus(1)
+include::util/man-attributes.adoc[]
+:manname: aerospace-center-focus
+// tag::purpose[]
+:manpurpose: Center one window and temporarily hide the other windows on its display
+// end::purpose[]
+
+== Synopsis
+[verse]
+// tag::synopsis[]
+aerospace center-focus [-h|--help] [on|off|toggle] [--window-id <window-id>]
+
+// end::synopsis[]
+
+== Description
+
+// tag::body[]
+{manpurpose}
+
+Center Focus works with tiled and floating windows.
+Use normal focus commands to bring a different window into the center.
+Other displays keep their current layouts.
+Turning Center Focus off restores the workspace layout, including any previous Group Zoom.
+
+The window size follows the display-specific settings in the center-focus section of the configuration.
+The single-window aspect ratio limit does not apply.
+
+include::./util/conditional-options-header.adoc[]
+
+-h, --help:: Print help
+--window-id <window-id>:: Use this window's workspace. When enabling, focus this window.
+
+include::./util/conditional-arguments-header.adoc[]
+
+on:: Center the selected window.
+off:: Restore the previous layout without changing focus.
+toggle:: Switch between the two views. This is the default.
+
+// end::body[]
+
+include::util/man-footer.adoc[]

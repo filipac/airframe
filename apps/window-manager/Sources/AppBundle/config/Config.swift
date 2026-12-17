@@ -6,7 +6,8 @@ import OrderedCollections
 func getDefaultConfigUrlFromProject() -> URL {
     var url = URL(filePath: #filePath)
     check(FileManager.default.fileExists(atPath: url.path))
-    while !FileManager.default.fileExists(atPath: url.appending(component: ".git").path) {
+    while !FileManager.default.fileExists(atPath: url.appending(component: "Package.swift").path) {
+        precondition(url.path != "/", "Cannot find the Airframe Swift package")
         url.deleteLastPathComponent()
     }
     let projectRoot: URL = url
@@ -35,6 +36,7 @@ var defaultConfigUrl: URL {
 struct Config: Withable {
     var configVersion: ConfigVersion = ._1
     var _afterLoginCommand: [any Command] = []
+    var startupWorkspace: String?
     var afterStartupCommand: Shell<any Command> = .empty
     var _indentForNestedContainersWithTheSameOrientation: Void = ()
     var enableNormalizationFlattenContainers: Bool = true
@@ -42,7 +44,13 @@ struct Config: Withable {
     var defaultRootContainerLayout: Layout = .tiles
     var defaultRootContainerOrientation: DefaultContainerOrientation = .auto
     var startAtLogin: Bool = false
+    var airframeLogin: Bool?
+    var effects = EffectsConfig()
+    var centerFocus = CenterFocusConfig()
+    var switcher = WindowDeckConfig()
+    var desks = DesksConfig()
     var autoReloadConfig: Bool = false
+    var showReloadHUD = true
     var automaticallyUnhideMacosHiddenApps: Bool = false
     var accordionPadding: Int = 30
     var enableNormalizationOppositeOrientationForNestedContainers: Bool = true

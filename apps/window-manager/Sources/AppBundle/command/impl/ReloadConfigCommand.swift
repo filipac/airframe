@@ -19,6 +19,7 @@ struct ReloadConfigCommand: Command {
 
 struct ReloadConfigResult {
     let isOk: Bool
+    var appliedChanges = false
     let stdout: String
     let stderr: String
 }
@@ -26,20 +27,24 @@ struct ReloadConfigResult {
 @MainActor func reloadConfig_nonCancellable(
     args: ReloadConfigCmdArgs = ReloadConfigCmdArgs(rawArgs: []),
     forceConfigUrl: URL? = nil,
+    observed: Data? = nil,
 ) async -> ReloadConfigResult {
-    let result = readConfig(forceConfigUrl: forceConfigUrl)
+    let automatic = observed != nil
+    let previous = config
+    let result = readConfig(forceConfigUrl: forceConfigUrl, observed: observed)
     let parseResult = result.parseConfigResult
     let warningsAsErrors = args.warningsAsErrors
 
     var errors = parseResult.errors.map { $0.description(.error) }
+    if errors.isEmpty, let issue = DeskActions.validationError(for: parseResult.config.desks) { errors.append(issue) }
     var warnings = parseResult.warnings.map { $0.description(.warning) }
     let containsWarnings = !parseResult.warnings.isEmpty
 
-    if !args.noGui {
+    if !args.noGui && !automatic {
         let lines = errors + warnings
         switch true {
             case !errors.isEmpty:
-                let msg = failedToParseMsg(configUrl: result.configUrl, errorsCount: parseResult.errors.count, warningsCount: parseResult.warnings.count, lines: lines)
+                let msg = failedToParseMsg(configUrl: result.configUrl, errorsCount: errors.count, warningsCount: parseResult.warnings.count, lines: lines)
                 MessageModel.shared.message = Message(body: msg, containsWarnings: containsWarnings)
             case warningsAsErrors && !warnings.isEmpty:
                 let msg = parsedWithWarningsMsg(configUrl: result.configUrl, warningsCount: parseResult.warnings.count, lines: lines)
@@ -48,15 +53,35 @@ struct ReloadConfigResult {
                 MessageModel.shared.message = nil
         }
     }
-    if parseResult.allowReloadConfig && !args.dryRun {
+    let valid = errors.isEmpty && (!warningsAsErrors || !containsWarnings)
+    let differences = valid && automatic ? ConfigChanges.describe(from: previous, to: parseResult.config) : []
+    let apply = valid && !args.dryRun && (!automatic || !differences.isEmpty)
+    if apply {
+        let keysChanged = !automatic || previous.modes != parseResult.config.modes
         TrayMenuModel.shared.lastReloadConfigContainedWarnings = containsWarnings
-        resetHotKeys()
+        if keysChanged { resetHotKeys() }
         config = parseResult.config
         configUrl = result.configUrl
-        await activateMode_nonCancellable(activeMode)
-        syncStartAtLogin()
+        if !automatic || previous.desks != config.desks { DeskActions.configure() }
+        if !isUnitTest {
+            if !automatic || previous.effects != config.effects { AirframeEffects.shared.isEnabled = config.effects.enabled }
+            if !automatic || previous.switcher != config.switcher { WindowDeck.shared.configure() }
+        }
+        if keysChanged {
+            await activateMode_nonCancellable(activeMode.flatMap { config.modes[$0] == nil ? mainModeId : $0 })
+        }
+        if !automatic || previous.airframeLogin != config.airframeLogin { syncStartAtLogin() }
         syncFocusFollowsMouse(config)
         syncConfigFileWatcher()
+    }
+    if automatic && config.showReloadHUD && !isUnitTest {
+        if valid {
+            let details = differences.isEmpty ? ["No settings changed"] : differences
+            ConfigReloadHUD.shared.show(title: "Config reloaded", details: details, isError: false)
+        } else {
+            let details = ConfigChanges.problem(parseResult.errors.first, count: errors.count)
+            ConfigReloadHUD.shared.show(title: "Couldn’t reload config", details: details, isError: true)
+        }
     }
 
     if warningsAsErrors {
@@ -66,6 +91,7 @@ struct ReloadConfigResult {
 
     return ReloadConfigResult(
         isOk: errors.isEmpty,
+        appliedChanges: apply,
         stdout: errors.joined(separator: "\n\n"),
         stderr: warnings.joined(separator: "\n\n"),
     )

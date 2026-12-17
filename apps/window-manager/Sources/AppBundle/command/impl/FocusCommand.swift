@@ -15,9 +15,12 @@ struct FocusCommand: Command {
             return .fail
         }
         // todo bug: floating windows break mru
-        let floatingWindows = args.floatingAsTiling ? await makeFloatingWindowsSeenAsTiling(workspace: target.workspace) : []
+        let zoom = target.workspace.zoomedGroupScope
+        // Temporary tile bindings for floating panels would change the split and its MRU order.
+        let includeFloating = args.floatingAsTiling && zoom == nil && target.workspace.centerFocusedWindow == nil
+        let floatingWindows = includeFloating ? await makeFloatingWindowsSeenAsTiling(workspace: target.workspace) : []
         defer {
-            if args.floatingAsTiling {
+            if includeFloating {
                 restoreFloatingWindows(floatingWindows: floatingWindows, workspace: target.workspace)
             }
         }
@@ -26,8 +29,11 @@ struct FocusCommand: Command {
             case .direction(let direction):
                 let window = target.windowOrNil
                 if let (parent, _, neighborIndex) = window?.closestParent(hasInhabitedChildrenInDirection: direction, withLayout: nil) {
-                    guard let windowToFocus = parent.children[neighborIndex]
-                        .findInhabitedLeafWindowRecursive(snappedTo: direction.opposite) else { return .fail(io.err(bugPrompt())) }
+                    let neighbor = parent.children[neighborIndex]
+                    let windowToFocus = parent === zoom?.container
+                        ? neighbor.mostRecentLiveTilingWindow
+                        : neighbor.findInhabitedLeafWindowRecursive(snappedTo: direction.opposite)
+                    guard let windowToFocus else { return .fail(io.err(bugPrompt())) }
                     return .from(bool: windowToFocus.focusWindow())
                 } else {
                     return hitWorkspaceBoundaries(target, io, args, direction)
@@ -116,6 +122,16 @@ struct FocusCommand: Command {
 }
 
 @MainActor private func wrapAroundTheWorkspace(_ target: LiveFocus, _ io: CmdIo, _ direction: CardinalDirection) -> BinaryExitCode {
+    if let zoom = target.workspace.zoomedGroupScope {
+        let destination: Window?
+        if direction.orientation == zoom.container.orientation {
+            destination = zoom.recentWindow(at: direction.isPositive ? 0 : zoom.branches.count - 1)
+        } else {
+            destination = zoom.activeBranch.findInhabitedLeafWindowRecursive(snappedTo: direction.opposite)
+        }
+        guard let destination else { return .fail(io.err(noWindowIsFocused)) }
+        return .from(bool: destination.focusWindow())
+    }
     guard let windowToFocus = target.workspace.findInhabitedLeafWindowRecursive(snappedTo: direction.opposite) else {
         return .fail(io.err(noWindowIsFocused))
     }

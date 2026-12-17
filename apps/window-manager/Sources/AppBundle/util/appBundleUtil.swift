@@ -8,14 +8,21 @@ let signposter = OSSignposter(subsystem: aeroSpaceAppId, category: .pointsOfInte
 let myPid = NSRunningApplication.current.processIdentifier
 let lockScreenAppBundleId = "com.apple.loginwindow"
 
-func interceptTermination(_ _signal: Int32) {
-    signal(_signal, { (signal: Int32) in
-        check(Thread.current.isMainThread)
-        Task.startUnstructured { @MainActor in
+// Do not run Swift synchronously in a POSIX signal handler.
+@MainActor private var terminationSignals: [any DispatchSourceSignal] = []
+
+@MainActor
+func interceptTermination(_ number: Int32) {
+    signal(number, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+    source.setEventHandler {
+        MainActor.assumeIsolated {
             terminationHandler?.beforeTermination()
-            exit(signal)
+            exit(0)
         }
-    } as sig_t)
+    }
+    source.resume()
+    terminationSignals.append(source)
 }
 
 @MainActor
@@ -26,29 +33,92 @@ func initTerminationHandler() {
 private struct AppServerTerminationHandler: TerminationHandler {
     @MainActor
     func beforeTermination() {
-        // Make all windows fullscreen before Quit
-        for window in MacWindow.allWindowsMap.values {
-            // makeAllWindowsVisibleAndRestoreSize may be invoked when something went wrong (e.g. some windows are unbound)
-            // that's why it's not allowed to use `.parent` call in here
-            let monitor = window.macApp.getAxRectForTermination(window.windowId)?.center.monitorApproximation ?? mainMonitorInfo
-            let monitorVisibleRect = monitor.visibleRect
-            let windowSize = window.lastFloatingSize ?? CGSize(width: monitorVisibleRect.width, height: monitorVisibleRect.height)
-            let point = Point(
-                x: (monitorVisibleRect.width - windowSize.width) / 2,
-                y: (monitorVisibleRect.height - windowSize.height) / 2,
-            )
-            window.macApp.setAxFrameForTermination(window.windowId, point, windowSize)
-        }
-        if isDebug {
-            let semaphore = DispatchSemaphore(value: 0)
-            // Use Task.detached to avoid inheriting @MainActor.
-            // If @MainActor was inherited, it would cause a deadlock
-            Task.detached {
-                await toggleReleaseServerIfDebug(.on)
-                semaphore.signal()
+        guard !serverArgs.isReadOnly, TrayMenuModel.shared.isEnabled else { return }
+        WindowDeck.shared.dismiss()
+        let restoration = WindowRestoration.current
+        for window in DeskActions.allWindows {
+            guard let frame = restoration.frame(for: window, current: window.macApp.getAxRectForTermination(window.windowId)) else {
+                continue
             }
-            semaphore.wait()
+            window.macApp.setAxFrameForTermination(window.windowId, frame.topLeftCorner, frame.size)
         }
+    }
+}
+
+/// Termination can run after a partial tree update. Restore from the window's
+/// own state without walking the parent tree or activating another desk.
+struct WindowRestoration {
+    private let displays: [Rect]
+
+    @MainActor static var current: Self {
+        Self(visibleFrames: globalUnsortedMonitorInfos.map(\.visibleRect))
+    }
+
+    init(visibleFrames: [Rect]) {
+        displays = visibleFrames.filter(\.usableForRestore)
+    }
+
+    @MainActor func frame(for window: Window, current: @autoclosure () -> Rect? = nil) -> Rect? {
+        guard let main = displays.first,
+              window.isHiddenInCorner || window.needsReveal || window.preCenterFocusFrame != nil || window.preFullscreenFrame != nil,
+              DeskActions.canRestore(window) else { return nil }
+        let saved = [window.pendingFloatingFrame, window.preCenterFocusFrame, window.preFullscreenFrame, window.preParkFrame,
+                     window.lastAppliedLayoutPhysicalRect, window.lastFloatingFrame].compactMap { $0 }.filter(\.usableForRestore)
+        for frame in saved {
+            if let display = displays.first(where: { $0.contains(frame.center) }) {
+                // A floating window may intentionally span two adjacent displays.
+                let area = frame.width * frame.height
+                if displays.count > 1, area.isFinite, displays.reduce(0, { $0 + $1.overlapArea(frame) }) >= area {
+                    return frame
+                }
+                return display.fitting(frame.size, at: frame.topLeftCorner)
+            }
+        }
+
+        // Reading AX can block for hundreds of milliseconds. Only read it for
+        // missing geometry or when every saved frame refers to a detached display.
+        let actual = current()
+        var target = main
+        if let actual, actual.usableForRestore {
+            // A parked frame can overlap the correct display by a single pixel.
+            var best: CGFloat = 0
+            for display in displays {
+                let area = display.overlapArea(actual)
+                if area > best {
+                    best = area
+                    target = display
+                }
+            }
+        }
+        let size = [saved.first?.size, window.lastFloatingSize, actual?.size]
+            .compactMap { $0 }.first(where: \.usableForRestore)
+            ?? CGSize(width: target.width * 0.75, height: target.height * 0.75)
+        return target.fitting(size, at: nil)
+    }
+}
+
+private extension CGSize {
+    var usableForRestore: Bool { width.isFinite && height.isFinite && width >= 1 && height >= 1 }
+}
+
+private extension Rect {
+    var usableForRestore: Bool {
+        size.usableForRestore && minX.isFinite && minY.isFinite && maxX.isFinite && maxY.isFinite
+    }
+
+    func overlapArea(_ other: Rect) -> CGFloat {
+        let w = max(0, min(maxX, other.maxX) - max(minX, other.minX))
+        let h = max(0, min(maxY, other.maxY) - max(minY, other.minY))
+        return w * h
+    }
+
+    func fitting(_ requested: CGSize, at origin: Point?) -> Rect {
+        let w = min(width, requested.width)
+        let h = min(height, requested.height)
+        let x = origin?.x ?? (center.x - w / 2)
+        let y = origin?.y ?? (center.y - h / 2)
+        return Rect(topLeftX: max(minX, min(x, maxX - w)), topLeftY: max(minY, min(y, maxY - h)),
+                    width: w, height: h)
     }
 }
 

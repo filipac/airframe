@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 cd "$(dirname "$0")/.."
-source ./script/setup.sh
+set -euo pipefail
 
 incremental_dir=.incremental/generate-subcommand-descriptions.sh
 this_file=./script/generate-subcommand-descriptions.sh
@@ -24,7 +24,7 @@ entries() {
 
 cat <<EOF > ./Sources/Cli/subcommandDescriptionsGenerated.swift
 // FILE IS GENERATED FROM docs/aerospace-*.adoc files
-// TO REGENERATE THE FILE RUN generate.sh
+// Regenerate with ./script/generate-subcommand-descriptions.sh
 
 let subcommandDescriptions = [
 $(entries)

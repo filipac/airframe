@@ -3,6 +3,9 @@ import Foundation
 
 let configDotfileName = ".aerospace.toml"
 func findCustomConfigUrl() -> ConfigFile {
+    if serverArgs.configLocation == nil, FileManager.default.fileExists(atPath: airframeConfigURL.path) {
+        return .file(airframeConfigURL)
+    }
     let xdgConfigHome = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"].map { URL(filePath: $0) }
         ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config/")
     let candidates: [URL] = switch serverArgs.configLocation {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 cd "$(dirname "$0")/.."
-source ./script/setup.sh
+set -euo pipefail
 
 incremental_dir=.incremental/generate-cmd-help.sh
 this_file=./script/generate-cmd-help.sh
@@ -22,7 +22,7 @@ triple_quote='"""'
 
 cat << EOF > $out_file
 // FILE IS GENERATED FROM docs/aerospace-*.adoc files
-// TO REGENERATE THE FILE RUN generate.sh
+// Regenerate with ./script/generate-cmd-help.sh
 
 EOF
 

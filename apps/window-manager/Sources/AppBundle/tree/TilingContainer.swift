@@ -48,6 +48,8 @@ extension TilingContainer {
             return
         }
         if config.enableNormalizationOppositeOrientationForNestedContainers {
+            // This edit flips every ancestor, including the split shared with parked groups.
+            nodeWorkspace?.zoomedGroupContainer = nil
             parentsWithSelf
                 .filterIsInstance(of: TilingContainer.self)
                 .forEach { $0._orientation.flip() }

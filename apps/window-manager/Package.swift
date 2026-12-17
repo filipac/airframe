@@ -21,22 +21,20 @@ if let ms = env["SWIFTPM_WARN_LONG_EXPRESSION_TYPE_CHECKING_MS"] {
 }
 
 let targetMacosVersion: Int = env["SWIFTPM_MACOS_MIN_DEPLOYMENT_TARGET"].flatMap(Int.init)
-    ?? ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+    ?? 14
 
 let package = Package(
-    name: "AeroSpacePackage",
+    name: "Airframe",
     // Runtime support for parameterized protocol types is only available in macOS 13.0.0 or newer
     // And it specifies deploymentTarget for CLI
     platforms: [.macOS("\(targetMacosVersion).0")],
     // Products define the executables and libraries a package produces, making them visible to other packages.
     products: [
-        .executable(name: "aerospace", targets: ["Cli"]),
-        // Don't use this build for release, use xcode instead
-        .executable(name: "AeroSpaceApp", targets: ["AeroSpaceApp"]),
-        // We only need to expose this as a product for xcode
-        .library(name: "AppBundle", targets: ["AppBundle"]),
+        .executable(name: "airframe", targets: ["Cli"]),
+        .executable(name: "AirframeApp", targets: ["AeroSpaceApp"]),
     ],
     dependencies: [
+        .package(path: "../../packages/AirframeProtocol"),
         .package(url: "https://github.com/InerziaSoft/ISSoundAdditions.git", exact: "2.0.1"),
         .package(url: "https://github.com/dduan/TOMLDecoder", exact: "0.4.5"),
         .package(url: "https://github.com/apple/swift-collections.git", exact: "1.6.0", traits: ["UnstableHashedContainers"]),
@@ -59,6 +57,7 @@ let package = Package(
         .target(
             name: "Common",
             dependencies: [
+                .product(name: "AirframeProtocol", package: "AirframeProtocol"),
                 .product(name: "OrderedCollections", package: "swift-collections"),
                 .target(name: "Macros"),
             ],
@@ -67,6 +66,7 @@ let package = Package(
         .target(
             name: "AppBundle",
             dependencies: [
+                .product(name: "AirframeProtocol", package: "AirframeProtocol"),
                 .product(name: "BasicContainers", package: "swift-collections"),
                 .product(name: "OrderedCollections", package: "swift-collections"),
                 .product(name: "HotKey", package: "HotKey"),
@@ -97,6 +97,7 @@ let package = Package(
         .testTarget(
             name: "AppBundleTests",
             dependencies: [
+                .product(name: "AirframeProtocol", package: "AirframeProtocol"),
                 .target(name: "AppBundle"),
                 .target(name: "Macros"),
             ],

@@ -1,0 +1,27 @@
+= aerospace-desk(1)
+include::util/man-attributes.adoc[]
+:manname: aerospace-desk
+// tag::purpose[]
+:manpurpose: Switch the workspace layout across all displays
+// end::purpose[]
+
+== Synopsis
+[verse]
+// tag::synopsis[]
+aerospace desk [-h|--help] list [--json]
+aerospace desk [-h|--help] (next|prev)
+aerospace desk [-h|--help] (select|bind|send) <name>
+
+// end::synopsis[]
+
+== Description
+
+// tag::body[]
+{manpurpose}
+
+Each desk remembers its own tree per display for the current manager session.
+Use select, next or prev to change desks on the current desktop.
+Bind associates the current native macOS desktop with a configured desk for future swipes.
+Send transfers the focused window to another desk on the current desktop.
+The command does not create, rearrange or remove native macOS Spaces.
+// end::body[]

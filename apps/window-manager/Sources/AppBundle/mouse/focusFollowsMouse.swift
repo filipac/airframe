@@ -22,7 +22,7 @@ import Common
     focusFollowsMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { @MainActor event in
         let location = event.locationInWindow.asMyPoint.withYAxisFlipped
         focusFollowsTask?.cancel()
-        guard let token: RunSessionGuard = .isServerEnabled else { return }
+        guard !WindowDeck.shared.isVisible, let token: RunSessionGuard = .isServerEnabled else { return }
         focusFollowsTask = Task.startUnstructured { @MainActor in
             try checkCancellation()
             // Ignores macOS menubar dropdown, but, unfortunately, it doesn't ignore non-native menu-like fake windows.
@@ -33,7 +33,7 @@ import Common
             var window: Window? = nil
             for child in workspace.floatingWindowsContainer._mruChildren {
                 try checkCancellation()
-                guard let child = child as? Window else { continue }
+                guard let child = child as? Window, !child.isSuppressedByCenterFocus else { continue }
                 guard let rect = try await child.getAxRect(.cancellable) else { continue }
                 if rect.contains(location) {
                     window = child

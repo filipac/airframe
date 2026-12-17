@@ -1,31 +1,66 @@
+import AirframeProtocol
 import AppKit
 import Common
 import Foundation
 
+/// Resolve CLI modes before SwiftUI creates a menu or requests Accessibility.
+@MainActor public func prepareAirframe() {
+    unsafe _isUnitTest = false
+    initServerArgs()
+    if serverArgs.checkConfig { checkConfiguration() }
+    if serverArgs.onlyPID != nil && !serverArgs.trial {
+        exit(EXIT_CODE_TWO, err: "--only-pid requires --trial")
+    }
+    if LocalClient.fixtureID != nil && !serverArgs.isReadOnly && (!serverArgs.trial || serverArgs.onlyPID == nil || serverArgs.configLocation == nil) {
+        exit(EXIT_CODE_TWO, err: "An isolated fixture needs --trial, --only-pid and --config-path")
+    }
+    let initial = readConfig(forceConfigUrl: nil)
+    if !initial.parseConfigResult.errors.isEmpty { checkConfiguration() }
+    config = initial.parseConfigResult.config
+    configUrl = initial.configUrl
+    if !serverArgs.isReadOnly, let issue = managementConflict() {
+        exit(EXIT_CODE_TWO, err: issue)
+    }
+    acquireServerLock()
+    unsafe _isCli = false
+    initTerminationHandler()
+    interceptTermination(SIGINT)
+    interceptTermination(SIGTERM)
+    if serverArgs.isReadOnly {
+        DesktopState.shared.observe()
+        startUnixSocketServer()
+        RunLoop.main.run()
+        exit(EXIT_CODE_ZERO)
+    }
+    if LocalClient.fixtureID != nil {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        initAppBundle()
+        RunLoop.main.run()
+        exit(EXIT_CODE_ZERO)
+    }
+}
+
+func managementConflict() -> String? {
+    switch ManagerProbe.aerospace() {
+        case .active: "AeroSpace is managing windows. Save your layout and pause AeroSpace first, or start Airframe with --observe."
+        case .unavailable: "Cannot confirm AeroSpace is paused. Airframe will not take over."
+        case .disabled, .offline: nil
+        case .observing: nil
+    }
+}
+
 @MainActor public func initAppBundle() {
     Task.startUnstructured {
-        initTerminationHandler()
-        unsafe _isCli = false
-        unsafe _isUnitTest = false
-        initServerArgs()
+        if serverArgs.onlyPID != nil && !AXIsProcessTrusted() {
+            exit(EXIT_CODE_TWO, err: "A PID-limited trial needs Accessibility permission. No windows were changed.")
+        }
         await waitForAccessibilityPermission_nonCancellable()
-        if isDebug {
-            await toggleReleaseServerIfDebug(.off)
-            interceptTermination(SIGINT)
-            interceptTermination(SIGKILL)
-        }
-
-        await bootstrapConfig_nonCancellable()
-        _ = await reloadConfig_nonCancellable()
-
-        startUnixSocketServer()
-        GlobalObserver.initObserver()
-        Workspace.garbageCollectUnusedWorkspaces() // init workspaces
-        for monitor in Monitor.all {
-            _ = monitor.getWorkspacesContainerOrCreate().children.filterIsInstance(of: Workspace.self)
-                .min()?
-                .focusWorkspace()
-        }
+        // Permission might have been granted long after launch.
+        if let issue = managementConflict() { exit(EXIT_CODE_TWO, err: issue) }
+        let loaded = await reloadConfig_nonCancellable()
+        guard loaded.isOk else { exit(EXIT_CODE_TWO, err: loaded.stdout) }
+        DeskTree.active.prepareInitialWorkspaces()
+        if LocalClient.fixtureID == nil { GlobalObserver.initObserver() }
         await runHeavyCompleteRefreshSession(
             .startup,
             // It's important for the first initialization to be non cancellable
@@ -35,20 +70,12 @@ import Foundation
         )
         try await runLightSession(.startup, .forceRun) {
             smartLayoutAtStartup()
-            _ = await config.afterStartupCommand.run(.defaultEnv, .emptyStdin)
+            if !serverArgs.trial { _ = await config.afterStartupCommand.run(.defaultEnv, .emptyStdin) }
         }
+        DesktopState.shared.ready = true
+        DesktopState.shared.refresh()
+        startUnixSocketServer()
     }
-}
-
-@MainActor private func bootstrapConfig_nonCancellable() async {
-    let result = await reloadConfig_nonCancellable(forceConfigUrl: defaultConfigUrl)
-    let msg = """
-        Can't load default config. Your installation is probably corrupted.
-        Please don't modify \(defaultConfigUrl.description.singleQuoted)
-
-        \(result.stdout)
-        """
-    check(result.isOk, msg)
 }
 
 @MainActor
@@ -66,18 +93,24 @@ var isStartup: Bool { refreshSessionEvent?.isStartup == true }
 struct ServerArgs: Sendable {
     var configLocation: String? = nil
     var isReadOnly: Bool = false
+    var trial = false
+    var checkConfig = false
+    var json = false
+    var onlyPID: pid_t?
 }
 
 private let serverHelp = """
-    USAGE: \(CommandLine.arguments.first ?? "AeroSpace.app/Contents/MacOS/AeroSpace") [<options>]
+    USAGE: \(CommandLine.arguments.first ?? "Airframe.app/Contents/MacOS/AirframeApp") [<options>]
 
     OPTIONS:
       -h, --help              Print help
-      -v, --version           Print AeroSpace.app version
-      --config-path <path>    Config path. It will take priority over ~/.aerospace.toml
-                              and ${XDG_CONFIG_HOME}/aerospace/aerospace.toml
-      --read-only             Disable window management.
-                              Useful if you want to use only debug-windows or other query commands.
+      -v, --version           Print Airframe.app version
+      --config-path <path>    Explicit .json5 or .toml config to load instead of
+                              ~/.config/airframe/airframe.json5 or AeroSpace TOML
+      --check-config [--json] Check the effective configuration and exit
+      --observe, --read-only  Expose status and a display inventory without managing windows
+      --trial                 Skip login registration and after-startup commands
+      --only-pid <pid>        Restrict a trial to windows of one process
     """
 
 nonisolated(unsafe) private var _serverArgs = ServerArgs()
@@ -100,14 +133,22 @@ private func initServerArgs() {
                     case nil: exit(EXIT_CODE_TWO, err: "Missing <path> in --config-path flag")
                 }
                 index += 1
-            case "--read-only": // todo rename to '--disabled' and unite with disabled feature
-                unsafe _serverArgs.isReadOnly = true
+            case "--read-only", "--observe": unsafe _serverArgs.isReadOnly = true
+            case "--trial": unsafe _serverArgs.trial = true
+            case "--check-config": unsafe _serverArgs.checkConfig = true
+            case "--json" where args.contains("--check-config"): unsafe _serverArgs.json = true
+            case "--only-pid":
+                guard let arg = args.getOrNil(atIndex: index), let pid = pid_t(arg), pid > 0 else {
+                    exit(EXIT_CODE_TWO, err: "Expected a positive --only-pid")
+                }
+                unsafe _serverArgs.onlyPID = pid
+                index += 1
             case "-NSDocumentRevisionsDebugMode" where isDebug:
                 // Skip Xcode CLI args.
                 // Usually it's '-NSDocumentRevisionsDebugMode NO'/'-NSDocumentRevisionsDebugMode YES'
                 while args.getOrNil(atIndex: index)?.starts(with: "-") == false { index += 1 }
             default:
-                exit(EXIT_CODE_TWO, err: "Unrecognized flag \(args.first.orDie().singleQuoted)")
+                exit(EXIT_CODE_TWO, err: "Unrecognized flag \(current.singleQuoted)")
         }
     }
     if let path = serverArgs.configLocation, !FileManager.default.fileExists(atPath: path) {

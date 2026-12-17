@@ -7,6 +7,7 @@ private struct MonitorInfoImpl {
     let rect: Rect
     let visibleRect: Rect
     let isMain: Bool
+    var isBuiltIn = false
 }
 
 extension MonitorInfoImpl: MonitorInfo {
@@ -24,10 +25,16 @@ protocol MonitorInfo: AeroAny {
     var width: CGFloat { get }
     var height: CGFloat { get }
     var isMain: Bool { get }
+    var isBuiltIn: Bool { get }
+}
+
+extension MonitorInfo {
+    var isBuiltIn: Bool { false }
 }
 
 final class LazyMonitorInfo: MonitorInfo {
     private let screen: NSScreen
+    var isBuiltIn: Bool { screen.airframeBuiltIn }
     let monitorAppKitNsScreenScreensId: Int
     let name: String
     let width: CGFloat
@@ -66,7 +73,13 @@ extension NSScreen {
             rect: rect,
             visibleRect: visibleRect,
             isMain: isMainScreen,
+            isBuiltIn: airframeBuiltIn,
         )
+    }
+
+    fileprivate var airframeBuiltIn: Bool {
+        guard let id = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return false }
+        return CGDisplayIsBuiltin(id) != 0
     }
 
     fileprivate var isMainScreen: Bool {
@@ -104,9 +117,14 @@ var mainMonitorInfo: MonitorInfo {
     return LazyMonitorInfo(monitorAppKitNsScreenScreensId: screen.index + 1, isMain: true, screen.value)
 }
 
+// Task-local fixtures keep multi-display tests isolated from concurrent suites.
+enum TestDisplays {
+    @TaskLocal static var additional: [any MonitorInfo & Sendable] = []
+}
+
 var globalUnsortedMonitorInfos: [MonitorInfo] {
     isUnitTest
-        ? [testMonitorInfo]
+        ? [testMonitorInfo] + TestDisplays.additional
         : NSScreen.screens.enumerated().map { $0.element.toMonitorInfo(monitorAppKitNsScreenScreensId: $0.offset + 1) }
 }
 

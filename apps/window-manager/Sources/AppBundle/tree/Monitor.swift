@@ -1,7 +1,10 @@
 import AppKit
 import Common
 
-@MainActor private var pointToMonitor: [Point: Monitor] = [:]
+@MainActor private var pointToMonitor: [Point: Monitor] {
+    get { DeskTree.active.monitors }
+    _modify { yield &DeskTree.active.monitors }
+}
 
 final class Monitor: TreeNode, NonLeafTreeNodeObject {
     fileprivate var _info: MonitorInfo

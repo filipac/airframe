@@ -1,7 +1,20 @@
 extension Workspace {
     @MainActor func normalizeContainers() {
+        if centerFocusTarget != nil && centerFocusedWindow == nil { centerFocusTarget = nil }
         let root = rootTilingContainer
+        // Check before flattening so the last surviving group cannot become a new zoom scope.
+        // A still-live split inside a single-child wrapper can be promoted to the root here.
+        let zoom = zoomedGroupScope
         root.unbindEmptyAndFlattenContainersRecursive()
+        if let zoom {
+            zoomedGroupContainer = groupScope?.container
+            // Flattening and newly detected windows can raise children that never had focus.
+            if let focused = zoom.focusedWindow, root.mostRecentLiveTilingWindow !== focused {
+                focused.markAsMostRecentChild()
+            }
+        } else if zoomedGroupContainer != nil {
+            zoomedGroupContainer = nil
+        }
         // rootTilingContainer.deriveAxLifeStatusRecursive()
         if config.enableNormalizationOppositeOrientationForNestedContainers {
             root.normalizeOppositeOrientationForNestedContainersRecursive(parentOrientation: nil)
