@@ -2,26 +2,26 @@ import AppKit
 import SwiftUI
 
 @MainActor
-func renderOverlay(to path: String, size: NSSize, typing: String) {
+func renderOverlay(to path: String, size: NSSize, typing: String, snapshot: Snapshot) {
     _ = NSApplication.shared
     let store = Store()
     Store.harvestsTabs = false
-    store.prepareForShow(Aero.fetch())
+    store.prepareForShow(snapshot, config: Config.load().0)
     if store.lemon == nil || typing.hasPrefix("$") { store.lemon = LemonMoney.fetch().summary; store.lemonUpdated = Date() }
     if typing.hasPrefix("#") {
         // "#" = browser mode with made-up tabs, to check the layout without querying a browser.
         store.browserMode = true
         let sites = ["github.com", "linear.app", "news.ycombinator.com", "developer.apple.com", "youtube.com"]
         store.tabs = (0..<23).map { n in
-            BrowserTab(bundleId: n < 15 ? "net.imput.helium" : "com.apple.Safari", app: n < 15 ? "Helium" : "Safari",
-                       kind: n < 15 ? .chromium : .safari, windowId: n < 9 ? "1" : (n < 15 ? "2" : "3"),
+            BrowserTab(bundleId: n < 15 ? "net.imput.helium" : "com.ardia.browser", app: n < 15 ? "Helium" : "Ardia",
+                       kind: n < 15 ? .chromium : .ardia, windowId: n < 9 ? "1" : (n < 15 ? "2" : "3"),
                        windowTitle: "", index: n + 1, title: "Example page number \(n + 1) with a longer title",
                        url: "https://\(sites[n % sites.count])/page/\(n)", active: n == 2 || n == 11 || n == 16)
         }
         store.tabQuery = String(typing.dropFirst())
         store.tabIndex = 4
         if let image = store.thumbnails.values.first {
-            for tab in store.tabs where tab.active { store.tabPreviews[tab.url] = image }
+            for tab in store.tabs where tab.active { store.tabPreviews[tab.usageKey] = image }
         }
     }
     if typing.hasPrefix("@") {
@@ -44,6 +44,11 @@ func renderOverlay(to path: String, size: NSSize, typing: String) {
             store.pending?.buffer = String(typing.dropFirst())
         }
     }
+    renderOverlay(to: path, size: size, store: store)
+}
+
+@MainActor
+func renderOverlay(to path: String, size: NSSize, store: Store) {
     let host = NSHostingView(rootView: OverlayView(store: store).background(Color(white: 0.45)))
     let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
                           backing: .buffered, defer: false)
@@ -56,7 +61,7 @@ func renderOverlay(to path: String, size: NSSize, typing: String) {
 }
 
 /// Borderless panel that takes keyboard input without activating the app, so the window
-/// AeroSpace considers focused stays focused while the overlay is up.
+/// the manager considers focused stays focused while the overlay is up.
 final class OverlayPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -69,12 +74,13 @@ final class OverlayController: NSObject, NSWindowDelegate {
     private var keyMonitor: Any?
     private var poll: Timer?
     private var opening = false
-    private var history: FocusHistory?
+    private var openAsBrowser = false
+    private let events = ManagerEvents()
     private var tabTracker: Timer?
 
     var isVisible: Bool { panel.isVisible }
 
-    override init() {
+    init(warmUp: Bool) {
         panel = OverlayPanel(
             contentRect: .zero,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -99,7 +105,7 @@ final class OverlayController: NSObject, NSWindowDelegate {
             // The workspace list is the leftmost scroll view. Centre the target in it, then report where it is.
             guard let self, let host = self.panel.contentView else { return nil }
             var scrollViews: [NSScrollView] = []
-            func collect(_ view: NSView) {
+            @MainActor func collect(_ view: NSView) {
                 if let scroll = view as? NSScrollView { scrollViews.append(scroll) }
                 view.subviews.forEach(collect)
             }
@@ -129,26 +135,55 @@ final class OverlayController: NSObject, NSWindowDelegate {
             CGWarpMouseCursorPosition(point)
             CGAssociateMouseAndMouseCursorPosition(1)
         }
-        history = FocusHistory { [weak self] id in
-            Task { @MainActor in self?.store.noteFocus(id) }
+        store.didSelect = { [weak self] session in self?.events.follow(session) }
+        events.onEvent = { [weak self] session, event in
+            guard let self else { return }
+            self.store.receive(event, from: session, visible: self.isVisible)
+        }
+        events.retry = { [weak self] in self?.store.refresh() }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
+                     NSWorkspace.didWakeNotification] {
+            center.addObserver(self, selector: #selector(managerLifecycle(_:)), name: name, object: nil)
         }
         // Browsers do not report when a tab was last used; watch which tabs are active to learn it.
         tabTracker = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.store.trackTabs() }
         }
-        // Warm the state so the first open is not empty.
-        store.refresh()
+        if warmUp { store.refresh() }
     }
 
-    func toggle() { isVisible ? hide() : show() }
+    @objc private func managerLifecycle(_ notification: Notification) {
+        if let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
+            let names = [app.localizedName, app.executableURL?.lastPathComponent,
+                         app.bundleIdentifier?.split(separator: ".").last.map(String.init)]
+            guard names.compactMap({ $0?.lowercased() }).contains(where: {
+                ["aerospace", "airframe"].contains($0)
+            }) else { return }
+        }
+        store.refresh()
+        // The app may not have bound its socket yet when LaunchServices posts the notification.
+        if notification.name == NSWorkspace.didLaunchApplicationNotification {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.store.refresh() }
+        }
+    }
 
-    /// Stops helper processes before the daemon exits.
-    func shutdown() { history?.stop() }
+    func toggle() { isVisible || opening ? hide() : show() }
+
+    func shutdown() {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        store.didSelect = nil
+        events.stop()
+        tabTracker?.invalidate()
+        hide()
+    }
 
     /// The dedicated browser shortcut: opens straight into browser mode, switches to it when the
     /// overlay is already up in workspace mode, and closes when browser mode is already showing.
     func toggleBrowser() {
-        if !isVisible {
+        if opening {
+            if openAsBrowser { hide() } else { openAsBrowser = true }
+        } else if !isVisible {
             show(browser: true)
         } else if store.browserMode {
             hide()
@@ -160,19 +195,27 @@ final class OverlayController: NSObject, NSWindowDelegate {
     func show(browser: Bool = false) {
         guard !isVisible, !opening else { return }
         opening = true
-        // Read fresh state first (~20ms): it also tells us which monitor is focused.
-        DispatchQueue.global(qos: .userInteractive).async {
-            let snapshot = Aero.fetch()
-            DispatchQueue.main.async {
-                self.opening = false
-                self.store.prepareForShow(snapshot)
-                if browser { self.store.toggleBrowserMode() }
-                self.present(on: self.screen(for: snapshot))
+        openAsBrowser = browser
+        store.open(preview: { [weak self] snapshot in
+            guard let self, self.opening, !self.openAsBrowser else { return }
+            self.present(on: self.screen(for: snapshot))
+        }) { [weak self] snapshot in
+            guard let self, self.opening else { return }
+            self.opening = false
+            if self.openAsBrowser { self.store.toggleBrowserMode() }
+            let screen = self.screen(for: snapshot)
+            if self.isVisible {
+                if let screen, self.panel.frame != screen.frame { self.panel.setFrame(screen.frame, display: true) }
+                self.store.revealFocused()
+            } else {
+                self.present(on: screen)
             }
         }
     }
 
     func hide() {
+        opening = false
+        store.cancelOpen()
         guard isVisible else { return }
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
@@ -200,11 +243,13 @@ final class OverlayController: NSObject, NSWindowDelegate {
             self?.store.handleKey(event)
             return nil
         }
-        // Windows open and close behind the overlay; keep the picture honest.
+        // Airframe publishes complete invalidations. Only AeroSpace needs a periodic desktop
+        // read, since its focus stream cannot report every background window change.
         poll = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                self?.store.refresh()
-                self?.store.refreshBadges()
+                guard let self, self.isVisible else { return }
+                if self.store.snap.session?.instance == nil || !self.events.streaming { self.store.refresh() }
+                self.store.refreshBadges()
             }
         }
     }

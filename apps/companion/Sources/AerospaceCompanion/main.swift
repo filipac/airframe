@@ -4,7 +4,7 @@ import AppKit
 //   aerospace-companion daemon   long-lived process that owns the overlay
 //   aerospace-companion toggle   tiny client that pokes the daemon (and starts it if needed)
 
-let portName = "dev.aerospace-companion.control" as CFString
+let portName = CompanionRuntime.current.controlPort as CFString
 
 enum Message: Int32 {
     case toggle = 1, show, hide, quit, probeTabs, browser
@@ -44,7 +44,7 @@ enum Message: Int32 {
     }
     guard let port = CFMessagePortCreateLocal(nil, portName, callback, nil, nil) else {
         // Another daemon already owns the port.
-        if showOnLaunch { _ = send(.show) }
+        if showOnLaunch { _ = send(browser ? .browser : .show) }
         exit(0)
     }
     CFRunLoopAddSource(CFRunLoopGetMain(), CFMessagePortCreateRunLoopSource(nil, port, 0), .commonModes)
@@ -55,7 +55,7 @@ enum Message: Int32 {
     Thumbnails.requestAccess()
     // Unread badges are read from the Dock, which needs Accessibility. Optional: without it, no badges.
     Badges.requestAccess()
-    controller = OverlayController()
+    controller = OverlayController(warmUp: !showOnLaunch)
     if showOnLaunch { controller?.show(browser: browser) }
     app.run()
     exit(0)
@@ -67,20 +67,7 @@ func send(_ message: Message) -> Bool {
 }
 
 func spawnDaemon(show: Bool, browser: Bool = false) {
-    let executable = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0]))
-        .resolvingSymlinksInPath()
-    let arguments = ["daemon"] + (show ? ["--show"] : []) + (browser ? ["--browser"] : [])
-    let process = Process()
-    // Installed as an .app: start it through LaunchServices so macOS treats it as its own app
-    // (its own Screen Recording entry) instead of a child of whatever ran the shortcut.
-    let bundle = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    if bundle.pathExtension == "app" {
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        process.arguments = ["-g", "-a", bundle.path, "--args"] + arguments
-    } else {
-        process.executableURL = executable
-        process.arguments = arguments
-    }
+    let process = CompanionRuntime.current.daemonProcess(show: show, browser: browser)
     process.standardInput = FileHandle.nullDevice
     process.standardOutput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
@@ -113,24 +100,44 @@ case "quit":
     _ = send(.quit)
 case "scene":
     // Restore a saved scene without opening the overlay: `aerospace-companion scene <name>`.
-    MainActor.assumeIsolated {
-        let scenes = Store().scenes
+    let scenes = MainActor.assumeIsolated { Store().scenes }
+    DispatchQueue.global(qos: .userInitiated).async {
         guard arguments.count > 1,
               let scene = scenes.first(where: { $0.name.lowercased() == arguments[1].lowercased() }) else {
             print("usage: aerospace-companion scene <name>   (saved: \(scenes.map(\.name).joined(separator: ", ")))")
             exit(1)
         }
-        let commands = scene.restoreCommands(in: Aero.fetch())
-        var failed = 0
-        for command in commands where !Aero.run(command).ok { failed += 1 }
-        print("scene \"\(scene.name)\": moved \(commands.count - failed) windows" + (failed > 0 ? ", \(failed) failed" : ""))
+        let client = ManagerClient.live
+        let snapshot = client.fetch(hideBackgroundTabs: Config.load().0.hideBackgroundTabs != false)
+        guard let session = snapshot.session else {
+            print(snapshot.selection.label)
+            exit(1)
+        }
+        let plan = scene.plan(in: snapshot)
+        let result = client.execute(plan.commands, on: session)
+        print("\(session.name) · \(scene.name) · moved \(result.completed)\(plan.skipped)")
+        if let error = result.error { print(error); exit(1) }
+        exit(plan.skipped.isEmpty ? 0 : 2)
     }
+    dispatchMain()
+case "identity":
+    // Verify which daemon a packaged or symlinked shortcut would contact, without messaging it.
+    print(CompanionRuntime.current.controlPort)
+case "manager":
+    // Safe diagnostic. No scene restore, window titles, preferences, widgets, or daemon start.
+    DispatchQueue.global(qos: .userInitiated).async {
+        let snapshot = ManagerClient.live.fetch(hideBackgroundTabs: false)
+        print("\(snapshot.selection.label) · \(snapshot.monitors.count) monitors · \(snapshot.workspaces.count) workspaces · \(snapshot.windows.count) windows")
+        exit(snapshot.session == nil ? 1 : 0)
+    }
+    dispatchMain()
 case "probe-tabs":
     _ = send(.probeTabs)
 case "debug":
     // Prints what the non-visual features would do, without changing anything.
+    let snapshot = ManagerClient.live.fetch(hideBackgroundTabs: Config.load().0.hideBackgroundTabs != false)
+    let rules = ManagerClient.live.homeRules(for: snapshot)
     MainActor.assumeIsolated {
-        let snapshot = Aero.fetch()
         print("windows: \(snapshot.windows.count) shown, \(snapshot.hiddenTabs) background tabs hidden; Fork shown: \(snapshot.windows.filter { $0.app == "Fork" }.count)")
         let store = Store()
         print("bundle id: \(Bundle.main.bundleIdentifier ?? "none"), pinned: \(store.pinned), scenes: \(store.scenes.map(\.name))")
@@ -164,7 +171,6 @@ case "debug":
         for entry in config.commands ?? [] {
             print("  custom \(entry.title): key \(entry.key.flatMap(Key.init(config:))?.label ?? "-")")
         }
-        let rules = HomeRule.load()
         print("home rules: \(rules.count)")
         for rule in rules { print("  \(rule.appId ?? "~" + (rule.appNamePattern ?? "?")) -> \(rule.workspace)") }
         for window in snapshot.windows {
@@ -174,13 +180,13 @@ case "debug":
         }
         print("accessibility: \(Badges.permitted), badges: \(Badges.fetch())")
         let scene = Scene(name: "test", snapshot: snapshot)
-        print("scene of current layout restores with \(scene.restoreCommands(in: snapshot).count) moves (expect 0)")
+        print("scene of current layout restores with \(scene.plan(in: snapshot).commands.count) moves (expect 0)")
         var shuffled = snapshot
         if let first = snapshot.windows.first {
-            shuffled.windows[0] = AWindow(id: first.id + 100_000, nativeId: first.nativeId + 100_000, app: first.app, bundleId: first.bundleId,
+            shuffled.windows[0] = AWindow(id: first.id + 100_000, nativeId: first.nativeId.map { $0 + 100_000 }, app: first.app, bundleId: first.bundleId,
                                           title: first.title, workspace: "ELSEWHERE", layout: first.layout,
-                                          fullscreen: false)
-            print("after relaunching \(first.app) elsewhere: \(scene.restoreCommands(in: shuffled))")
+                                          fullscreen: false, session: first.session)
+            print("after relaunching \(first.app) elsewhere: \(scene.plan(in: shuffled).commands)")
         }
         let hints = Store.makeHints(for: snapshot.windows.map(\.id))
         print("hints: \(hints.values.sorted().joined(separator: " "))")
@@ -188,16 +194,17 @@ case "debug":
     }
 case "render":
     // Debug aid: draw the overlay offscreen into a PNG. `render out.png [width height] [keys]`
+    let snapshot = ManagerClient.live.fetch(hideBackgroundTabs: Config.load().0.hideBackgroundTabs != false)
     MainActor.assumeIsolated {
         let width = arguments.count > 3 ? Double(arguments[2]) ?? 1920 : 1920
         let height = arguments.count > 3 ? Double(arguments[3]) ?? 1080 : 1080
         renderOverlay(to: arguments.count > 1 ? arguments[1] : "overlay.png",
                       size: NSSize(width: width, height: height),
-                      typing: arguments.count > 4 ? arguments[4] : "")
+                      typing: arguments.count > 4 ? arguments[4] : "", snapshot: snapshot)
     }
 default:
     print("""
-    usage: aerospace-companion [toggle|show|hide|start|quit]
+    usage: aerospace-companion [toggle|browser|show|hide|start|quit|identity|manager|scene NAME]
 
       toggle   show or hide the overlay (default; starts the daemon if needed)
       show     show the overlay

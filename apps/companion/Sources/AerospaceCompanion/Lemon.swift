@@ -60,7 +60,7 @@ enum LemonMoney {
     static let binary: String? = {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         var dirs = ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]
-        dirs += (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        dirs += (CompanionRuntime.current.environment["PATH"] ?? "").split(separator: ":").map(String.init)
         return dirs.map { $0 + "/lemon-money" }.first { FileManager.default.isExecutableFile(atPath: $0) }
     }()
 
@@ -68,11 +68,11 @@ enum LemonMoney {
     /// Returns the raw JSON too, so the caller can cache it.
     static func fetch() -> (summary: LemonSummary?, data: Data?, problem: String?) {
         guard let binary else { return (nil, nil, nil) }
-        let process = Process()
+        let process = CompanionRuntime.current.childProcess()
         process.executableURL = URL(fileURLWithPath: binary)
         process.arguments = ["--json"]
         // A LaunchServices app gets a bare PATH; give the script the usual tool locations.
-        var environment = ProcessInfo.processInfo.environment
+        var environment = CompanionRuntime.current.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         environment["PATH"] = "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:" + (environment["PATH"] ?? "/usr/bin:/bin")
         process.environment = environment

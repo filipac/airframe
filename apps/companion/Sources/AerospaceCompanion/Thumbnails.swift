@@ -14,7 +14,7 @@ enum Thumbnails {
         if !permitted { CGRequestScreenCaptureAccess() }
     }
 
-    /// Captures the given windows (AeroSpace window ids are CGWindowIDs), including ones on hidden workspaces.
+    /// Captures native CGWindowIDs, including windows parked on hidden workspaces.
     static func capture(ids: Set<Int>) async -> [Int: CGImage] {
         guard permitted, !ids.isEmpty,
               let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)

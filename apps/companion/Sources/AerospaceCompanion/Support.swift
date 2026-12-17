@@ -1,3 +1,4 @@
+import AirframeProtocol
 import AppKit
 import ApplicationServices
 
@@ -40,7 +41,7 @@ struct Config: Codable, Equatable {
     var lemonAuthUser: String?
     /// Account addresses whose mail the widget leaves out, e.g. ["someone@example.com"].
     var mailIgnore: [String]?
-    /// Extra browsers for browser mode: bundle id → "chromium" or "safari".
+    /// Extra browsers by bundle ID or app name. Supported values include chromium, ardia and safari.
     var browsers: [String: String]?
 
     static let url = FileManager.default.homeDirectoryForCurrentUser
@@ -68,48 +69,64 @@ struct Scene: Codable, Equatable, Identifiable {
 
     var name: String
     var entries: [Entry]
+    /// Missing on legacy scenes. IDs may only be reused in the verified originating session.
+    var sessionKey: String?
     var id: String { name }
 
     init(name: String, snapshot: Snapshot) {
         self.name = name
+        sessionKey = snapshot.session?.key
         entries = snapshot.windows.map {
             Entry(windowId: $0.id, bundleId: $0.bundleId, title: $0.title, workspace: $0.workspace)
         }
     }
 
-    /// Commands that put today's windows back where the scene had them. Windows are matched by id,
-    /// then by app and title, then by app alone, so a scene survives app restarts.
-    func restoreCommands(in snapshot: Snapshot) -> [[String]] {
-        var unused = snapshot.windows
+    struct Plan: Equatable {
         var commands: [[String]] = []
-        func take(_ match: (AWindow) -> Bool) -> AWindow? {
-            guard let index = unused.firstIndex(where: match) else { return nil }
-            return unused.remove(at: index)
+        var ambiguous = 0
+        var missing = 0
+        var skipped: String {
+            var notes: [String] = []
+            if ambiguous > 0 { notes.append("\(ambiguous) ambiguous") }
+            if missing > 0 { notes.append("\(missing) unmatched") }
+            return notes.isEmpty ? "" : " · skipped " + notes.joined(separator: ", ")
         }
-        var remaining: [Entry] = []
-        var placed: [(AWindow, String)] = []
-        for entry in entries {
-            if let window = take({ $0.id == entry.windowId && $0.bundleId == entry.bundleId }) {
-                placed.append((window, entry.workspace))
-            } else { remaining.append(entry) }
+    }
+
+    /// Match in passes so a weak app-only candidate cannot take a later exact match. Every
+    /// pass requires a unique match in *both* directions, including old scenes without a key.
+    func plan(in snapshot: Snapshot) -> Plan {
+        var windows = snapshot.windows
+        var remaining = entries
+        var plan = Plan()
+        func match(_ predicate: (Entry, AWindow) -> Bool) {
+            var next: [Entry] = []
+            for entry in remaining {
+                let matches = windows.indices.filter { predicate(entry, windows[$0]) }
+                guard matches.count == 1, let index = matches.first,
+                      remaining.filter({ predicate($0, windows[index]) }).count == 1
+                else { next.append(entry); continue }
+                let window = windows.remove(at: index)
+                if window.workspace != entry.workspace {
+                    plan.commands.append(["move-node-to-workspace", "--window-id", String(window.id), entry.workspace])
+                }
+            }
+            remaining = next
         }
-        var loose: [Entry] = []
+        if let sessionKey, sessionKey == snapshot.session?.key {
+            match { $0.windowId == $1.id && $0.bundleId == $1.bundleId }
+        }
+        match { !$0.bundleId.isEmpty && $0.bundleId == $1.bundleId && !$0.title.isEmpty && $0.title == $1.title }
+        match { !$0.bundleId.isEmpty && $0.bundleId == $1.bundleId }
         for entry in remaining {
-            if let window = take({ $0.bundleId == entry.bundleId && $0.title == entry.title }) {
-                placed.append((window, entry.workspace))
-            } else { loose.append(entry) }
+            if windows.contains(where: { $0.bundleId == entry.bundleId }) { plan.ambiguous += 1 }
+            else { plan.missing += 1 }
         }
-        for entry in loose {
-            if let window = take({ $0.bundleId == entry.bundleId }) { placed.append((window, entry.workspace)) }
-        }
-        for (window, workspace) in placed where window.workspace != workspace {
-            commands.append(["move-node-to-workspace", "--window-id", String(window.id), workspace])
-        }
-        return commands
+        return plan
     }
 }
 
-// MARK: Home workspaces from the AeroSpace config
+// MARK: Home workspaces from the active config
 
 /// The `[[on-window-detected]]` rules that send an app to a workspace, used by "Tidy windows".
 struct HomeRule {
@@ -126,9 +143,46 @@ struct HomeRule {
         return appId != nil || appNamePattern != nil
     }
 
-    static func load() -> [HomeRule] {
-        let path = Aero.run(["config", "--config-path"]).out.trimmingCharacters(in: .whitespacesAndNewlines)
+    private struct JSONConfig: Decodable {
+        enum CodingKeys: String, CodingKey { case rules = "on-window-detected" }
+        let rules: [Rule]
+
+        struct Rule: Decodable {
+            enum CodingKeys: String, CodingKey { case conditions = "if", run }
+            let assignment: HomeRule?
+
+            init(from decoder: Decoder) throws {
+                let row = try decoder.container(keyedBy: CodingKeys.self)
+                guard let conditions = try? row.decode([String: String].self, forKey: .conditions),
+                      !conditions.isEmpty, conditions.keys.allSatisfy({ ["app-id", "app-name-regex-substring"].contains($0) })
+                else { assignment = nil; return }
+                let commands = (try? row.decode([String].self, forKey: .run))
+                    ?? (try? row.decode(String.self, forKey: .run)).map { [$0] } ?? []
+                for command in commands {
+                    let words = Store.tokenize(command)
+                    guard words.first == "move-node-to-workspace" else { continue }
+                    let names = words.dropFirst().filter { !$0.hasPrefix("--") }
+                    guard names.count == 1, let name = names.first, !name.isEmpty,
+                          name != "next", name != "prev" else { continue }
+                    assignment = HomeRule(appId: conditions["app-id"],
+                                          appNamePattern: conditions["app-name-regex-substring"], workspace: name)
+                    return
+                }
+                assignment = nil
+            }
+        }
+    }
+
+    static func jsonRules(_ text: String) -> [HomeRule] {
+        let decoder = JSONDecoder()
+        decoder.allowsJSON5 = true
+        let config = try? decoder.decode(JSONConfig.self, from: Data(text.utf8))
+        return config?.rules.compactMap(\.assignment) ?? []
+    }
+
+    static func load(path: String) -> [HomeRule] {
         guard !path.isEmpty, let text = try? String(contentsOfFile: path, encoding: .utf8) else { return [] }
+        if ["json", "json5"].contains(URL(fileURLWithPath: path).pathExtension.lowercased()) { return jsonRules(text) }
         var rules: [HomeRule] = []
         var block: [String]?
         func finish() {
@@ -200,61 +254,4 @@ enum Badges {
         }
         return badges
     }
-}
-
-// MARK: Focus history
-
-/// Follows `aerospace subscribe focus-changed` so the overlay knows the most recently used windows.
-final class FocusHistory {
-    private var process: Process?
-    private var buffer = Data()
-    private let onFocus: (Int) -> Void
-
-    init(onFocus: @escaping (Int) -> Void) {
-        self.onFocus = onFocus
-        start()
-    }
-
-    private func start() {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: Aero.binary)
-        process.arguments = ["subscribe", "focus-changed"]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
-        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            DispatchQueue.main.async { self?.consume(data) }
-        }
-        // AeroSpace restarting ends the stream; reconnect after a pause.
-        process.terminationHandler = { [weak self] _ in
-            pipe.fileHandleForReading.readabilityHandler = nil
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self?.start() }
-        }
-        do { try process.run(); self.process = process } catch {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.start() }
-        }
-    }
-
-    private func consume(_ data: Data) {
-        buffer.append(data)
-        while let newline = buffer.firstIndex(of: 0x0A) {
-            let line = buffer.subdata(in: buffer.startIndex..<newline)
-            buffer.removeSubrange(buffer.startIndex...newline)
-            if let event = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
-               let id = event["windowId"] as? Int {
-                onFocus(id)
-            }
-        }
-    }
-
-    /// Ends the subscription for good (no reconnect).
-    func stop() {
-        process?.terminationHandler = nil
-        process?.terminate()
-        process = nil
-    }
-
-    deinit { stop() }
 }

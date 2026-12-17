@@ -1,6 +1,16 @@
 import AppKit
 import SwiftUI
 
+private func layoutLabel(_ layout: String) -> String {
+    switch layout {
+    case "h_tiles": "Horizontal tiles"
+    case "v_tiles": "Vertical tiles"
+    case "h_accordion": "Horizontal accordion"
+    case "v_accordion": "Vertical accordion"
+    default: layout.replacingOccurrences(of: "_", with: " ")
+    }
+}
+
 enum Theme {
     static let accent = Color(red: 1.0, green: 0.74, blue: 0.29)
     static let scrim = Color.black.opacity(0.62)
@@ -22,7 +32,8 @@ enum AppIcons {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) {
             image = NSWorkspace.shared.icon(forFile: url.path)
         } else {
-            image = NSWorkspace.shared.icon(for: .application)
+            image = NSImage(systemSymbolName: "macwindow", accessibilityDescription: "Application")
+                ?? NSWorkspace.shared.icon(for: .application)
         }
         cache[bundleId] = image
         return image
@@ -58,7 +69,12 @@ struct OverlayView: View {
                 if store.browserMode {
                     BrowserView(store: store)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                } else if store.snap.session == nil {
+                    ManagerUnavailableView(store: store)
                 } else {
+                    if let picker = DeskPickerState(store.snap) {
+                        DeskPicker(store: store, state: picker)
+                    }
                     HStack(alignment: .top, spacing: 16) {
                         ScrollView(.vertical, showsIndicators: false) {
                             WorkspacesView(store: store)
@@ -73,9 +89,13 @@ struct OverlayView: View {
                         }
                         .frame(width: wide ? 852 : 420)
                     }
+                    .id(store.snap.session)
+                    .id(store.snap.desks?.active)
+                    .disabled(store.switchingDesk != nil)
                 }
                 FooterView(store: store)
             }
+            .allowsHitTesting(!store.awaitingSnapshot)
             .padding(.horizontal, 36)
             .padding(.top, 44)
             .padding(.bottom, 24)
@@ -145,9 +165,16 @@ struct HeaderView: View {
                         .foregroundStyle(Theme.dim)
                         .lineLimit(1)
                 }
-                Tag(text: "workspace \(window.workspace)", accent: true)
-                Tag(text: window.layout.replacingOccurrences(of: "_", with: " "))
+                Tag(text: "Workspace \(window.workspace)", accent: true)
+                if store.snap.supportsGroups, let workspace = store.snap.focusedWorkspace,
+                   workspace.zoomed, let active = workspace.activeGroup {
+                    Tag(text: "Zoom · \(active + 1) of \(workspace.groups.count)", accent: true)
+                } else {
+                    Tag(text: layoutLabel(window.layout))
+                }
                 if window.fullscreen { Tag(text: "fullscreen") }
+            } else if store.snap.session == nil {
+                Text("Companion").font(.system(size: 20, weight: .semibold))
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("No focused window").font(.system(size: 20, weight: .semibold))
@@ -156,7 +183,21 @@ struct HeaderView: View {
                         .foregroundStyle(Theme.dim)
                 }
             }
+            if let manager = store.snap.session {
+                HStack(spacing: 5) {
+                    Image(systemName: manager.instance == nil ? "rectangle.split.2x1" : "square.stack.3d.up")
+                        .foregroundStyle(Theme.accent)
+                    Text(manager.name)
+                }
+                .font(.system(size: 12, weight: .medium))
+                .fixedSize()
+                .accessibilityLabel("Connected to \(manager.name)")
+            }
             Spacer(minLength: 12)
+            if store.awaitingSnapshot {
+                ProgressView().controlSize(.small)
+                Text("Refreshing windows…").font(.system(size: 12)).foregroundStyle(Theme.dim)
+            }
             if store.snap.mode != "main" { Tag(text: "mode: \(store.snap.mode)", accent: true) }
             Chip(action: { store.toggleBrowserMode() }) {
                 Image(systemName: store.browserMode ? "rectangle.3.group" : "globe").font(.system(size: 11))
@@ -175,7 +216,7 @@ struct PromptView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
-                Text(pending.kind.prompt)
+                Text(pending.kind == .raw ? store.snap.session?.name.lowercased() ?? "Run command" : pending.kind.prompt)
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(Theme.accent)
                 switch pending.kind {
@@ -317,12 +358,14 @@ struct WorkspaceTarget: ViewModifier {
     @Binding var dropping: Bool
 
     func body(content: Content) -> some View {
-        content
+        let snapshot = store.snap
+        return content
             .id("workspace-" + workspace.name)
             // An empty focused workspace has no window to point at, so the card itself is the target.
             .cursorAnchor("workspace-" + workspace.name, in: store)
             .contentShape(Rectangle())
             .onTapGesture {
+                guard workspace.session == store.snap.session else { return }
                 if NSEvent.modifierFlags.contains(.option) {
                     store.sendFocusedWindow(to: workspace.name)
                 } else {
@@ -330,18 +373,31 @@ struct WorkspaceTarget: ViewModifier {
                 }
             }
             .dropDestination(for: String.self) { items, _ in
-                guard let id = items.first.flatMap(Int.init) else { return false }
-                store.move(windowId: id, to: workspace.name)
-                return true
+                guard let token = items.first else { return false }
+                return store.drop(token, on: workspace)
             } isTargeted: { dropping = $0 }
             .contextMenu {
-                Button("Go to workspace \(workspace.name)") { store.goTo(workspace: workspace.name) }
-                Button("Send focused window here") { store.sendFocusedWindow(to: workspace.name) }
-                Button("Summon to focused monitor") { store.exec(["summon-workspace", workspace.name]) }
+                Button("Go to workspace \(workspace.name)") { store.withSession(workspace.session) { store.goTo(workspace: workspace.name) } }
+                Button("Send focused window here") { store.withSession(workspace.session) { store.sendFocusedWindow(to: workspace.name) } }
+                Button("Summon to focused monitor") { store.withSession(workspace.session) { store.exec(["summon-workspace", workspace.name]) } }
+                let moves = WorkspaceLayoutMove.choices(for: workspace, in: snapshot)
+                if !moves.isEmpty {
+                    Menu("Move layout to…") {
+                        ForEach(moves, id: \.destination) { move in
+                            let monitor = snapshot.workspaces.first { $0.name == move.destination }?.monitorId
+                            let display = snapshot.monitors.first { $0.id == monitor && $0.id != workspace.monitorId }
+                            Button(move.destination + (display.map { "  ·  \($0.name)" } ?? "")) {
+                                store.moveLayout(move)
+                            }
+                        }
+                    }
+                }
                 Menu("Move to monitor") {
                     ForEach(store.snap.monitors) { monitor in
                         Button(monitor.name) {
-                            store.exec(["move-workspace-to-monitor", "--workspace", workspace.name, monitor.name])
+                            store.withSession(workspace.session) {
+                                store.exec(["move-workspace-to-monitor", "--workspace", workspace.name, monitor.name])
+                            }
                         }
                     }
                 }
@@ -354,8 +410,8 @@ struct WorkspaceTarget: ViewModifier {
                         .disabled(store.pinned.last == workspace.name)
                 }
                 Divider()
-                Button("Balance sizes") { store.exec(["balance-sizes", "--workspace", workspace.name]) }
-                Button("Flatten tree") { store.exec(["flatten-workspace-tree", "--workspace", workspace.name]) }
+                Button("Balance sizes") { store.withSession(workspace.session) { store.exec(["balance-sizes", "--workspace", workspace.name]) } }
+                Button("Flatten tree") { store.withSession(workspace.session) { store.exec(["flatten-workspace-tree", "--workspace", workspace.name]) } }
             }
     }
 }
@@ -397,9 +453,13 @@ struct WorkspaceCard: View {
                 }
                 Spacer()
                 if let rank, rank <= 9 { KeyCap(label: String(rank)) }
-                Text(workspace.rootLayout.replacingOccurrences(of: "_", with: " "))
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(Theme.faint)
+                Text(layoutLabel(workspace.rootLayout))
+                    .font(.system(size: 11))
+                    .lineLimit(1)
+                    .foregroundStyle(Theme.dim)
+            }
+            if store.snap.supportsGroups, workspace.groups.count > 1 {
+                WorkspaceGroupMap(store: store, workspace: workspace)
             }
             if windows.isEmpty {
                 Text("empty").font(.system(size: 12)).foregroundStyle(Theme.faint).padding(.leading, 2)
@@ -457,29 +517,39 @@ struct WindowTarget: ViewModifier {
             .contentShape(Rectangle())
             .opacity(store.matches(window) ? 1 : 0.22)
             .onTapGesture {
+                guard window.session == store.snap.session else { return }
                 if NSEvent.modifierFlags.contains(.command) {
                     store.toggleMark(window.id)
                 } else {
                     store.focus(window: window)
                 }
             }
-            .draggable(String(window.id))
+            .draggable(window.dragToken)
             .contextMenu {
                 let id = String(window.id)
                 Button("Focus") { store.focus(window: window) }
-                Button("Pull here") { store.pull([window.id]) }
-                Button(store.marked.contains(window.id) ? "Deselect" : "Select") { store.toggleMark(window.id) }
+                if store.snap.supportsGroups,
+                   let workspace = store.snap.workspaces.first(where: { $0.name == window.workspace }),
+                   workspace.groups.count > 1,
+                   let index = workspace.groups.firstIndex(where: { $0.windows.contains(UInt64(window.id)) }) {
+                    let restore = workspace.zoomed && workspace.activeGroup == index
+                    Button(restore ? "Restore split" : "Zoom this group") {
+                        store.zoom(window: window, restore: restore)
+                    }
+                }
+                Button("Pull here") { store.withSession(window.session) { store.pull([window.id]) } }
+                Button(store.marked.contains(window.id) ? "Deselect" : "Select") { store.withSession(window.session) { store.toggleMark(window.id) } }
                 Menu("Send to workspace") {
                     ForEach(store.snap.workspaces) { workspace in
-                        Button(workspace.name) { store.move(windowId: window.id, to: workspace.name) }
+                        Button(workspace.name) { store.withSession(window.session) { store.move(windowId: window.id, to: workspace.name) } }
                     }
                 }
                 Divider()
-                Button("Float / tile") { store.exec(["layout", "--window-id", id, "floating", "tiling"]) }
-                Button("Fullscreen") { store.exec(["fullscreen", "--window-id", id]) }
-                Button("Minimize") { store.exec(["macos-native-minimize", "--window-id", id]) }
+                Button("Float / tile") { store.withSession(window.session) { store.exec(["layout", "--window-id", id, "floating", "tiling"]) } }
+                Button("Fullscreen") { store.withSession(window.session) { store.exec(["fullscreen", "--window-id", id]) } }
+                Button("Minimize") { store.withSession(window.session) { store.exec(["macos-native-minimize", "--window-id", id]) } }
                 Divider()
-                Button("Close") { store.exec(["close", "--window-id", id]) }
+                Button("Close") { store.withSession(window.session) { store.exec(["close", "--window-id", id]) } }
             }
     }
 }
@@ -539,6 +609,7 @@ struct WindowTile: View {
                     .foregroundStyle(focused ? Theme.accent : .white)
                     .lineLimit(1)
                 Spacer(minLength: 0)
+                if window.suppressedByZoom { ParkedIcon() }
                 if window.isFloating {
                     Image(systemName: "macwindow.on.rectangle").font(.system(size: 9)).foregroundStyle(Theme.faint)
                 }
@@ -555,6 +626,15 @@ struct WindowTile: View {
         .onHover { hovering = $0 }
         .help(window.title)
         .modifier(WindowTarget(store: store, window: window))
+    }
+}
+
+struct ParkedIcon: View {
+    var body: some View {
+        Image(systemName: "rectangle.dashed")
+            .font(.system(size: 11)).foregroundStyle(Theme.dim)
+            .help("Outside the expanded group. Focus to switch groups.")
+            .accessibilityLabel("Outside the expanded group")
     }
 }
 
@@ -585,6 +665,7 @@ struct WindowRow: View {
                 .truncationMode(.middle)
             Spacer(minLength: 0)
             if let badge = store.badges[window.bundleId] { UnreadBadge(text: badge) }
+            if window.suppressedByZoom { ParkedIcon() }
             if window.isFloating {
                 Image(systemName: "macwindow.on.rectangle").font(.system(size: 10)).foregroundStyle(Theme.faint)
             }
@@ -621,6 +702,7 @@ struct BrowserView: View {
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 18) {
+                        if store.tabSources.count > 1 { BrowserSources(store: store) }
                         if let problem = store.tabsProblem {
                             Text(problem).font(.system(size: 13)).foregroundStyle(Theme.error)
                         }
@@ -660,13 +742,52 @@ struct BrowserView: View {
                         }
                     }
                 }
-                .onChange(of: store.tabIndex) { _, _ in
+                .onChange(of: store.selectedTab?.id) { _, _ in
                     if let tab = store.selectedTab { proxy.scrollTo(tab.id) }
                 }
             }
             .onAppear { store.tabColumns = columnCount }
             .onChange(of: columnCount) { _, count in store.tabColumns = count }
         }
+    }
+}
+
+private struct BrowserSources: View {
+    @ObservedObject var store: Store
+
+    var body: some View {
+        let counts = Dictionary(grouping: store.tabs, by: \.bundleId).mapValues(\.count)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 7) {
+                choice(nil, title: "All browsers", count: store.tabs.count)
+                ForEach(store.tabSources, id: \.bundleId) { tab in
+                    choice(tab.bundleId, title: tab.app, count: counts[tab.bundleId] ?? 0)
+                }
+            }
+        }
+    }
+
+    private func choice(_ id: String?, title: String, count: Int) -> some View {
+        let selected = store.tabBrowser == id
+        return Button { store.filterBrowser(id) } label: {
+            HStack(spacing: 6) {
+                if let id {
+                    Image(nsImage: AppIcons.icon(for: id)).resizable().frame(width: 16, height: 16)
+                } else {
+                    Image(systemName: "globe")
+                }
+                Text(title)
+                Text(String(count)).monospacedDigit().opacity(0.7)
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(selected ? Color.black : Color.white)
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(Capsule().fill(selected ? Theme.accent : Theme.cardHover))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -688,7 +809,7 @@ struct TabTile: View {
         VStack(alignment: .leading, spacing: 5) {
             ZStack {
                 RoundedRectangle(cornerRadius: 5).fill(Color.black.opacity(0.35))
-                if let preview = store.tabPreviews[tab.url] {
+                if let preview = store.tabPreviews[tab.usageKey] {
                     Image(nsImage: preview)
                         .resizable()
                         .interpolation(.high)
@@ -698,7 +819,7 @@ struct TabTile: View {
                 } else {
                     // No picture exists for a tab that has not been on screen; show the site instead.
                     VStack(spacing: 4) {
-                        Text(String(tab.host.prefix(1)).uppercased())
+                        Text(String((tab.host.isEmpty ? tab.app : tab.host).prefix(1)).uppercased())
                             .font(.system(size: 30, weight: .bold, design: .rounded))
                             .foregroundStyle(Color.white.opacity(0.55))
                         Text(tab.host).font(.system(size: 10)).foregroundStyle(Theme.faint).lineLimit(1)
@@ -710,16 +831,15 @@ struct TabTile: View {
             .overlay(alignment: .topTrailing) {
                 if tab.active { Tag(text: "active", accent: true).padding(4) }
             }
-            Text(tab.title.isEmpty ? tab.url : tab.title)
+            Text(tab.displayTitle)
                 .font(.system(size: 12, weight: .medium))
                 .lineLimit(1)
             HStack(spacing: 5) {
-                if store.tabUsed[tab.url] != nil {
-                    Image(nsImage: AppIcons.icon(for: tab.bundleId)).resizable().frame(width: 11, height: 11)
-                }
+                Image(nsImage: AppIcons.icon(for: tab.bundleId)).resizable().frame(width: 13, height: 13)
+                Text(tab.app).fontWeight(.semibold).foregroundStyle(Color.white.opacity(0.82)).lineLimit(1).layoutPriority(1)
                 Text(tab.host).lineLimit(1)
                 Spacer(minLength: 0)
-                if let used = store.tabUsed[tab.url] { Text(Self.age(since: used)) }
+                if let used = store.tabUsed[tab.usageKey] { Text(Self.age(since: used)).fixedSize() }
             }
             .font(.system(size: 10))
             .foregroundStyle(Theme.dim)
@@ -733,7 +853,7 @@ struct TabTile: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { store.activate(tab) }
-        .help(tab.url)
+        .help("\(tab.app) · \(tab.url.isEmpty ? tab.displayTitle : tab.url)")
         .contextMenu {
             Button("Switch to tab") { store.activate(tab) }
             Button("Close tab") { store.closeTab(tab) }
@@ -1018,11 +1138,9 @@ struct ScenesPanel: View {
     var body: some View {
         Panel(title: "Scenes", note: "saved window arrangements") {
             LazyVGrid(columns: columns, spacing: 5) {
-                CommandButton(command: Command("Restore…", Key("y"), .pending(.restoreScene)), active: false) {
-                    store.begin(.restoreScene)
+                ForEach(Catalog.sceneCommands) { command in
+                    CommandButton(command: command, active: store.flash == command.id) { store.perform(command) }
                 }
-                CommandButton(command: Command("Save current…", Key("y", .shift), .pending(.saveScene)),
-                              active: false) { store.begin(.saveScene) }
                 ForEach(store.scenes) { scene in
                     Chip(action: { store.restore(scene) }) {
                         Image(systemName: "rectangle.3.group").font(.system(size: 10)).foregroundStyle(Theme.dim)
@@ -1204,11 +1322,15 @@ struct FooterView: View {
                 }
             }
             Spacer()
-            Hint(key: "1–9", text: "pinned")
-            Hint(key: "⌘click", text: "select")
-            Hint(key: "⌥click", text: "send window to workspace")
-            Hint(key: "drag", text: "window onto workspace")
-            Hint(key: "right-click", text: "more")
+            if store.snap.session != nil && !store.browserMode {
+                Hint(key: "1–9", text: "pinned")
+                Hint(key: "⌘click", text: "select")
+                if store.status == nil {
+                    Hint(key: "⌥click", text: "send window to workspace")
+                    Hint(key: "drag", text: "window onto workspace")
+                }
+                Hint(key: "right-click", text: "more")
+            }
             Hint(key: "esc", text: "close")
         }
         .frame(height: 22)

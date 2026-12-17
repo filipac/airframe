@@ -73,7 +73,7 @@ enum PendingKind: Equatable {
         case .moveAndFollow: "Send to workspace and follow"
         case .summon: "Summon workspace to this monitor"
         case .search: "Find window"
-        case .raw: "aerospace"
+        case .raw: "Run command"
         case .hint(.focus): "Jump to window"
         case .hint(.pull): "Pull window here"
         case .hint(.mark): "Select windows"
@@ -87,7 +87,7 @@ enum PendingKind: Equatable {
     var hint: String {
         switch self {
         case .search: "type to filter · ⏎ focus first match · esc cancel"
-        case .raw: "any aerospace command · ⏎ run · esc cancel"
+        case .raw: "type a manager command · ⏎ run · esc cancel"
         case .hint(.mark): "type a label to toggle · ⏎ done, then M send · P pull · X close · O float · N minimize"
         case .hint: "type the label shown on a window · esc cancel"
         case .recent: "⇥ next · ⇧⇥ previous · ⏎ focus · esc cancel"
@@ -182,7 +182,18 @@ enum Catalog {
         DirectionRow(title: "Focus monitor", mods: [.ctrl, .alt]) { ["focus-monitor", $0] },
     ]
 
-    static func groups(modes: [String], custom: [CustomCommand]) -> [CommandGroup] {
+    static let sceneCommands = [
+        Command("Restore…", Key("y"), .pending(.restoreScene)),
+        Command("Save current…", Key("y", .shift), .pending(.saveScene)),
+    ]
+
+    static let groupCommands = [
+        Command("Previous group", Key("[", .cmd), "focus-group prev"),
+        Command("Zoom group", Key("z"), "group-zoom toggle"),
+        Command("Next group", Key("]", .cmd), "focus-group next"),
+    ]
+
+    static func groups(modes: [String], managerName: String, custom: [CustomCommand]) -> [CommandGroup] {
         var groups = [
             CommandGroup(title: "Workspace", commands: [
                 Command("Go to…", Key("w"), .pending(.goWorkspace)),
@@ -248,7 +259,7 @@ enum Catalog {
                 Command("Height +", nil, "resize height +50", inverse: "resize height -50"),
                 Command("Height −", nil, "resize height -50", inverse: "resize height +50"),
             ]),
-            CommandGroup(title: "AeroSpace", commands: [
+            CommandGroup(title: managerName, commands: [
                 Command("Undo", Key("u"), .special(.undo)),
                 Command("Run command…", Key(";", .shift), .pending(.raw)),
                 Command("Reload config", Key("r", .cmd), "reload-config"),

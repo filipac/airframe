@@ -1,3 +1,4 @@
+import AirframeProtocol
 import AppKit
 import Combine
 
@@ -16,16 +17,18 @@ struct Pending: Equatable {
 @MainActor
 final class Store: ObservableObject {
     @Published var snap = Snapshot()
+    @Published private(set) var awaitingSnapshot = false
+    @Published private(set) var switchingDesk: String?
     @Published var pending: Pending?
     @Published var status: Status?
     /// Id of the command that just ran, used to flash its button.
     @Published var flash: String?
     /// Window previews keyed by window id. Empty when Screen Recording is not granted.
     @Published var thumbnails: [Int: NSImage] = [:]
-    @Published var previewsEnabled = Thumbnails.permitted
+    @Published var previewsEnabled = false
     /// Pinned workspace names, most important first. Persisted across launches.
-    @Published var pinned: [String] = Store.defaults?.stringArray(forKey: "pinned") ?? [] {
-        didSet { Store.defaults?.set(pinned, forKey: "pinned") }
+    @Published var pinned: [String] = [] {
+        didSet { self.defaults?.set(pinned, forKey: "pinned") }
     }
     /// Labels shown on windows while a hint mode is active.
     @Published var hints: [Int: String] = [:]
@@ -33,13 +36,13 @@ final class Store: ObservableObject {
     @Published var marked: Set<Int> = []
     /// Dock badge text by bundle id.
     @Published var badges: [String: String] = [:]
-    @Published var scenes: [Scene] = Store.loadScenes() {
-        didSet { Store.defaults?.set(try? JSONEncoder().encode(scenes), forKey: "scenes") }
+    @Published var scenes: [Scene] = [] {
+        didSet { self.defaults?.set(try? JSONEncoder().encode(scenes), forKey: "scenes") }
     }
     @Published var config = Config()
     /// This month's lemon.io earnings from `lemon-money --json`, shown from cache and refreshed in the background.
-    @Published var lemon: LemonSummary? = Store.cachedLemon()
-    @Published var lemonUpdated: Date? = Store.defaults?.object(forKey: "lemonUpdated") as? Date
+    @Published var lemon: LemonSummary?
+    @Published var lemonUpdated: Date?
     @Published var lemonLoading = false
     @Published var lemonProblem: String?
     /// Unread mail from Spark; nil when Spark's data is not available or the widget is turned off.
@@ -47,15 +50,17 @@ final class Store: ObservableObject {
     /// Browser mode replaces the workspace view with every tab of every running browser.
     @Published var browserMode = false
     @Published var tabs: [BrowserTab] = []
+    @Published var tabBrowser: String?
+    private var tabRequest = 0
+    private var tabActionPending = false
     @Published var tabQuery = ""
     @Published var tabIndex = 0
     @Published var tabsLoading = false
     @Published var tabsProblem: String?
-    /// Previews by tab URL, collected from tabs seen active. Memory only, never written to disk.
+    /// Previews are scoped to browser and URL. Memory only, never written to disk.
     @Published var tabPreviews: [String: NSImage] = [:]
     /// When each tab URL was last seen in use (unix time). Drives the "recently used" ordering.
-    @Published private(set) var tabUsed: [String: Double] =
-        Store.defaults?.dictionary(forKey: "tabUsed") as? [String: Double] ?? [:]
+    @Published private(set) var tabUsed: [String: Double] = [:]
     /// The active tab URL last seen per browser window, to notice when you switch tabs.
     private var lastActiveTab: [String: String] = [:]
     /// True after ⌘A in a typed input: the next key replaces the whole text.
@@ -80,10 +85,18 @@ final class Store: ObservableObject {
 
     /// One preferences domain whether run from the app bundle or as a bare binary. A suite named after
     /// the app's own bundle id cannot be opened (it returns nil), so the bundle uses `.standard`.
-    private static let defaults: UserDefaults? = {
-        let domain = "dev.aerospace-companion"
+    private static let preferences: UserDefaults? = {
+        let domain = CompanionRuntime.preferencesDomain
         return Bundle.main.bundleIdentifier == domain ? .standard : UserDefaults(suiteName: domain)
     }()
+    private var defaults: UserDefaults?
+    private let client: ManagerClient
+    private let interactive: Bool
+    var didSelect: ((ManagerSession?) -> Void)?
+    private var openSequence = 0
+    private var lastEventRevision: UInt64?
+    private var refreshing = false
+    private var refreshAgain = false
     private let work = DispatchQueue(label: "aerospace-companion.commands", qos: .userInteractive)
     private var groups: [CommandGroup] = []
     private var modes: [String] = []
@@ -93,13 +106,32 @@ final class Store: ObservableObject {
     private var captureAgain = false
     /// Window ids, most recently focused first.
     private var recent: [Int] = []
-    private var undoStack: [[[String]]] = []
+    private enum UndoStep {
+        case commands([[String]])
+        case layout(WorkspaceLayoutMove)
+    }
+    private var undoStack: [UndoStep] = []
 
     var commandGroups: [CommandGroup] { groups }
 
-    private static func cachedLemon() -> LemonSummary? {
-        guard let data = defaults?.data(forKey: "lemonCache") else { return nil }
-        return try? JSONDecoder().decode(LemonSummary.self, from: data)
+    /// Tests and offline previews use interactive: false. They never touch preferences,
+    /// Screen Recording, the Dock, the network or browser automation.
+    init(client: ManagerClient = .live, interactive: Bool = true) {
+        self.client = client
+        self.interactive = interactive
+        guard interactive else { return }
+        let preferences = Self.preferences
+        pinned = preferences?.stringArray(forKey: "pinned") ?? []
+        if let data = preferences?.data(forKey: "scenes") {
+            scenes = (try? JSONDecoder().decode([Scene].self, from: data)) ?? []
+        }
+        if let data = preferences?.data(forKey: "lemonCache") {
+            lemon = try? JSONDecoder().decode(LemonSummary.self, from: data)
+        }
+        lemonUpdated = preferences?.object(forKey: "lemonUpdated") as? Date
+        tabUsed = preferences?.dictionary(forKey: "tabUsed") as? [String: Double] ?? [:]
+        // Install persistence only once all saved values have been loaded.
+        defaults = preferences
     }
 
     /// Re-runs `lemon-money` unless the numbers are fresh (under 4 hours old) or a refresh is forced. The command takes seconds, so the overlay
@@ -116,8 +148,8 @@ final class Store: ObservableObject {
                 guard let summary else { return }
                 self.lemon = summary
                 self.lemonUpdated = Date()
-                Store.defaults?.set(data, forKey: "lemonCache")
-                Store.defaults?.set(self.lemonUpdated, forKey: "lemonUpdated")
+                self.defaults?.set(data, forKey: "lemonCache")
+                self.defaults?.set(self.lemonUpdated, forKey: "lemonUpdated")
             }
         }
     }
@@ -129,61 +161,131 @@ final class Store: ObservableObject {
         NSWorkspace.shared.open(url)
     }
 
-    private static func loadScenes() -> [Scene] {
-        guard let data = defaults?.data(forKey: "scenes") else { return [] }
-        return (try? JSONDecoder().decode([Scene].self, from: data)) ?? []
-    }
-
     // MARK: State
 
-    func apply(_ snapshot: Snapshot) {
+    func apply(_ snapshot: Snapshot, capture: Bool = true) {
+        let switched = snapshot.session != snap.session
+        if !switched, let incoming = snapshot.revision,
+           incoming < max(snap.revision ?? 0, lastEventRevision ?? 0) { return }
+        let commandsChanged = switched || snapshot.modes != modes || snapshot.supportsGroups != snap.supportsGroups
+        let changedDesk = snapshot.desks?.active != snap.desks?.active
+        if switched { lastEventRevision = nil }
+        if switched || changedDesk {
+            switchingDesk = nil
+            pending = nil
+            hints = [:]
+            marked = []
+            recent = []
+            undoStack = []
+            canUndo = false
+            flash = nil
+            status = nil
+            inputSelected = false
+            thumbnails = [:]
+            frames = [:]
+            showToken += 1
+        }
         let ids = Set(snapshot.windows.map(\.id))
-        let windowsChanged = ids != Set(snap.windows.map(\.id))
+        let previous = Dictionary(uniqueKeysWithValues: snap.windows.map { ($0.id, $0.nativeId) })
+        let changed = snapshot.windows.filter { previous[$0.id] != .some($0.nativeId) }
+        let windowsChanged = switched || changedDesk || !changed.isEmpty || snapshot.windows.count != previous.count
         if snapshot != snap { snap = snapshot }
         if let focused = snapshot.focusedWindowId { noteFocus(focused) }
         if windowsChanged {
             recent.removeAll { !ids.contains($0) }
             if !marked.isSubset(of: ids) { marked.formIntersection(ids) }
-            refreshThumbnails()
+            let stale = Set(changed.map(\.id))
+            thumbnails = thumbnails.filter { ids.contains($0.key) && !stale.contains($0.key) }
+            if capture { refreshThumbnails() }
         }
-        if groups.isEmpty || snapshot.modes != modes {
+        if groups.isEmpty || commandsChanged {
             modes = snapshot.modes
             rebuildCommands()
         }
+        didSelect?(snapshot.session)
+    }
+
+    /// Ignore actions from a context menu still tracking a previous manager's window.
+    func withSession(_ session: ManagerSession, _ action: () -> Void) {
+        guard snap.session == session else { return }
+        action()
+    }
+
+    var groupCommands: [Command] { snap.supportsGroups ? Catalog.groupCommands : [] }
+
+    func shortcut(for command: Command) -> String? {
+        guard let key = command.key, keyMap[key]?.id == command.id else { return nil }
+        return key.label
     }
 
     private func rebuildCommands() {
-        groups = Catalog.groups(modes: modes, custom: config.commands ?? [])
+        groups = Catalog.groups(modes: modes, managerName: snap.session?.name ?? "Manager",
+                                custom: config.commands ?? [])
         keyMap = [:]
-        for command in groups.flatMap(\.commands) {
+        // Lay down built-ins first, preserving the user's custom-key precedence.
+        for command in Catalog.sceneCommands + groupCommands + groups.flatMap(\.commands) {
             if let key = command.key { keyMap[key] = command }
         }
     }
 
-    /// Called each time the overlay opens.
-    func prepareForShow(_ snapshot: Snapshot) {
+    /// Keep a warm AeroSpace overview visible during its slow title query, only after a fresh
+    /// ownership probe. The preview is read-only. Airframe supplies a single complete snapshot.
+    func open(preview: @escaping (Snapshot) -> Void, completion: @escaping (Snapshot) -> Void) {
+        openSequence += 1
+        let request = openSequence
+        work.async { [client, interactive] in
+            let (loaded, problem) = interactive ? Config.load() : (Config(), nil)
+            let snapshot = client.fetch(hideBackgroundTabs: loaded.hideBackgroundTabs != false) { session in
+                guard case .aerospace = session else { return }
+                DispatchQueue.main.async {
+                    guard request == self.openSequence, session == self.snap.session, !self.snap.monitors.isEmpty else { return }
+                    self.awaitingSnapshot = true
+                    self.resetForShow()
+                    preview(self.snap)
+                }
+            }
+            DispatchQueue.main.async {
+                guard request == self.openSequence else { return }
+                self.awaitingSnapshot = false
+                self.prepareForShow(snapshot, config: loaded, problem: problem)
+                completion(self.snap)
+            }
+        }
+    }
+
+    func cancelOpen() {
+        openSequence += 1
+        awaitingSnapshot = false
+    }
+
+    private func resetForShow() {
         pending = nil
         status = nil
         flash = nil
         hints = [:]
         marked = []
         browserMode = false
+        tabBrowser = nil
         tabQuery = ""
         tabIndex = 0
         inputSelected = false
-        let (loaded, problem) = Config.load()
-        Aero.hidesBackgroundTabs = loaded.hideBackgroundTabs != false
+    }
+
+    /// Called each time the overlay opens.
+    func prepareForShow(_ snapshot: Snapshot, config loaded: Config, problem: String? = nil) {
+        resetForShow()
         if loaded != config || groups.isEmpty {
             config = loaded
             rebuildCommands()
         }
-        apply(snapshot)
+        apply(snapshot, capture: false)
+        guard interactive else { return }
         if let problem { status = Status(command: "config", error: problem) }
         refreshThumbnails()
         refreshBadges()
         refreshLemon()
         // Once browser mode has worked (so the permission exists), keep harvesting previews of active tabs.
-        if Store.harvestsTabs, Store.defaults?.bool(forKey: "browserUsed") == true { loadTabs() }
+        if Store.harvestsTabs, self.defaults?.bool(forKey: "browserUsed") == true { loadTabs() }
         showToken += 1
     }
 
@@ -204,7 +306,7 @@ final class Store: ObservableObject {
     /// Called by the window controller once the panel is on screen (and by the view when it is rebuilt):
     /// scroll the focused workspace into view, then park the pointer on its first window.
     func revealFocused() {
-        guard !browserMode else { return }
+        guard !browserMode, !awaitingSnapshot else { return }
         let token = showToken
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.parkCursor(token: token) }
     }
@@ -212,7 +314,7 @@ final class Store: ObservableObject {
     /// Scrolls the target into view and puts the pointer on it. The tile's frame may arrive a little late
     /// (cards are built lazily, and the panel may just have changed monitor), so this looks a few times.
     private func parkCursor(token: Int, attempt: Int = 0, last: CGRect? = nil, settled: Int = 0) {
-        guard token == showToken, config.moveMouse != false, !browserMode, attempt < 12 else { return }
+        guard token == showToken, !awaitingSnapshot, config.moveMouse != false, !browserMode, attempt < 12 else { return }
         var frame: CGRect?
         if let key = cursorTargetKey, let content = frames[key] {
             frame = reveal(content)
@@ -232,11 +334,33 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Subscription bursts and a simultaneous legacy poll need at most one follow-up read.
     func refresh() {
-        work.async {
-            let snapshot = Aero.fetch()
-            DispatchQueue.main.async { self.apply(snapshot) }
+        guard !refreshing else { refreshAgain = true; return }
+        refreshing = true
+        let hide = config.hideBackgroundTabs != false
+        work.async { [client] in
+            let snapshot = client.fetch(hideBackgroundTabs: hide)
+            DispatchQueue.main.async {
+                self.apply(snapshot)
+                self.refreshing = false
+                if self.refreshAgain {
+                    self.refreshAgain = false
+                    self.refresh()
+                }
+            }
         }
+    }
+
+    func receive(_ event: ManagerEvent, from session: ManagerSession, visible: Bool) {
+        guard session == snap.session, event.belongs(to: session) else { return }
+        if let revision = event.revision {
+            guard revision > max(lastEventRevision ?? 0, snap.revision ?? 0) else { return }
+            lastEventRevision = revision
+        }
+        if let id = event.windowId.flatMap(Int.init(exactly:)) { noteFocus(id) }
+        // While hidden we only need MRU order. Opening always reads the complete current state.
+        if visible { refresh() }
     }
 
     func refreshBadges() {
@@ -262,7 +386,7 @@ final class Store: ObservableObject {
         let running = NSWorkspace.shared.runningApplications
             .first { $0.bundleIdentifier?.hasPrefix(SparkMail.bundlePrefix) == true }
         if let running { running.activate() } else {
-            let process = Process()
+            let process = CompanionRuntime.current.childProcess()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
             process.arguments = ["-a", "Spark Mail"]
             try? process.run()
@@ -271,31 +395,57 @@ final class Store: ObservableObject {
 
     /// Re-captures previews for all known windows. Calls made while a capture runs are coalesced into one more.
     func refreshThumbnails() {
+        guard interactive, let session = snap.session else { return }
         previewsEnabled = Thumbnails.permitted
         guard previewsEnabled else { return }
         if capturing { captureAgain = true; return }
         capturing = true
-        // Capture by macOS window id, store under AeroSpace's id (which is what the views know).
-        let byNative = Dictionary(snap.windows.map { ($0.nativeId, $0.id) }, uniquingKeysWith: { first, _ in first })
+        let pairs = snap.windows.compactMap { window -> (Int, Int)? in
+            guard let native = window.nativeId, native > 0 else { return nil }
+            return (native, window.id)
+        }
+        let byNative = Dictionary(pairs, uniquingKeysWith: { first, _ in first })
         Task {
+            defer {
+                self.capturing = false
+                if self.captureAgain {
+                    self.captureAgain = false
+                    self.refreshThumbnails()
+                }
+            }
             let images = await Thumbnails.capture(ids: Set(byNative.keys))
-            let current = Set(self.snap.windows.map(\.id))
-            var next = self.thumbnails.filter { current.contains($0.key) }
+            guard self.snap.session == session else { return }
+            let current = Dictionary(uniqueKeysWithValues: self.snap.windows.map { ($0.id, $0.nativeId) })
+            var next = self.thumbnails
             for (nativeId, image) in images {
-                guard let id = byNative[nativeId] else { continue }
+                guard let id = byNative[nativeId], current[id] == nativeId else { continue }
                 next[id] = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
             }
             self.thumbnails = next
             self.harvestTabPreviews()
-            self.capturing = false
-            if self.captureAgain {
-                self.captureAgain = false
-                self.refreshThumbnails()
-            }
         }
     }
 
     // MARK: Running commands
+
+    var showsDeskShortcuts: Bool {
+        keyMap[Key("[", .ctrl)] == nil && keyMap[Key("]", .ctrl)] == nil
+    }
+
+    func selectDesk(_ name: String, from picker: DeskPickerState) {
+        guard picker == DeskPickerState(snap), picker.canSelect(name), switchingDesk == nil,
+              !awaitingSnapshot, !browserMode else { return }
+        execMany([["desk", "select", name]], label: "Desk · \(name)", undoable: false, selectingDesk: name)
+    }
+
+    func moveLayout(_ move: WorkspaceLayoutMove, undoing: Bool = false) {
+        guard move.isCurrent(in: snap), move.revision >= (lastEventRevision ?? 0) else {
+            status = Status(command: "Move layout", error: "The workspace changed. Choose a destination again.")
+            return
+        }
+        let label = (undoing ? "Undo layout move" : "Move layout") + " · \(move.source) → \(move.destination)"
+        execMany([move.command], label: label, undoable: !undoing, layoutMove: move)
+    }
 
     func exec(_ args: [String], closes: Bool = false, flash id: String? = nil, inverse: [[String]]? = nil) {
         execMany([args], closes: closes, flash: id, inverse: inverse)
@@ -303,43 +453,53 @@ final class Store: ObservableObject {
 
     /// Runs commands in order as one step: one status line, one undo entry.
     func execMany(_ commands: [[String]], label: String? = nil, closes: Bool = false, flash id: String? = nil,
-                  inverse: [[String]]? = nil, undoable: Bool = true) {
-        guard !commands.isEmpty else { return }
+                  inverse: [[String]]? = nil, undoable: Bool = true, selectingDesk: String? = nil,
+                  layoutMove: WorkspaceLayoutMove? = nil) {
+        guard !awaitingSnapshot, switchingDesk == nil, !commands.isEmpty,
+              commands.allSatisfy({ !$0.isEmpty }), let session = snap.session else { return }
+        if let selectingDesk { switchingDesk = selectingDesk }
         if closes { close() }
         if let id { flashCommand(id) }
         let before = snap
-        work.async {
-            var failure: String?
-            for args in commands {
-                let result = Aero.run(args)
-                if !result.ok, failure == nil {
-                    failure = result.err.isEmpty ? "exit \(result.status)" : result.err
-                }
-            }
-            let after = Aero.fetch()
+        let hide = config.hideBackgroundTabs != false
+        work.async { [client] in
+            let revision = layoutMove?.revision ??
+                (selectingDesk != nil && before.capabilities.contains("expected-revision") ? before.revision : nil)
+            let result = client.execute(commands, on: session, expectedRevision: revision)
+            let after = client.fetch(hideBackgroundTabs: hide)
             DispatchQueue.main.async {
-                let first = "aerospace " + commands[0].joined(separator: " ")
-                self.status = Status(
-                    command: label ?? (commands.count > 1 ? "\(first)  (+\(commands.count - 1) more)" : first),
-                    error: failure
-                )
-                if undoable, !closes {
-                    let undo = inverse ?? Self.inverse(of: commands, before: before, after: after)
-                    if !undo.isEmpty {
-                        self.undoStack.append(undo)
-                        if self.undoStack.count > 40 { self.undoStack.removeFirst() }
-                        self.canUndo = true
-                    }
-                }
+                guard self.snap.session == session else { return }
+                if let selectingDesk, self.switchingDesk == selectingDesk { self.switchingDesk = nil }
                 self.apply(after)
-                // Give the windows a moment to settle in their new frames before re-capturing.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.refreshThumbnails() }
+                guard after.session == session else { return }
+                if selectingDesk == nil, before.desks?.active != self.snap.desks?.active { return }
+                let first = "\(session.name.lowercased()) " + commands[0].joined(separator: " ")
+                let success = label ?? (commands.count > 1 ? "\(first)  (+\(commands.count - 1) more)" : first)
+                let summary = result.error == nil || selectingDesk != nil || layoutMove != nil
+                    ? success : "\(result.completed)/\(commands.count) completed"
+                self.status = Status(command: summary, error: result.error)
+                if result.error == nil, undoable, !closes {
+                    if let layoutMove {
+                        self.undoStack.append(.layout(layoutMove))
+                    } else {
+                        let undo = inverse ?? Self.inverse(of: commands, before: before, after: after)
+                        if !undo.isEmpty { self.undoStack.append(.commands(undo)) }
+                    }
+                    if self.undoStack.count > 40 { self.undoStack.removeFirst() }
+                    self.canUndo = !self.undoStack.isEmpty
+                }
+                // Give windows time to settle before re-capturing, without crossing a handoff.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    if self.snap.session == session { self.refreshThumbnails() }
+                }
             }
         }
     }
 
     /// Works out how to reverse a step by comparing the state before and after it.
-    private static func inverse(of commands: [[String]], before: Snapshot, after: Snapshot) -> [[String]] {
+    static func inverse(of commands: [[String]], before: Snapshot, after: Snapshot) -> [[String]] {
+        guard before.session != nil, before.session == after.session,
+              !commands.contains(where: { $0.first == "move-workspace" }) else { return [] }
         var undo: [[String]] = []
         let old = Dictionary(uniqueKeysWithValues: before.windows.map { ($0.id, $0) })
         for window in after.windows {
@@ -352,6 +512,14 @@ final class Store: ObservableObject {
                was.monitorId != workspace.monitorId,
                let monitor = before.monitors.first(where: { $0.id == was.monitorId }) {
                 undo.append(["move-workspace-to-monitor", "--workspace", workspace.name, monitor.name])
+            }
+        }
+        if commands.first?.first == "group-zoom" {
+            for was in before.workspaces {
+                guard let now = after.workspaces.first(where: { $0.name == was.name }), was.zoomed != now.zoomed,
+                      let active = was.activeGroup, was.groups.indices.contains(active) else { continue }
+                let target = was.groups[active].recent
+                undo.append(["group-zoom", was.zoomed ? "on" : "off", "--window-id", String(target)])
             }
         }
         if commands.count == 1, commands[0].first == "layout", let window = before.focusedWindow,
@@ -369,12 +537,22 @@ final class Store: ObservableObject {
     }
 
     func undo() {
-        guard let commands = undoStack.popLast() else {
+        guard !awaitingSnapshot, switchingDesk == nil else { return }
+        guard let step = undoStack.popLast() else {
             status = Status(command: "undo", error: "nothing to undo")
             return
         }
         canUndo = !undoStack.isEmpty
-        execMany(commands, label: "undo: aerospace " + commands[0].joined(separator: " "), undoable: false)
+        switch step {
+        case .commands(let commands):
+            execMany(commands, label: "Undo · " + commands[0].joined(separator: " "), undoable: false)
+        case .layout(let move):
+            guard let reverse = move.reversed(in: snap) else {
+                status = Status(command: "Undo layout move", error: "The layout changed or the original workspace is occupied.")
+                return
+            }
+            moveLayout(reverse, undoing: true)
+        }
     }
 
     func perform(_ command: Command) {
@@ -427,7 +605,7 @@ final class Store: ObservableObject {
 
     private func runShell(_ script: String, closes: Bool) {
         if closes { close() }
-        let process = Process()
+        let process = CompanionRuntime.current.childProcess()
         process.executableURL = URL(fileURLWithPath: "/bin/bash")
         process.arguments = ["-c", script]
         process.standardInput = FileHandle.nullDevice
@@ -444,7 +622,24 @@ final class Store: ObservableObject {
     // MARK: Mouse actions
 
     func goTo(workspace: String) { exec(["workspace", workspace], closes: true) }
-    func focus(window: AWindow) { exec(["focus", "--window-id", String(window.id)], closes: true) }
+    func focus(window: AWindow) {
+        guard window.session == snap.session else { return }
+        exec(["focus", "--window-id", String(window.id)], closes: true)
+    }
+
+    /// The group index is presentation-only. Target the current logical window ID on the server.
+    func zoom(window: AWindow, restore: Bool) {
+        guard snap.supportsGroups, window.session == snap.session,
+              snap.windows.contains(where: { $0.id == window.id && $0.workspace == window.workspace }) else { return }
+        exec(["group-zoom", restore ? "off" : "on", "--window-id", String(window.id)])
+    }
+
+    func drop(_ token: String, on workspace: AWorkspace) -> Bool {
+        guard workspace.session == snap.session, let window = snap.windows.first(where: { $0.dragToken == token })
+        else { return false }
+        move(windowId: window.id, to: workspace.name)
+        return true
+    }
 
     /// Moves a window to a workspace. Dragging one selected window carries the whole selection.
     func move(windowId: Int, to workspace: String) {
@@ -533,6 +728,7 @@ final class Store: ObservableObject {
     // MARK: Scenes and tidy
 
     func saveScene(named name: String) {
+        guard !awaitingSnapshot, snap.session != nil else { return }
         let scene = Scene(name: name, snapshot: snap)
         if let index = scenes.firstIndex(where: { $0.name.lowercased() == name.lowercased() }) {
             scenes[index] = scene
@@ -543,11 +739,13 @@ final class Store: ObservableObject {
     }
 
     func restore(_ scene: Scene) {
-        let commands = scene.restoreCommands(in: snap)
-        if commands.isEmpty {
-            status = Status(command: "scene \"\(scene.name)\": everything is already in place", error: nil)
+        guard !awaitingSnapshot, snap.session != nil else { return }
+        let plan = scene.plan(in: snap)
+        if plan.commands.isEmpty {
+            let note = plan.skipped.isEmpty ? "Everything is in place" : "No windows moved"
+            status = Status(command: "\(scene.name) · \(note)\(plan.skipped)", error: nil)
         } else {
-            execMany(commands, label: "scene \"\(scene.name)\": moved \(commands.count) windows")
+            execMany(plan.commands, label: "\(scene.name) · moved \(plan.commands.count)\(plan.skipped)")
         }
     }
 
@@ -555,15 +753,17 @@ final class Store: ObservableObject {
 
     /// Sends every window back to the workspace its `on-window-detected` rule assigns.
     private func tidy() {
-        let windows = snap.windows
-        work.async {
-            let rules = HomeRule.load()
-            let commands = windows.compactMap { window -> [String]? in
+        guard let session = snap.session else { return }
+        let snapshot = snap
+        work.async { [client] in
+            let rules = client.homeRules(for: snapshot)
+            let commands = snapshot.windows.compactMap { window -> [String]? in
                 guard let rule = rules.first(where: { $0.matches(window) }), rule.workspace != window.workspace
                 else { return nil }
                 return ["move-node-to-workspace", "--window-id", String(window.id), rule.workspace]
             }
             DispatchQueue.main.async {
+                guard self.snap.session == session else { return }
                 if rules.isEmpty {
                     self.status = Status(command: "tidy", error: "no on-window-detected rules with a workspace found")
                 } else if commands.isEmpty {
@@ -586,7 +786,7 @@ final class Store: ObservableObject {
             return
         }
         close()
-        let process = Process()
+        let process = CompanionRuntime.current.childProcess()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         var arguments = app.bundleId.map { ["-b", $0] } ?? ["-a", app.name]
         if let extra = app.args, !extra.isEmpty { arguments += ["--args"] + extra }
@@ -601,30 +801,37 @@ final class Store: ObservableObject {
     func toggleBrowserMode() {
         browserMode.toggle()
         inputSelected = false
+        tabBrowser = nil
         tabQuery = ""
         tabIndex = 0
         if browserMode { loadTabs() }
     }
 
     func loadTabs() {
+        guard interactive else { return }
+        tabRequest += 1
+        let request = tabRequest
         tabsLoading = true
         let extra = config.browsers ?? [:]
         DispatchQueue.global(qos: .userInitiated).async {
             let (tabs, problem) = Browsers.fetch(extra: extra)
             DispatchQueue.main.async {
+                guard request == self.tabRequest else { return }
                 self.tabsLoading = false
                 self.tabs = tabs
+                if let browser = self.tabBrowser, !tabs.contains(where: { $0.bundleId == browser }) {
+                    self.tabBrowser = nil
+                }
                 self.tabsProblem = problem
                 self.tabIndex = min(self.tabIndex, max(0, self.filteredTabs.count - 1))
-                if !tabs.isEmpty { Store.defaults?.set(true, forKey: "browserUsed") }
+                if !tabs.isEmpty { self.defaults?.set(true, forKey: "browserUsed") }
                 self.noteTabUsage(tabs.filter(\.active).map { ($0.bundleId, $0.windowKey, $0.url) })
                 // Forget tabs that are no longer open (only a full listing can tell).
                 if problem == nil {
-                    let open = Set(tabs.map(\.url))
-                    let kept = self.tabUsed.filter { open.contains($0.key) }
-                    if kept.count != self.tabUsed.count {
+                    let kept = Self.openTabUsage(self.tabUsed, tabs: tabs)
+                    if kept != self.tabUsed {
                         self.tabUsed = kept
-                        Store.defaults?.set(kept, forKey: "tabUsed")
+                        self.defaults?.set(kept, forKey: "tabUsed")
                     }
                 }
                 self.harvestTabPreviews()
@@ -632,21 +839,45 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Legacy history used URLs alone. Retain a timestamp only when its browser is unambiguous.
+    static func openTabUsage(_ history: [String: Double], tabs: [BrowserTab]) -> [String: Double] {
+        var result: [String: Double] = [:]
+        for (url, group) in Dictionary(grouping: tabs, by: \.url) where !url.isEmpty {
+            let keys = Set(group.map(\.usageKey))
+            for key in keys {
+                result[key] = history[key] ?? (keys.count == 1 ? history[url] : nil)
+            }
+        }
+        return result
+    }
+
+    var tabSources: [BrowserTab] {
+        var seen = Set<String>()
+        return tabs.filter { seen.insert($0.bundleId).inserted }
+    }
+
+    func filterBrowser(_ bundleID: String?) {
+        tabBrowser = bundleID
+        tabIndex = 0
+    }
+
     /// Tabs matching the filter: recently used ones first (most recent first), then the rest in the
     /// browsers' own window and tab order.
     var filteredTabs: [BrowserTab] {
         let tokens = tabQuery.lowercased().split(separator: " ")
-        let matching = tokens.isEmpty ? tabs : tabs.filter { tab in
+        let matching = tabs.filter { tab in
+            if let tabBrowser, tab.bundleId != tabBrowser { return false }
+            if tokens.isEmpty { return true }
             let haystack = (tab.title + " " + tab.url + " " + tab.app).lowercased()
             return tokens.allSatisfy { haystack.contains($0) }
         }
-        let recent = matching.filter { tabUsed[$0.url] != nil }
-            .sorted { (tabUsed[$0.url] ?? 0) > (tabUsed[$1.url] ?? 0) }
-        return recent + matching.filter { tabUsed[$0.url] == nil }
+        let recent = matching.filter { tabUsed[$0.usageKey] != nil }
+            .sorted { (tabUsed[$0.usageKey] ?? 0) > (tabUsed[$1.usageKey] ?? 0) }
+        return recent + matching.filter { tabUsed[$0.usageKey] == nil }
     }
 
     /// Section a tab is listed under: "recent", or its browser window.
-    func tabSection(_ tab: BrowserTab) -> String { tabUsed[tab.url] != nil ? "recent" : tab.windowKey }
+    func tabSection(_ tab: BrowserTab) -> String { tabUsed[tab.usageKey] != nil ? "recent" : tab.windowKey }
 
     /// Browsers do not expose when a tab was last used, so this is observed: a tab counts as used when
     /// it is the active tab of the frontmost browser window, or when a window's active tab has changed
@@ -659,13 +890,14 @@ final class Store: ObservableObject {
         var frontWindowSeen = Set<String>()
         for tab in active where !tab.url.isEmpty {
             let isFrontWindow = frontWindowSeen.insert(tab.bundleId).inserted
-            if let previous = lastActiveTab[tab.windowKey], previous != tab.url { used[tab.url] = now }
-            if isFrontWindow, tab.bundleId == front { used[tab.url] = now }
+            let key = BrowserTab.usageKey(bundleId: tab.bundleId, url: tab.url)
+            if let previous = lastActiveTab[tab.windowKey], previous != tab.url { used[key] = now }
+            if isFrontWindow, tab.bundleId == front { used[key] = now }
             lastActiveTab[tab.windowKey] = tab.url
         }
         if used != tabUsed {
             tabUsed = used
-            Store.defaults?.set(used, forKey: "tabUsed")
+            self.defaults?.set(used, forKey: "tabUsed")
         }
     }
 
@@ -673,7 +905,7 @@ final class Store: ObservableObject {
     /// being used), asks that one browser for just its active tabs, and only once browser mode has been
     /// used (so the permission exists).
     func trackTabs() {
-        guard Store.harvestsTabs, !browserMode, Store.defaults?.bool(forKey: "browserUsed") == true,
+        guard interactive, Store.harvestsTabs, !browserMode, self.defaults?.bool(forKey: "browserUsed") == true,
               let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
               let browser = Browsers.running(extra: config.browsers ?? [:]).first(where: { $0.bundleId == front })
         else { return }
@@ -688,50 +920,67 @@ final class Store: ObservableObject {
         return tabs.indices.contains(tabIndex) ? tabs[tabIndex] : nil
     }
 
-    /// The AeroSpace window showing this tab's browser window, if it can be identified.
-    private func window(for tab: BrowserTab, activeTitle: String?) -> AWindow? {
-        let candidates = snap.windows.filter { $0.bundleId == tab.bundleId }
-        if let exact = candidates.first(where: { String($0.nativeId) == tab.windowId }) { return exact }
-        guard let title = activeTitle, !title.isEmpty else { return nil }
-        let matches = candidates.filter { $0.title.hasPrefix(title) }
-        return matches.count == 1 ? matches[0] : nil
-    }
-
     /// A browser window's preview is a picture of its active tab; remember it under that tab's URL.
     private func harvestTabPreviews() {
         guard !tabs.isEmpty, !thumbnails.isEmpty else { return }
         var next = tabPreviews
         for tab in tabs where tab.active && !tab.url.isEmpty {
-            if let window = window(for: tab, activeTitle: tab.title), let image = thumbnails[window.id] {
-                next[tab.url] = image
+            if let window = snap.browserWindow(for: tab, activeTitle: tab.title), let image = thumbnails[window.id] {
+                next[tab.usageKey] = image
             }
         }
-        if next.count > 400 { next = next.filter { url, _ in tabs.contains { $0.url == url } } }
+        if next.count > 400 {
+            let keys = Set(tabs.map(\.usageKey))
+            next = next.filter { keys.contains($0.key) }
+        }
         tabPreviews = next
     }
 
     func activate(_ tab: BrowserTab) {
-        if !tab.url.isEmpty {
-            tabUsed[tab.url] = Date().timeIntervalSince1970
-            Store.defaults?.set(tabUsed, forKey: "tabUsed")
-            lastActiveTab[tab.windowKey] = tab.url
-        }
-        close()
-        work.async {
-            Browsers.activate(tab)
-            // The browser raised the window itself; also tell AeroSpace so the workspace follows reliably.
-            let snapshot = Aero.fetch()
-            let candidates = snapshot.windows.filter { $0.bundleId == tab.bundleId }
-            let target = candidates.first { String($0.nativeId) == tab.windowId }
-                ?? candidates.first { !tab.title.isEmpty && $0.title.hasPrefix(tab.title) }
-            if let target { Aero.run(["focus", "--window-id", String(target.id)]) }
+        guard interactive, !tabActionPending else { return }
+        tabActionPending = true
+        let sequence = openSequence
+        let session = snap.session
+        let desk = snap.desks?.active
+        let hide = config.hideBackgroundTabs != false
+        let previousTitle = tabs.first { $0.windowKey == tab.windowKey && $0.active }?.title
+        let previous = snap.browserWindow(for: tab, activeTitle: previousTitle)
+        work.async { [client] in
+            let activated = Browsers.activate(tab)
+            DispatchQueue.main.async {
+                self.tabActionPending = false
+                guard self.openSequence == sequence else { return }
+                guard activated else {
+                    self.tabsProblem = "Couldn’t open that \(tab.app) tab. Reload the tab list with ⌘R."
+                    return
+                }
+                if !tab.url.isEmpty {
+                    self.tabUsed[tab.usageKey] = Date().timeIntervalSince1970
+                    self.defaults?.set(self.tabUsed, forKey: "tabUsed")
+                    self.lastActiveTab[tab.windowKey] = tab.url
+                }
+                self.close()
+            }
+            // Browser mode also works offline. Only ask the original manager to follow the tab.
+            guard activated, let session else { return }
+            let snapshot = client.fetch(hideBackgroundTabs: hide)
+            guard snapshot.session == session, snapshot.desks?.active == desk,
+                  let target = snapshot.activatedBrowserWindow(for: tab, previous: previous) else { return }
+            let revision = snapshot.capabilities.contains("expected-revision") ? snapshot.revision : nil
+            _ = client.execute([["focus", "--window-id", String(target.id)]], on: session, expectedRevision: revision)
         }
     }
 
     func closeTab(_ tab: BrowserTab) {
+        guard interactive, !tabActionPending else { return }
+        tabActionPending = true
         DispatchQueue.global(qos: .userInitiated).async {
-            Browsers.close(tab)
-            DispatchQueue.main.async { self.loadTabs() }
+            let closed = Browsers.close(tab)
+            DispatchQueue.main.async {
+                self.tabActionPending = false
+                if closed { self.loadTabs() }
+                else { self.tabsProblem = "Couldn’t close that \(tab.app) tab. Reload the tab list with ⌘R." }
+            }
         }
     }
 
@@ -746,7 +995,9 @@ final class Store: ObservableObject {
         switch event.keyCode {
         case 53:
             // Esc clears the filter first, then returns to the workspace view.
-            if tabQuery.isEmpty { browserMode = false } else { tabQuery = ""; tabIndex = 0 }
+            if !tabQuery.isEmpty { tabQuery = ""; tabIndex = 0 }
+            else if tabBrowser != nil { filterBrowser(nil) }
+            else { browserMode = false }
         case 36, 76: if let tab = selectedTab { activate(tab) }
         case 123: moveTabSelection(-1)
         case 124: moveTabSelection(1)
@@ -932,6 +1183,10 @@ final class Store: ObservableObject {
     func handleKey(_ event: NSEvent) {
         let mods = Mods(event.modifierFlags)
         let code = event.keyCode
+        if awaitingSnapshot {
+            if code == 53 || code == 36 || code == 76 { close() }
+            return
+        }
 
         if var pending {
             if code == 53 { endPending(); return }
@@ -994,6 +1249,23 @@ final class Store: ObservableObject {
         default: name = event.characters(byApplyingModifiers: [])?.lowercased() ?? ""
         }
 
+        handleShortcut(Key(name, mods))
+    }
+
+    func handleShortcut(_ key: Key) {
+        guard !awaitingSnapshot, switchingDesk == nil else { return }
+        var name = key.name
+        let mods = key.mods
+        if snap.session == nil {
+            if name == "r", mods == .cmd { refresh() }
+            if name == "b", mods == .shift { toggleBrowserMode() }
+            return
+        }
+        if mods == .ctrl, (name == "[" || name == "]"), keyMap[key] == nil,
+           let picker = DeskPickerState(snap), let target = picker.adjacent(step: name == "[" ? -1 : 1) {
+            selectDesk(target, from: picker)
+            return
+        }
         if name == "space", mods.isEmpty {
             begin(.launch)
             return

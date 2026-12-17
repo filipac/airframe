@@ -13,9 +13,14 @@ struct BrowserTab: Identifiable, Equatable {
     let title: String
     let url: String
     let active: Bool
+    /// Chromium and Ardia expose stable tab IDs. Positions can change while the overlay is open.
+    var scriptId: String? = nil
 
-    var id: String { "\(bundleId)|\(windowId)|\(index)" }
+    var id: String { "\(windowKey)|\(scriptId.map { "tab:\($0)" } ?? "index:\(index)")" }
     var windowKey: String { "\(bundleId)|\(windowId)" }
+    var usageKey: String { Self.usageKey(bundleId: bundleId, url: url) }
+    static func usageKey(bundleId: String, url: String) -> String { "\(bundleId)|\(url)" }
+    var displayTitle: String { title.isEmpty ? (url.isEmpty ? "New tab" : url) : title }
 
     var host: String {
         guard let host = URL(string: url)?.host else { return url }
@@ -27,13 +32,14 @@ struct BrowserTab: Identifiable, Equatable {
 /// Needs the Automation permission per browser; macOS asks the first time a browser is queried.
 enum Browsers {
     enum Kind: String {
-        case safari, chromium
+        case safari, chromium, ardia
     }
 
     static let known: [String: Kind] = [
         "com.apple.Safari": .safari,
         "com.apple.SafariTechnologyPreview": .safari,
         "net.imput.helium": .chromium,
+        "com.ardia.browser": .ardia,
         "com.google.Chrome": .chromium,
         "com.google.Chrome.canary": .chromium,
         "org.chromium.Chromium": .chromium,
@@ -43,29 +49,49 @@ enum Browsers {
         "company.thebrowser.Browser": .chromium,
     ]
 
-    private static let listScript = """
+    static let listScript = """
     function run(argv) {
       var app = Application(argv[0]), safari = argv[1] === 'safari', out = [];
-      var wins = app.windows();
+      if (!app.running()) return '[]';
+      var wins = app.windows(), failure = null;
       for (var i = 0; i < wins.length; i++) {
         try {
           var w = wins[i], tabs = w.tabs;
-          var urls = tabs.url();
-          if (!urls || urls.length === 0) continue;
-          var titles = safari ? tabs.name() : tabs.title();
-          var active = safari ? w.currentTab().index() : w.activeTabIndex();
+          var urls = [], titles = [], ids = [], active = 0;
+          try {
+            urls = tabs.url();
+            titles = safari ? tabs.name() : tabs.title();
+            if (!Array.isArray(urls) || !Array.isArray(titles)) throw Error('Read individual tabs');
+            if (!safari) { try { ids = tabs.id().map(String); } catch (e) {} }
+          } catch (e) {
+            // Some scripting bridges only implement individual property reads.
+            var items = tabs();
+            urls = []; titles = []; ids = [];
+            for (var t = 0; t < items.length; t++) {
+              urls.push(items[t].url() || '');
+              titles.push((safari ? items[t].name() : items[t].title()) || '');
+              if (!safari) { try { ids[t] = String(items[t].id()); } catch (e) {} }
+            }
+          }
+          if (!urls.length) continue;
+          if (argv[1] === 'ardia') {
+            try { active = ids.indexOf(String(w.activeTab().id())) + 1; } catch (e) {}
+          }
+          if (!active) active = safari ? w.currentTab().index() : w.activeTabIndex();
           var name = '';
           try { name = w.name(); } catch (e) {}
-          out.push({id: String(w.id()), name: name, urls: urls, titles: titles, active: active});
-        } catch (e) {}
+          out.push({id: String(w.id()), name: name, urls: urls, titles: titles, ids: ids, active: active});
+        } catch (e) { failure = e; }
       }
+      if (!out.length && failure) throw failure;
       return JSON.stringify(out);
     }
     """
 
-    private static let activeScript = """
+    static let activeScript = """
     function run(argv) {
       var app = Application(argv[0]), safari = argv[1] === 'safari', out = [];
+      if (!app.running()) return '[]';
       var wins = app.windows();
       for (var i = 0; i < wins.length; i++) {
         try {
@@ -77,23 +103,41 @@ enum Browsers {
     }
     """
 
-    private static let actScript = """
+    static let actScript = """
     function run(argv) {
       var app = Application(argv[0]), safari = argv[1] === 'safari';
+      if (!app.running()) throw Error('Browser closed');
       var wins = app.windows(), w = null, index = parseInt(argv[4]);
       for (var i = 0; i < wins.length; i++) {
         if (String(wins[i].id()) === argv[3]) { w = wins[i]; break; }
       }
-      if (!w) return;
-      if (argv[2] === 'close') { w.tabs[index - 1].close(); return; }
-      if (safari) { w.currentTab = w.tabs[index - 1]; } else { w.activeTabIndex = index; }
-      w.index = 1;
+      if (!w) throw Error('Browser window closed');
+      var tabs = w.tabs();
+      if (argv[5] && (!tabs[index - 1] || String(tabs[index - 1].id()) !== argv[5])) {
+        index = 0;
+        try { index = w.tabs.id().map(String).indexOf(argv[5]) + 1; }
+        catch (e) {
+          for (var t = 0; t < tabs.length; t++) {
+            if (String(tabs[t].id()) === argv[5]) { index = t + 1; break; }
+          }
+        }
+      }
+      if (!index || !tabs[index - 1]) throw Error('Browser tab closed');
+      var tab = tabs[index - 1];
+      if (argv[2] === 'close') { tab.close(); return; }
+      if (argv[1] === 'ardia') {
+        // Ardia's window index is read-only. Its tab command selects and raises the window.
+        tab.focus();
+      } else {
+        if (safari) { w.currentTab = tab; } else { w.activeTabIndex = index; }
+        w.index = 1;
+      }
       app.activate();
     }
     """
 
     private static func osascript(_ source: String, _ arguments: [String]) -> (ok: Bool, out: String, err: String) {
-        let process = Process()
+        let process = CompanionRuntime.current.childProcess()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         process.arguments = ["-l", "JavaScript", "-e", source] + arguments
         let out = Pipe(), err = Pipe()
@@ -108,16 +152,54 @@ enum Browsers {
                 String(decoding: errData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
+    /// Match known bundle IDs first. A locally installed build may use a different ID but
+    /// the same app name. Always send events to the running app's actual bundle identifier.
+    static func kind(bundleId: String, name: String, installedName: String?, extra: [String: String]) -> Kind? {
+        let names = [name, installedName].compactMap { $0 }
+        let configured = extra[bundleId] ?? names.compactMap { extra[$0] }.first
+        let isArdia = bundleId == "com.ardia.browser" || names.contains { $0.lowercased() == "ardia" }
+        if let configured {
+            guard let kind = Kind(rawValue: configured.lowercased()) else { return nil }
+            return isArdia && kind == .chromium ? .ardia : kind
+        }
+        if let kind = known[bundleId] { return kind }
+        if isArdia { return .ardia }
+        return names.contains { $0.lowercased() == "helium" } ? .chromium : nil
+    }
+
     /// Browsers that are running right now. Never launches one.
     static func running(extra: [String: String]) -> [(bundleId: String, name: String, kind: Kind)] {
-        var kinds = known
-        for (bundleId, kind) in extra { kinds[bundleId] = Kind(rawValue: kind.lowercased()) }
         var seen = Set<String>()
         return NSWorkspace.shared.runningApplications.compactMap { app in
-            guard let bundleId = app.bundleIdentifier, let kind = kinds[bundleId], seen.insert(bundleId).inserted
-            else { return nil }
-            return (bundleId, app.localizedName ?? bundleId, kind)
+            guard let bundleId = app.bundleIdentifier, !app.isTerminated else { return nil }
+            let installedName = app.bundleURL?.deletingPathExtension().lastPathComponent
+            let name = app.localizedName ?? installedName ?? bundleId
+            guard let kind = kind(bundleId: bundleId, name: name, installedName: installedName, extra: extra),
+                  seen.insert(bundleId).inserted else { return nil }
+            return (bundleId, name, kind)
         }
+    }
+
+    static func parseTabs(_ windows: [[String: Any]], bundleId: String, name: String, kind: Kind) -> [BrowserTab] {
+        var tabs: [BrowserTab] = []
+        var seen = Set<String>()
+        for window in windows {
+            guard let windowId = window["id"] as? String, !windowId.isEmpty else { continue }
+            let urls = window["urls"] as? [Any] ?? []
+            let titles = window["titles"] as? [Any] ?? []
+            let ids = window["ids"] as? [Any] ?? []
+            let active = window["active"] as? Int ?? 0
+            for (offset, url) in urls.enumerated() {
+                let id = ids.indices.contains(offset) ? ids[offset] as? String : nil
+                let tab = BrowserTab(bundleId: bundleId, app: name, kind: kind, windowId: windowId,
+                                     windowTitle: window["name"] as? String ?? "", index: offset + 1,
+                                     title: (titles.indices.contains(offset) ? titles[offset] as? String : nil) ?? "",
+                                     url: url as? String ?? "", active: offset + 1 == active,
+                                     scriptId: id?.isEmpty == false ? id : nil)
+                if seen.insert(tab.id).inserted { tabs.append(tab) }
+            }
+        }
+        return tabs
     }
 
     /// Every tab of every running browser, plus a message when a browser could not be read.
@@ -133,22 +215,7 @@ enum Browsers {
             var problem: String?
             if result.ok, let data = result.out.data(using: .utf8),
                let windows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] {
-                for window in windows {
-                    let urls = window["urls"] as? [Any] ?? []
-                    let titles = window["titles"] as? [Any] ?? []
-                    let active = window["active"] as? Int ?? 0
-                    for (offset, url) in urls.enumerated() {
-                        tabs.append(BrowserTab(
-                            bundleId: browser.bundleId, app: browser.name, kind: browser.kind,
-                            windowId: window["id"] as? String ?? "",
-                            windowTitle: window["name"] as? String ?? "",
-                            index: offset + 1,
-                            title: (titles.indices.contains(offset) ? titles[offset] as? String : nil) ?? "",
-                            url: url as? String ?? "",
-                            active: offset + 1 == active
-                        ))
-                    }
-                }
+                tabs = parseTabs(windows, bundleId: browser.bundleId, name: browser.name, kind: browser.kind)
             } else if result.err.contains("-1743") || result.err.lowercased().contains("not authorized") {
                 problem = "Allow AeroSpace Companion to control \(browser.name): "
                     + "System Settings → Privacy & Security → Automation"
@@ -174,11 +241,15 @@ enum Browsers {
     /// Makes the tab current, raises its window and brings the browser forward.
     @discardableResult
     static func activate(_ tab: BrowserTab) -> Bool {
-        osascript(actScript, [tab.bundleId, tab.kind.rawValue, "activate", tab.windowId, String(tab.index)]).ok
+        osascript(actScript, actionArguments(for: tab, close: false)).ok
     }
 
     @discardableResult
     static func close(_ tab: BrowserTab) -> Bool {
-        osascript(actScript, [tab.bundleId, tab.kind.rawValue, "close", tab.windowId, String(tab.index)]).ok
+        osascript(actScript, actionArguments(for: tab, close: true)).ok
+    }
+
+    static func actionArguments(for tab: BrowserTab, close: Bool) -> [String] {
+        [tab.bundleId, tab.kind.rawValue, close ? "close" : "activate", tab.windowId, String(tab.index), tab.scriptId ?? ""]
     }
 }
