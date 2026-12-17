@@ -2,7 +2,7 @@
 
 A Swift window manager for macOS, built on [AeroSpace](https://github.com/nikitabobko/AeroSpace). Keep your familiar shortcuts and layouts. Zoom a whole group, bring one window to the center, or switch between independent desks on every display.
 
-[Run the trial](#run-the-trial) · [Shortcuts](#shortcuts) · [Move a layout](#move-a-layout) · [Desks and Spaces](#desks-and-spaces) · [Configuration](#configuration) · [MCP](apps/mcp-server/README.md) · [Next iteration](#next-iteration)
+[Run the trial](#run-the-trial) · [Shortcuts](#shortcuts) · [Window Deck](#window-deck) · [Agent Terminal](#agent-terminal) · [Move a layout](#move-a-layout) · [Desks and Spaces](#desks-and-spaces) · [Configuration](#configuration) · [MCP](apps/mcp-server/README.md) · [Next iteration](#next-iteration)
 
 ![Window Deck showing windows, group and workspace labels, and the button to review windowless apps](docs/window-deck.png)
 
@@ -15,11 +15,12 @@ From this checkout, use the same commands for the first run and after signing ba
 ./scripts/try.sh
 ```
 
-The check validates the signature and config without managing windows. The launcher builds a missing bundle, saves a private inventory of visible window IDs and frames, and opens `dist/Airframe.app` with `--trial`. Trial mode skips login registration and after-startup hooks. It still applies window rules, hotkeys and normal layout changes.
+The check validates the signature and config without managing windows. The launcher builds a missing bundle, checks the candidate, saves the current layout information, and asks the running Airframe and its bundled companion to quit. Once they exit, it opens `dist/Airframe.app` with `--trial`. Trial mode skips login registration and after-startup hooks. It still applies window rules, hotkeys and normal layout changes.
 
 - Allow Airframe under **System Settings → Privacy & Security → Accessibility** if prompted. Airframe refuses to take control while AeroSpace is active.
-- Use the menu bar item to pause or quit. A normal quit brings parked windows back into view. The frame inventory under `~/Library/Application Support/Airframe/Backups` is a diagnostic snapshot. It does not record an application session or a complete layout tree.
-- If a signed update and profile are staged, the launcher checks that the old process has exited before replacing either. Local edits carry forward when they merge cleanly. The previous app and config remain together under `.build/previous-*`. Use the launcher once to activate a staged update before opening the bundle directly.
+- Use the menu bar item to pause or quit. A normal quit brings parked windows back into view. If the previous instance won't exit, the launcher stops without forcing it to quit.
+- The private backups in `~/Library/Application Support/Airframe/Backups` include visible frames and, when available, the active desk snapshot with titles removed. These files help diagnose changes. Restarting a trial can reset workspace assignments and split ratios.
+- When a signed update is staged under `.build/next`, the launcher carries forward local config edits if they merge cleanly and saves the previous app and profile under `.build/previous-*`.
 
 ## Shortcuts
 
@@ -34,11 +35,41 @@ In the [example profile](apps/window-manager/docs/config-examples/airframe.json5
 | **⌥ ⇧ −** and **⌥ ⇧ =** | Shrink or grow the focused window. |
 | **⌥ Return** | Open the companion for workspaces, desks and groups. |
 | **⌥ ⇧ Return** | Find Helium and Ardia tabs. macOS may request Automation access for each browser. |
+| **⌥ + backtick** | Toggle Agent Terminal. Hiding it keeps your shells running. |
 | **Hold ⌥ ⌘** | Show Window Deck. Select with arrows or Tab, then release either modifier. Escape cancels. |
 
 **Center Focus** uses 60% of the usable width and height on large external displays, and 90% on a built-in display or one up to 1920 logical points wide. The original tile, floating frame or zoomed group remains available when you exit.
 
-**Window Deck** reserves no screen space. Its default delay is 100 ms. Set `switcher.placement` to `'right'` for a temporary rail or enable `'all-displays'` to show it everywhere. **Quit Windowless Apps** opens a review list. Confirm to request a normal quit from eligible apps. Airframe rechecks each candidate and skips apps with hidden or minimized windows, uncertain window state, or changed process identity.
+## Window Deck
+
+Hold **⌥ ⌘** to see windows in the focused workspace on the active desk. Press **A** or click **All Windows** to include other workspaces and known windows on other desks. Press **A** again to narrow the list. Each new invocation uses `switcher.scope`, which defaults to `'workspace'`. Use `'all'` to start with the expanded list.
+
+The deck reserves no screen space. Its default delay is 100 ms. Set `switcher.placement` to `'right'` for a temporary rail or enable `'all-displays'` to show it everywhere.
+
+With `'include-running-apps'` enabled, selecting an app without a window asks macOS to reopen it. The app decides which window to create. **Quit Windowless Apps** opens a review list before requesting a normal quit. Airframe rechecks each candidate and skips apps with hidden or minimized windows, uncertain window state, or changed process identity. To exclude a background app from both lists, add its exact name or bundle ID to `'hide-windowless-apps'`. Its open windows still appear.
+
+## Agent Terminal
+
+Install [Ghostty](https://ghostty.org/) and press **⌥ + backtick**. A dedicated Quick Terminal zooms in above the focused display’s tiles. Start a shell task such as Herdr. Press the shortcut again to hide the panel without ending the task. Reopening it brings back the selected shell and scrollback, even across Airframe restarts while Ghostty stays running.
+
+| In the terminal | Action |
+| --- | --- |
+| **⌘T** or **+** | Start a new shell in its own Ghostty process, up to nine tabs. |
+| **⌃Tab** or **⌃⇧Tab** | Go to the next or previous tab. **⌘⇧]** and **⌘⇧[** also work. |
+| **⌘1** through **⌘9** | Select a tab by number. |
+| **⌘⇧R**, double-click, or right-click → **Rename Tab…** | Name a tab. Clear the field to restore its numbered label. |
+| **⌘W** or **×** | Ask to end the selected shell. Confirm with Return or cancel with Escape. Closing a tab selects its neighbor. |
+
+The initial size is 64% × 65% of the usable display. Resizing keeps the panel centered and saves a preference for that display. Set `'duration-ms'` to 0 in `'agent-terminal'` to skip the 160 ms zoom.
+
+Airframe supplies the Quick Terminal launch and positioning options. Your Ghostty config controls fonts, colors and the shell. With auto reload enabled, saving Ghostty’s main config in its XDG or macOS Application Support directory requests a reload in each agent tab. Startup-only changes apply to new tabs. The app never sends commands to the running shells to reload a config.
+
+```sh
+./dist/airframe agent-terminal
+./dist/airframe agent-terminal new-tab
+./dist/airframe agent-terminal rename
+./dist/airframe agent-terminal reload-config
+```
 
 ## Move a layout
 
@@ -59,14 +90,18 @@ A **desk** has its own Airframe workspaces on every display. **Home** and **Work
 1. Enable `desks.enabled` in JSON5. For one swipe across all displays, turn off **Displays have separate Spaces** in Mission Control settings and sign out and back in if macOS asks. See [Apple’s Desktop & Dock settings](https://support.apple.com/guide/mac-help/change-desktop-dock-settings-mchlp1119/mac).
 2. In [Mission Control](https://support.apple.com/guide/mac-help/work-in-multiple-spaces-mh14112/mac), create a second ordinary desktop if needed. Drag it to the left if you want Work on the left.
 3. On each desktop, check **Airframe → Desk → Link Current Space to Desk**. Link the original desktop to **Home** and the other to **Work**. Verify the current mapping with `./dist/airframe desk list --json`.
-4. Swipe to change linked desktops. With virtual desks on one desktop, select a desk in the companion or use **⌃ [** and **⌃ ]** while it is open. If a target is linked to another native desktop, Airframe will ask you to swipe there.
+4. Click a desk in the companion or press **⌃[** and **⌃]** while it is open. For linked desktops, enable Mission Control’s **⌃←** and **⌃→** shortcuts. Airframe waits for macOS to confirm the destination and checks the existing frames as the slide ends. Swiping and the native shortcuts also work. For a global shortcut, bind `'ctrl-alt-backslash'` to `'desk next'`.
+
+Right-click a companion window and choose **Move to Work · Workspace Z**. Just that window moves. You stay on Home, and the window keeps the workspace name and its destination’s monitor assignment.
 
 ```sh
+./dist/airframe desk list --json
 ./dist/airframe desk select Work
 ./dist/airframe desk send Home
+./dist/airframe desk send --window-id 21 Home
 ```
 
-`desk send` acts on the focused window. Native transfers depend on private macOS APIs. For a transfer that macOS cannot confirm, inspect the window in Mission Control before retrying. Trial links and layouts live for the current process. Normal launches with the default config path persist the desktop links. Airframe does not restore an entire tree after a logout.
+Omit `--window-id` to send the focused window. Native transfers depend on private macOS APIs. For a transfer that macOS cannot confirm, inspect the window in Mission Control before retrying. Trial links and layouts live for the current process. Normal launches with the default config path persist the desktop links. Airframe does not restore an entire tree after a logout.
 
 ## Configuration
 
@@ -79,7 +114,12 @@ Airframe prefers `~/.config/airframe/airframe.json5` (or `$XDG_CONFIG_HOME/airfr
   'auto-reload-config': true,
   'show-reload-hud': true,
   effects: { enabled: true, motion: 'spring', 'duration-ms': 220 },
-  switcher: { enabled: true, trigger: 'option-command', 'hold-ms': 100 },
+  switcher: {
+    enabled: true, trigger: 'option-command', 'hold-ms': 100,
+    scope: 'workspace',
+    'hide-windowless-apps': ['24 Hour Wallpaper'],
+  },
+  'agent-terminal': { 'width-percent': 64, 'height-percent': 65, 'duration-ms': 160 },
   desks: { enabled: true, names: ['Home', 'Work'], 'follow-native-spaces': true },
 }
 ```
@@ -115,5 +155,4 @@ The [design study](DESIGN.md) and [interactive Group Zoom prototype](group-zoom.
 Ideas to try after testing this build.
 
 - **Unread badges in Window Deck.** Show an app’s current Dock badge next to its icon, as in Contexts. Keep numeric counts, dots and text distinct. Clear the badge when the app clears it, and leave the icon alone when no badge is available.
-- **A persistent Ghostty window for agents.** Use a configurable shortcut to bring one dedicated terminal to the center of the active display, above other windows and outside the tiling layout. Run Herdr there to check or steer agents. Press the shortcut again or dismiss the panel to hide it, return focus and leave the terminal process running. Reopening it should return to the same shell and Herdr session. Keep ordinary Ghostty windows independent.
 - **Option-drag between groups.** Hold ⌥ while dragging a window to another group. Highlight the destination and preview where the window will land. For example, drag one browser out of a vertical accordion and into a horizontal tile group with the editor. The browser joins the destination’s layout. The remaining windows keep their source layout. Dropping outside a valid group or pressing Escape leaves both groups unchanged.
