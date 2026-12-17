@@ -22,7 +22,10 @@ aerospace column (stack-left|stack-right|tab-left|tab-right|tabs|pop-left|pop-ri
 {manpurpose}
 
 A column can hold one window, a vertical stack, an accordion or tabs.
-Commands apply only to a focused tile in a scrolling workspace. Leave zoom and full screen first.
+Focus a tile and leave zoom or full screen first.
+The tabs, tab-left, tab-right, pop-left and pop-right commands also work in tiled workspaces.
+In Tiling, use move left or move right to move the focused tab group together.
+Other column commands require scrolling mode.
 
 include::./util/conditional-options-header.adoc[]
 
@@ -44,10 +47,10 @@ pin-right:: Keep this column at the right edge instead. A pin occupies one of th
 unpin:: Release the pinned column and return it to its original position.
 focus-pinned:: Choose whether horizontal focus and the Option wheel include or skip the pin on this desk and workspace. Use config to follow the JSON5 preference. Clicking the pin always works.
 focus:: Focus the most recent window in the specified moving column. Positions count from 1, excluding the pin.
-move:: Reorder the whole moving column, keeping its stack, tabs and widths together.
+move:: Reorder the whole moving column, keeping its stack, tabs and widths together. In Tiling, left and right move a tab group past the neighboring tile.
 stack-left, stack-right:: Add the current window to the neighboring moving column.
 tab-left, tab-right:: Add the current window to the neighboring column as a tab.
-tabs:: Switch a stack between tabs and its previous layout. Focus up or down to switch tabs.
+tabs:: Toggle tabs for a group of two or more windows without subgroups. Focus up or down to switch tabs. Toggle again to restore the previous split or accordion.
 pop-left, pop-right:: Detach one window from its stack as a neighboring moving column.
 balance:: Give the tiles in a vertical stack equal heights.
 full-width:: Expand the focused column to the usable width. Repeat to restore its preferred width.

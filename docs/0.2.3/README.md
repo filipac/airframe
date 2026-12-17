@@ -21,6 +21,17 @@ Both Window Deck shortcuts open under the pointer. Companion covers the Agent Te
 
 **Restart safely.** Run `./scripts/try.sh`. It validates the saved layout before quitting and restores surviving windows. The [login item](../../README.md#launch-at-sign-in) uses the installed app.
 
+## Build 14 · Move one tab or the group
+
+Start in **Tiling** with a browser stack on the left and an editor on the right. **Hyper** means **⌃⌥⌘⇧**. The shortcuts in the sample profile also work with Caps Lock mapped to Hyper.
+
+| Example | Try this |
+| --- | --- |
+| [Tabs in Tiling](18-tiled-tabs.png) | Focus a browser. Use **⌥⇧'** (apostrophe) or **⌥ Return → Tabs → Show as tabs**. Press **⌥J/K** to select a tab. Repeat **⌥⇧'** to restore the split. |
+| [Move one or both](19-move-or-pop.png) | **⌥⇧H/L** moves all the tabs together. **Hyper + [** or **Hyper + ]** pops only the selected tab out to the left or right. Use **⌥⇧[** or **⌥⇧]** to add it back. |
+
+In **Scrolling**, pin the focused column with **Hyper + ←** or **Hyper + →**. Press the same shortcut again to release it before moving the group.
+
 ## Build 13 preview
 
 Open **⌥ Return → Up to … columns ▾** in a scrolling workspace. These cards use sample windows, the Airframe layout engine and the native indicator with example icons.

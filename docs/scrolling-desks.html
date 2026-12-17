@@ -105,11 +105,11 @@ button:focus-visible,a:focus-visible{outline:2px solid #fff;outline-offset:3px}
 <div class="tools">
 <nav class="keyrow" aria-label="Move focus"><span>Focus</span><button id="h" aria-label="Focus left">H</button><button id="j" aria-label="Focus down">J</button><button id="k" aria-label="Focus up">K</button><button id="l" aria-label="Focus right">L</button></nav>
 <div class="cluster" id="limit"><span>Max columns</span><button>1</button><button>2</button><button>3</button></div>
-<nav id="actions" aria-label="Column controls"><button id="center">Center</button><button id="cycle">Cycle width</button><button id="full">Full width</button><button id="pin">Pin left</button><button id="skip">Skip pin</button><button id="tabs">Reference tabs</button><button id="icons">Icons</button><button id="dim">Dim inactive</button></nav>
+<nav id="actions" aria-label="Column controls"><button id="center">Center</button><button id="cycle">Cycle width</button><button id="full">Full width</button><button id="pin">Pin left</button><button id="pinRight">Pin right</button><button id="skip">Skip pin</button><button id="tabs">Reference tabs</button><button id="moveLeft">Move group left</button><button id="moveRight">Move group right</button><button id="icons">Icons</button><button id="dim">Dim inactive</button></nav>
 </div>
-<div class="note"><span>In this demo, use H J K L or the arrows. In Airframe, hold ⌥ with H J K L or the horizontal wheel.</span>
+<div class="note"><span>Use H J K L or the arrows. Shift + H/L moves a tab group. In Airframe, hold ⌥ with these keys or the horizontal wheel.</span>
 <button id="reset">Reset demo</button></div>
-<p class="muted">This example runs locally and leaves your Mac’s windows and settings untouched. Try a different mode on Work · C, then return to Home · C.</p>
+<p class="muted">This example runs locally and leaves your Mac’s windows and settings untouched. Try Reference tabs in Tiling, then switch to Scrolling. In Airframe, Hyper + ← or → pins a scrolling column. Repeat to release it.</p>
 </main>
 <script>
 'use strict';
@@ -143,7 +143,7 @@ let desk='Home',space='C',s,step=0;
 function loadScene(){
   const key=desk+' · '+space;
   if(!scenes.has(key))scenes.set(key,{scroll:key==='Home · C',max:2,count:3,focus:1,leaf:0,first:0,
-                                      widths:[],arrangement:[0,1,2],icons:false,dim:false,center:false,full:-1,pin:-1,recent:1,tabs:false,skip:false});
+                                      widths:[],arrangement:[0,1,2],icons:false,dim:false,center:false,full:-1,pin:-1,pinRight:false,recent:1,tabs:false,skip:false});
   s=scenes.get(key);
   render();
 }
@@ -189,11 +189,17 @@ byId('center').onclick=()=>{s.center=!s.center;if(s.full===s.focus)s.full=-1;ren
 byId('full').onclick=()=>{s.full=s.full===s.focus?-1:s.focus;render()};
 byId('tabs').onclick=()=>{s.tabs=!s.tabs;focusAt(0)};
 byId('skip').onclick=()=>{s.skip=!s.skip;render()};
-byId('pin').onclick=()=>{
-  if(s.pin!==s.focus){s.pin=s.focus;s.recent=moving()[0];if(s.full===s.pin)s.full=-1;}
-  else s.pin=-1;
+function togglePin(right){
+  if(s.pin===s.focus&&s.pinRight===right)s.pin=-1;
+  else{
+    if(s.pin!==s.focus){s.pin=s.focus;s.recent=moving()[0]}
+    s.pinRight=right;
+    if(s.full===s.pin)s.full=-1;
+  }
   s.first=0;render();
-};
+}
+byId('pin').onclick=()=>togglePin(false);
+byId('pinRight').onclick=()=>togglePin(true);
 byId('cycle').onclick=()=>{
   const vals=[1/4,1/3,1/2,2/3,3/4].filter(f=>s.pin!==s.focus||f<=2/3);
   const slots=s.max-Number(s.pin>=0&&s.pin!==s.focus);
@@ -201,6 +207,21 @@ byId('cycle').onclick=()=>{
   s.widths[s.focus]=vals.find(i=>i>current+.001)??vals[0];s.full=-1;render();
 };
 for(const key of ['icons','dim'])byId(key).onclick=()=>{s[key]=!s[key];render()};
+
+function moveTo(original,index,destination){
+  if(original[index]==null||original[destination]==null)return;
+  const updated=original.slice();
+  updated.splice(destination,0,updated.splice(index,1)[0]);
+  s.arrangement=s.arrangement.map(id=>original.includes(id)?updated.shift():id);
+  focusAt(original[index]);
+}
+function moveGroup(direction){
+  if(!s.tabs||s.focus!==0)return;
+  const available=moving(),from=available.indexOf(s.focus);
+  moveTo(available,from,from+direction);
+}
+byId('moveLeft').onclick=()=>moveGroup(-1);
+byId('moveRight').onclick=()=>moveGroup(1);
 
 function makeDraggable(dot,index,original){
   let press=null;
@@ -230,13 +251,8 @@ function makeDraggable(dot,index,original){
     const hit=target(e),click=!press.moved&&document.elementFromPoint(e.clientX,e.clientY)===dot;
     clear();
     if(!hit&&!click)return;
-    const a=original[index];
-    if(hit){
-      const updated=original.slice();
-      updated.splice(Number(hit.dataset.index),0,updated.splice(index,1)[0]);
-      s.arrangement=s.arrangement.map(id=>original.includes(id)?updated.shift():id);
-    }
-    focusAt(a);
+    if(hit)moveTo(original,index,Number(hit.dataset.index));
+    else focusAt(original[index]);
   };
   dot.onlostpointercapture=dot.onpointercancel=clear;
   dot.onclick=e=>{if(e.detail===0)focusAt(original[index])};
@@ -244,30 +260,42 @@ function makeDraggable(dot,index,original){
 byId('reset').onclick=()=>{desk='Home';space='C';scenes.clear();loadScene()};
 for(const key of ['h','j','k','l'])byId(key).onclick=()=>act(key);
 document.addEventListener('keydown',e=>{
-  if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
   const key=({ArrowLeft:'h',ArrowDown:'j',ArrowUp:'k',ArrowRight:'l'})[e.key]||e.key.toLowerCase();
+  if(e.shiftKey){
+    if((key==='h'||key==='l')&&s.tabs&&s.focus===0){e.preventDefault();moveGroup(key==='h'?-1:1)}
+    return;
+  }
   if(['h','j','k','l'].includes(key)){e.preventDefault();act(key)}
 });
 function render(){
   const view=moving(),allWidth=stage.clientWidth,gap=allWidth<540?6:9;
   for(const [id,val] of [['spaces',space],['desks',desk],['modes',s.scroll?'Scrolling':'Tiling'],['limit',s.max]])choose(id,val);
-  for(const id of ['limit','actions'])byId(id).hidden=!s.scroll;
+  byId('limit').hidden=!s.scroll;
+  for(const button of byId('actions').children)button.hidden=button.id!=='tabs'&&!s.scroll;
   byId('terminal').textContent=(s.count===3?'Close':'Open')+' terminal';
   byId('current').textContent=columns[s.focus][s.focus===0?s.leaf:0];
   byId('context').textContent=desk+' · '+space+'  /  '+(s.scroll?'Scrolling':'Tiling');
-  byId('pin').disabled=s.max===1;
-  byId('skip').hidden=s.pin<0;
+  byId('skip').hidden=!s.scroll||s.pin<0;
   byId('skip').setAttribute('aria-pressed',s.skip);
   byId('tabs').setAttribute('aria-pressed',s.tabs);
+  const position=view.indexOf(0);
+  for(const [id,direction] of [['moveLeft',-1],['moveRight',1]]){
+    byId(id).hidden=!s.tabs||s.focus!==0||position<0||view[position+direction]==null;
+  }
   for(const key of ['icons','dim'])byId(key).setAttribute('aria-pressed',s[key]);
   stage.classList.toggle('dim',s.scroll&&s.dim);
-  tabs.hidden=!(s.scroll&&s.tabs);
+  tabs.hidden=!s.tabs;
   for(const [j,tab] of Array.from(tabs.children).entries())tab.setAttribute('aria-pressed',j===s.leaf);
   byId('center').setAttribute('aria-pressed',s.center);
   byId('full').setAttribute('aria-pressed',s.full===s.focus);
   byId('full').disabled=s.pin===s.focus;
-  byId('pin').setAttribute('aria-pressed',s.pin===s.focus);
-  byId('pin').textContent=s.pin===s.focus?'Unpin':'Pin left';
+  for(const [id,right] of [['pin',false],['pinRight',true]]){
+    const active=s.pin===s.focus&&s.pinRight===right;
+    byId(id).disabled=s.max===1;
+    byId(id).setAttribute('aria-pressed',active);
+    byId(id).textContent=active?'Unpin':right?'Pin right':'Pin left';
+  }
   const orderIndex=order().indexOf(s.focus);
   byId('j').disabled=s.focus!==0||s.leaf===1;
   byId('k').disabled=s.focus!==0||s.leaf===0;
@@ -277,7 +305,7 @@ function render(){
   const pinWidth=pinned?Math.min(2/3,s.widths[s.pin]??1/Math.min(s.max,s.count))*(allWidth+gap):0;
   const width=allWidth-pinWidth+gap;
   const widths=view.map(i=>width*(s.scroll?(s.full===i?1:s.widths[i]??1/Math.min(cap,view.length)):1/s.count));
-  const selected=Math.max(0,view.indexOf(s.focus===s.pin?s.recent:s.focus));
+  const selected=Math.max(0,view.indexOf(pinned&&s.focus===s.pin?s.recent:s.focus));
   let start=s.scroll?Math.min(s.first,selected):0,end=selected+1,left=0;
   const sum=(a,b)=>widths.slice(a,b).reduce((x,y)=>x+y,0);
   if(s.scroll&&s.center){
@@ -307,13 +335,13 @@ function render(){
         Math.min(width,pos+w)-Math.max(0,pos)<w-.001;
     tile.hidden=hidden||(!fixed&&!visible&&!peek);
     if(tile.hidden)continue;
-    tile.style.left=(fixed?0:pinWidth+pos)+'px';
+    tile.style.left=(fixed?(s.pinRight?width:0):(s.pinRight?0:pinWidth)+pos)+'px';
     tile.style.width=(w-gap)+'px';
-    tile.style.clipPath=pinned&&!fixed?'inset(0 0 0 '+Math.max(0,-pos)+'px round 8px)':'none';
+    tile.style.clipPath=pinned&&!fixed?'inset(0 '+Math.max(0,pos+w-width)+'px 0 '+Math.max(0,-pos)+'px round 8px)':'none';
     const center=(Math.max(0,-pos)+Math.min(w-gap,width-gap-pos))/2;
     tile.style.setProperty('--peek',center+'px');
     for(const [j,app] of Array.from(tile.querySelectorAll('.tile')).entries()){
-      app.hidden=i===0&&s.scroll&&s.tabs&&s.leaf!==j;
+      app.hidden=i===0&&s.tabs&&s.leaf!==j;
       app.dataset.focused=i===s.focus&&(i!==0||s.leaf===j);
       app.dataset.preview=peek;app.dataset.point=n<start?'‹':'›';
     }
@@ -341,8 +369,8 @@ function render(){
   }));
   const shown=all().filter(i=>items[i].querySelector('[data-preview=true]')&&!items[i].hidden).length;
   const words=[s.scroll?'Columns '+label:'All columns tiled'];
-  if(pinned)words.push(s.skip?'Skipping pin':'Left pin');
-  if(s.scroll&&s.tabs)words.push('2 tabs');
+  if(pinned)words.push(s.skip?'Skipping pin':s.pinRight?'Right pin':'Left pin');
+  if(s.tabs)words.push('2 tabs');
   if(shown)words.push(shown===1?'1 partial preview':shown+' partial previews');
   byId('status').textContent=words.join('  ·  ');
 }

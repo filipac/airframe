@@ -65,6 +65,19 @@ Under **⌥H/L and wheel**, choose how focus moves on this desk and workspace.
 
 The menu changes take effect immediately and survive a trial restart. They leave the JSON5 file alone. For a permanent default, set `'focus-pinned'` in `desks`. A named workspace can override that value as shown below. The corresponding commands are `airframe column focus-pinned include`, `skip` and `config`.
 
+### Tabs in a tiled workspace
+
+From build 13, focus a group of two or more windows and press **⌥⇧'** to show its tabs. A group can contain windows from different apps. If it contains a nested group, focus a simpler group inside it or join a neighbor with **⌥⇧[** or **⌥⇧]**. The tab strip stays in the same tile when you switch between tiling and scrolling.
+
+Open **⌥ Return → Tabs** next to **Tiling** to see the actions for the focused window. Use **⌥J/K** within the group and **⌥H/L** to move between tiles. **Restore split** returns to the previous proportions. **Move group left/right** (build 14) carries all its tabs past the next tile, while **Pop out to left/right** gives the selected tab its own tile. Leave zoom, Center Focus and fullscreen before editing the group.
+
+| With a tab selected | Keyboard | Command |
+| --- | --- | --- |
+| Move the group | **⌥⇧H** or **⌥⇧L** | `airframe column move left` or `airframe column move right` |
+| Pop out one tab | **Hyper + [** or **Hyper + ]** | `airframe column pop-left` or `airframe column pop-right` |
+
+Both layouts support these actions. In scrolling mode, release the pin before moving a pinned group. A group at an edge stays together.
+
 ### Share one column between apps
 
 Open the column menu in Companion. **Stacks and tabs** lets a browser and an editor share a column, even though they are separate apps. A stack counts once toward the limit. **Move and focus** works on entire columns.
@@ -75,7 +88,7 @@ Open the column menu in Companion. **Stacks and tabs** lets a browser and an edi
 | Switch a stack between tabs and its previous layout | **⌥⇧'** or **Show as tabs** | `tabs` |
 | Select another tab | Click its title or use **⌥J/K** | `airframe focus down` / `airframe focus up` |
 | Stack with a neighbor | **Stack with left/right** | `stack-left` / `stack-right` |
-| Give the current window its own column | **Pop out to left/right** | `pop-left` / `pop-right` |
+| Give the current window its own column | **Hyper + [** or **Hyper + ]** | `pop-left` / `pop-right` |
 | Match the heights in a vertical stack | **Equal heights** | `balance` |
 | Move a whole column | **⌥⇧H/L** or **Move and focus** | `move first`, `move last` or `move 3` |
 | Go to a column | **Move and focus** | `focus first`, `focus last` or `focus 3` |

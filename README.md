@@ -73,6 +73,21 @@ Use this gesture within the same visible workspace, outside Group Zoom, Center F
 
 Airframe takes priority over in-app Option-drags such as copying files in a managed tile. Set `'option-drag-anywhere': false` for title-bar dragging only, or `'option-drag-groups': false` to turn the entire gesture off. Both default to on in JSON5 and off in legacy TOML.
 
+## Tabs in tiled groups
+
+Keep the workspace in **Tiling**. With two browsers stacked on the left and an editor on the right, focus a browser and press **⌥⇧'** (Option + Shift + apostrophe). The browsers share a tab bar. The editor keeps its size and position.
+
+- Click a tab or press **⌥J/K** to change the selected window. **⌥H/L** leaves the group and returns to the last tab you used.
+- Press **⌥⇧'** again to restore the previous split or accordion with its original proportions. The group must contain at least two windows and no subgroups.
+- With separate tiles, press **⌥⇧[** or **⌥⇧]** to join the neighbor on the left or right as a tab. Drop another window onto the group with **⌥** to add it.
+- **Move both tabs.** Press **⌥⇧H** or **⌥⇧L** to move the whole group left or right. Build 14 keeps the tabs together at the edge, including in Tiling. The focused tab stays selected.
+- **Move just one tab.** Press **Hyper + [** or **Hyper + ]** to pop it out into a new tile on the left or right. Hyper is **⌃⌥⌘⇧**. The other windows stay together.
+- In Companion, open **⌥ Return → Tabs** beside the workspace mode. Choose **Show as tabs**, **Restore split**, **Move group left/right** or **Pop out to left/right**. Available actions depend on the focused window.
+
+See [Tabs in Tiling](docs/0.2.3/18-tiled-tabs.png) and [Move one or both](docs/0.2.3/19-move-or-pop.png). For example, start with **[A, B] [Editor]** and select B. **⌥⇧L** gives you **[Editor] [A, B]**. From the same starting point, **Hyper + ]** gives you **[A] [B] [Editor]**.
+
+Exit Center Focus, Group Zoom or fullscreen before changing tabs. Run `./scripts/try.sh --check` to see which build is available without restarting.
+
 ## Scrolling
 
 Go to the workspace you want to change and open **⌥ Return**. On the Desks row, click **C · Tiling ▾** (the letter follows your workspace). Pick **Scrolling** under **This workspace · C on Home**. Work · C keeps its own layout.
