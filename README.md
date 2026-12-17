@@ -2,9 +2,11 @@
 
 A Swift window manager for macOS, built on [AeroSpace](https://github.com/nikitabobko/AeroSpace). Keep your familiar shortcuts and layouts. Zoom a whole group, bring one window to the center, or switch between independent desks on every display.
 
-[Run the trial](#run-the-trial) · [Shortcuts](#shortcuts) · [Window Deck](#window-deck) · [Agent Terminal](#agent-terminal) · [Move a layout](#move-a-layout) · [Desks and Spaces](#desks-and-spaces) · [Configuration](#configuration) · [MCP](apps/mcp-server/README.md) · [Next iteration](#next-iteration)
+[0.2.2 walkthrough](docs/0.2.2/README.md) · [Run the trial](#run-the-trial) · [Shortcuts](#shortcuts) · [Drag between groups](#drag-between-groups) · [Window Deck](#window-deck) · [Agent Terminal](#agent-terminal) · [Move a layout](#move-a-layout) · [Desks and Spaces](#desks-and-spaces) · [Configuration](#configuration) · [MCP](apps/mcp-server/README.md)
 
-![Window Deck showing Dock badges, group and workspace labels, and the button to review windowless apps](docs/window-deck.png)
+![Window Deck with the Workspace, Desk and All choices, app badges and Hold to peek](docs/window-deck.png)
+
+**New in 0.2.2** · [Watch the 45-second tour](docs/0.2.2/00-airframe-0.2.2.mp4) or [browse five illustrated examples](docs/0.2.2/README.md). The tour uses sample windows and simulated input.
 
 ## Run the trial
 
@@ -35,21 +37,41 @@ In the [example profile](apps/window-manager/docs/config-examples/airframe.json5
 | **⌥ ⇧ −** and **⌥ ⇧ =** | Shrink or grow the focused window. |
 | **⌥ Return** | Open the companion for workspaces, desks and groups. |
 | **⌥ ⇧ Return** | Find Helium and Ardia tabs. macOS may request Automation access for each browser. |
+| **⌥ + drag a title bar** | Move a tiled window into another group on the same workspace. |
 | **⌥ + backtick** | Toggle Agent Terminal. Hiding it keeps your shells running. |
+| **⌥ ⇧ + backtick** | Go to the next Agent Terminal tab waiting for input here. |
 | **Hold ⌥ ⌘** | Open Window Deck on the current workspace and desk. |
 | **Hold ⌃ ⌥** | Open All Windows across workspaces and known desks. |
 
 **Center Focus** uses 60% of the usable width and height on large external displays, and 90% on a built-in display or one up to 1920 logical points wide. The original tile, floating frame or zoomed group remains available when you exit.
 
+## Drag between groups
+
+Hold **⌥** and drag a tiled window by its title bar. The outline shows the destination group. The brighter rectangle shows the new tile and its position in that group. Release the mouse first to place the window. Press **Esc**, let go of **⌥** first, or drop outside another group to cancel.
+
+With two browsers in a left accordion and one editor on the right, drop the front browser over the lower half of the editor. The browser lands below the editor. The other browser stays on the left. An existing destination keeps its tile or accordion layout. [Watch the 7-second example](docs/0.2.2/06-option-drag.mp4).
+
+This gesture works between groups on the same visible workspace. Exit group zoom, Center Focus or fullscreen first. Regular content drags and Option-resizing stay available. Turn off macOS **Hold ⌥ key while dragging windows to tile** if its preview gets in the way. Set the top-level `'option-drag-groups': false` to disable Airframe’s gesture. The default is on in JSON5 and off in legacy TOML.
+
 ## Window Deck
 
-Hold **⌥ ⌘** for the focused workspace or **⌃ ⌥** for all workspaces and known windows on other desks. Press **A** to switch views. Select with arrows or Tab and release either modifier to switch. Escape cancels. A quick shortcut like **⌃ ⌥ Space** still runs its usual command.
+Hold **⌥ ⌘** to open the deck. Keep the keys down and press a number or click a filter. Use arrows or Tab to select a window, then release a modifier to switch. **Esc** cancels.
 
-The primary hold opens `switcher.scope`, which defaults to `'workspace'`. The second hold always opens All Windows and uses the same `'hold-ms'` delay. Add `'all-windows-trigger': 'control-option'` to an older config to enable it. Set it to `'off'` or remove the key to keep Control–Option free.
+| Key | Filter | Windows shown |
+| --- | --- | --- |
+| **1** | Workspace | The focused workspace on the current desk |
+| **2** | Desk | All workspaces on the current desk, across displays |
+| **3** | All | Every workspace and known windows on other desks |
+
+**⌃ ⌥** opens All directly. **A** toggles between All and Workspace. Changing the filter alone leaves focus where it was.
+
+**Hold Space to peek** once the deck appears. Release Space to return to the list. Releasing a modifier during a peek cancels the switch. A quick **⌃ ⌥ Space** before the deck opens still runs its normal shortcut. Airframe requests one frame of the selected window and keeps it in memory. Without Screen Recording access, or if macOS can’t provide an image, the panel shows window details instead.
+
+The primary hold opens `switcher.scope`, which accepts `'workspace'` (default), `'desk'` or `'all'`. The second hold always opens All Windows and uses the same `'hold-ms'` delay. Add `'all-windows-trigger': 'control-option'` to an older config to enable it. Set it to `'off'` or remove the key to keep Control–Option free.
 
 The deck reserves no screen space. Its default delay is 100 ms. Set `switcher.placement` to `'right'` for a temporary rail or enable `'all-displays'` to show it everywhere.
 
-**Dock badges** appear on the app icon in either view and in the quit review. Each window of an app shares its count, dot or text. Hover over the row to read a longer label. Airframe reads the app’s Dock label when the deck opens and once a second while visible. Apps without an accessible Dock label show no badge. No notification messages are read. Set `'show-badges': false` to turn this off.
+**Dock badges** appear on the app icon in every view and in the quit review. Each window of an app shares its count, dot or text. Hover over the row to read a longer label. Airframe reads the app’s Dock label when the deck opens and once a second while visible. Apps without an accessible Dock label show no badge. No notification messages are read. Set `'show-badges': false` to turn this off.
 
 With `'include-running-apps'` enabled, selecting an app without a window asks macOS to reopen it. The app decides which window to create. **Quit Windowless Apps** opens a review list before requesting a normal quit. Airframe rechecks each candidate and skips apps with hidden or minimized windows, uncertain window state, or changed process identity. To exclude a background app from both lists, add its exact name or bundle ID to `'hide-windowless-apps'`. Its open windows still appear.
 
@@ -65,6 +87,7 @@ The panel stays above your windows while you use Window Deck. Pick a window on a
 | **⌃Tab** or **⌃⇧Tab** | Go to the next or previous tab. **⌘⇧]** and **⌘⇧[** also work. |
 | **⌘1** through **⌘9** | Select a tab by number. |
 | **⌘⇧R**, double-click, or right-click → **Rename Tab…** | Name a tab. Clear the field to restore its numbered label. |
+| **Right-click a tab** | Pin it to this desk or workspace, share it across desks, copy its session ID or clear its status. |
 | **⌘W** or **×** | Ask to end the selected shell. Confirm with Return or cancel with Escape. Closing a tab selects its neighbor. |
 
 The initial size is 64% × 65% of the usable display. Resizing keeps the panel centered and saves a preference for that display. Set `'duration-ms'` to 0 in `'agent-terminal'` to skip the 160 ms zoom.
@@ -76,6 +99,30 @@ Airframe supplies the Quick Terminal launch and positioning options. Your Ghostt
 ./dist/airframe agent-terminal new-tab
 ./dist/airframe agent-terminal rename
 ./dist/airframe agent-terminal reload-config
+```
+
+### Pin a shell to a desk
+
+On **Home · Z**, right-click a tab and choose **Pin to Home · Z**. Hide the terminal, switch to **Work · Z**, then reopen it with **⌥ + backtick**. Pin a different tab to **Work** for every workspace on that desk, or to **Work · Z** for just Z. Choose **Share across desks** to remove a pin.
+
+Airframe remembers a selection per desk and workspace. With no remembered selection, it prefers a workspace pin, then a desk pin, then a shared tab. A new tab inherits the current tab’s matching pin. If every tab belongs elsewhere and there is room, opening the panel starts a shell for this desk. A visible shell stays selected when you swipe. Pins guide automatic choices and cycling. You can still select any tab explicitly by clicking it or pressing **⌘1…9**.
+
+### Agent status
+
+In a **new** Agent Terminal tab, run the following command or put it in an agent’s input-request hook.
+
+```sh
+"$AIRFRAME_CLI" agent-terminal status needs-input
+```
+
+The yellow question mark and menu bar count appear without raising the terminal. **⌥ ⇧ + backtick** jumps to the next waiting tab shared with or pinned to this context. An agent can report `done` (green check), `failed` (red alert) or `clear` to remove its badge. Right-click a tab to clear it manually. Agents must send these signals. Airframe doesn’t read shell output or install hooks.
+
+New shells inherit `AIRFRAME_CLI` and `AIRFRAME_AGENT_TAB`. For an older shell or a detached job, use **Copy Session ID** from the tab menu and pass it with `--tab`. That ID expires when the shell closes. Use a tab number for one-off checks, since numbers can change when a tab closes.
+
+```sh
+./dist/airframe agent-terminal status needs-input --tab 1
+./dist/airframe agent-terminal next-waiting
+./dist/airframe agent-terminal status clear --tab 1
 ```
 
 ## Move a layout
@@ -120,6 +167,7 @@ Airframe prefers `~/.config/airframe/airframe.json5` (or `$XDG_CONFIG_HOME/airfr
   'startup-workspace': 'Z',
   'auto-reload-config': true,
   'show-reload-hud': true,
+  'option-drag-groups': true,
   effects: { enabled: true, motion: 'spring', 'duration-ms': 220 },
   switcher: {
     enabled: true,
@@ -160,7 +208,3 @@ Builds stay under `dist/`. Set `SIGN_ID` to an Apple Development signing identit
 | [MCP server](apps/mcp-server/README.md) | Read-only by default, with optional typed window controls |
 
 The [design study](DESIGN.md) and [interactive Group Zoom prototype](group-zoom.html) document the original plan. The AeroSpace-derived code retains its [MIT license](apps/window-manager/LICENSE.txt).
-
-## Next iteration
-
-**Option-drag between groups.** Hold ⌥ while dragging a window to another group. Highlight the destination and preview where the window will land. For example, drag one browser out of a vertical accordion and into a horizontal tile group with the editor. The browser joins the destination’s layout. The remaining windows keep their source layout. Dropping outside a valid group or pressing Escape leaves both groups unchanged.
