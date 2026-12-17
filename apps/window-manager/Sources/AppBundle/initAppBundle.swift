@@ -25,6 +25,13 @@ func detachFromLauncherPane(environment: [String: String], remove: (String) -> V
     unsafe _isUnitTest = false
     initServerArgs()
     if let command = serverArgs.loginItem { command.run() }
+    if let path = serverArgs.restoreLayout {
+        guard serverArgs.trial && !serverArgs.isReadOnly else {
+            exit(EXIT_CODE_TWO, err: "--restore-layout requires a managing --trial")
+        }
+        do { TrialRestart.prepare(try TrialLayout.read(path)) }
+        catch { exit(EXIT_CODE_TWO, err: "Cannot read this trial layout. The backup is incomplete or incompatible.") }
+    }
     if serverArgs.checkConfig { checkConfiguration() }
     if serverArgs.onlyPID != nil && !serverArgs.trial {
         exit(EXIT_CODE_TWO, err: "--only-pid requires --trial")
@@ -87,7 +94,7 @@ func managementConflict() -> String? {
             layoutWorkspaces: false,
         )
         try await runLightSession(.startup, .forceRun) {
-            smartLayoutAtStartup()
+            if !TrialRestart.afterInventory() { smartLayoutAtStartup() }
             if !serverArgs.trial { _ = await config.afterStartupCommand.run(.defaultEnv, .emptyStdin) }
         }
         DesktopState.shared.ready = true
@@ -112,6 +119,7 @@ struct ServerArgs: Sendable {
     var configLocation: String? = nil
     var isReadOnly: Bool = false
     var trial = false
+    var restoreLayout: String?
     var checkConfig = false
     var loginItem: LoginItemCommand?
     var json = false
@@ -131,6 +139,7 @@ private let serverHelp = """
       --login-item sync       Apply start-at-login from your Airframe config and exit
       --observe, --read-only  Expose status and a display inventory without managing windows
       --trial                 Skip login registration and after-startup commands
+      --restore-layout <path> Restore a private restart snapshot during a trial
       --only-pid <pid>        Restrict a trial to windows of one process
     """
 
@@ -164,6 +173,12 @@ private func initServerArgs() {
             case "--trial": unsafe _serverArgs.trial = true
             case "--check-config": unsafe _serverArgs.checkConfig = true
             case "--json" where args.contains("--check-config"): unsafe _serverArgs.json = true
+            case "--restore-layout":
+                guard let path = args.getOrNil(atIndex: index), !path.isEmpty, serverArgs.restoreLayout == nil else {
+                    exit(EXIT_CODE_TWO, err: "Supply one layout path for --restore-layout")
+                }
+                unsafe _serverArgs.restoreLayout = path
+                index += 1
             case "--only-pid":
                 guard let arg = args.getOrNil(atIndex: index), let pid = pid_t(arg), pid > 0 else {
                     exit(EXIT_CODE_TWO, err: "Expected a positive --only-pid")

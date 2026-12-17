@@ -113,6 +113,9 @@ private extension Rect {
         return w * h
     }
 
+}
+
+extension Rect {
     func fitting(_ requested: CGSize, at origin: Point?) -> Rect {
         let w = min(width, requested.width)
         let h = min(height, requested.height)

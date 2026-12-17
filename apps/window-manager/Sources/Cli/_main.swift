@@ -82,7 +82,15 @@ struct Main {
             guard await connection.initConnection().error == nil else {
                 exit(EXIT_CODE_TWO, err: "Airframe is not running")
             }
-            let reply = await run(connection, args, stdin: "", windowId: nil, workspace: nil, failExitCode: EXIT_CODE_TWO)
+            var query = args.toArray()
+            var instance: UUID?
+            if query.first == "snapshot", query.count >= 3, query[query.count - 2] == "--instance" {
+                guard let id = UUID(uuidString: query[query.count - 1]) else { exit(EXIT_CODE_TWO, err: "Expected a manager UUID") }
+                instance = id
+                query.removeLast(2)
+            }
+            let reply = await run(connection, query.slice, stdin: "", windowId: nil, workspace: nil,
+                                  failExitCode: EXIT_CODE_TWO, instance: instance)
             exit(reply.exitCode, out: reply.stdout.isEmpty ? nil : reply.stdout, err: reply.stderr.isEmpty ? nil : reply.stderr)
         }
 
@@ -190,8 +198,10 @@ func runSubscribe(_ connection: NWConnection, _ args: StrArrSlice, windowId: Opa
     }
 }
 
-func run(_ connection: NWConnection, _ args: StrArrSlice, stdin: String, windowId: OpaqueWindowId?, workspace: String?, failExitCode: Int32) async -> ServerAnswer {
-    if let e = await connection.writeAtomic(ClientRequest(args: args.toArray(), stdin: stdin, windowId: windowId, workspace: workspace)).error {
+func run(_ connection: NWConnection, _ args: StrArrSlice, stdin: String, windowId: OpaqueWindowId?, workspace: String?, failExitCode: Int32, instance: UUID? = nil) async -> ServerAnswer {
+    var request = ClientRequest(args: args.toArray(), stdin: stdin, windowId: windowId, workspace: workspace)
+    request.instance = instance
+    if let e = await connection.writeAtomic(request).error {
         exit(failExitCode, err: "Failed to write to server socket: \(e)")
     }
 

@@ -70,6 +70,46 @@ def require_idle():
         raise RuntimeError("Airframe or its companion is still running. No build was replaced.")
 
 
+def query_snapshot(app, *args, timeout=4):
+    result = subprocess.run([app / "Contents/MacOS/airframe", "snapshot", *args],
+                            check=True, capture_output=True, timeout=timeout)
+    return json.loads(result.stdout)
+
+
+def restart_layout(app, state):
+    manager = state["status"]
+    instance = manager["instance"]
+    features = manager.get("capabilities", [])
+    if "trial-layout" in features:
+        layout = query_snapshot(app, "--restart", "--json", "--instance", instance)
+    else:
+        # The previous trial exposes groups, weights and native IDs but not
+        # nested trees. Ask for the other visited desks without selecting them.
+        desks = [dict(snapshot=state)]
+        menu = state.get("desks") or {}
+        if "desk-preview" in features:
+            for name in menu.get("names", []):
+                if name == menu.get("active"):
+                    continue
+                try:
+                    other = query_snapshot(app, "--desk", name, "--json", "--instance", instance)
+                except subprocess.CalledProcessError as error:
+                    if b"Desk preview unavailable" in (error.stderr or b""):
+                        continue  # The manager has never visited this desk.
+                    raise
+                if other["desks"]["active"] != name:
+                    raise RuntimeError("The desk changed during the backup. No quit requested.")
+                desks.append(dict(snapshot=other))
+        layout = dict(version=1, desks=desks)
+    for desk in layout["desks"]:
+        snapshot = desk["snapshot"]
+        if snapshot["status"]["instance"] != instance or (snapshot.get("desks") or {}).get("suspended"):
+            raise RuntimeError("Wait for Airframe to finish changing desks. No quit requested.")
+        for window in snapshot["windows"]:
+            window["title"] = ""  # Required wire field, always blank on disk.
+    return layout
+
+
 def save_windows(root, app, running):
     directory = Path.home() / "Library/Application Support/Airframe/Backups"
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -77,20 +117,29 @@ def save_windows(root, app, running):
     subprocess.run([root / ".build/TrialWindows", "--inventory", backup / "before.json"], check=True)
     print(f"Saved visible window frames at {backup / 'before.json'}")
     if not running:
-        return
-    # A previous build may be starting or lack snapshot support. Its visible
-    # frames are always saved above, even if the manager is unresponsive.
+        return None
     try:
-        result = subprocess.run([app / "Contents/MacOS/airframe", "snapshot", "--json"],
-                                check=True, capture_output=True, timeout=4)
-        state = json.loads(result.stdout)
+        state = query_snapshot(app, "--json")
+        if state["status"]["role"] == "observing":
+            return None
+        layout = restart_layout(app, state)
+        state = layout["desks"][0]["snapshot"]
+        layout["frames"] = json.loads((backup / "before.json").read_bytes())["frames"]
+        path = backup / "restore.json"
+        path.write_text(json.dumps(layout), encoding="utf-8")
         for window in state["windows"]:
             window.pop("title", None)
-    except (subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
-        print("The active desk snapshot was unavailable. The frame backup is complete.")
-        return
-    (backup / "desk.json").write_text(json.dumps(state), encoding="utf-8")
-    print(f"Saved the active desk without window titles at {backup / 'desk.json'}")
+        (backup / "desk.json").write_text(json.dumps(state), encoding="utf-8")
+        # Validate with the exact app that will read the file. Do this before
+        # terminating a working manager, even during a staged upgrade.
+        subprocess.run([app / "Contents/MacOS/AirframeApp", "--check-config", "--trial",
+                        "--restore-layout", path], check=True, timeout=10, capture_output=True)
+    except (subprocess.SubprocessError, ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
+        raise RuntimeError("Unable to capture and validate the layout. Airframe stayed open. "
+                           "Finish any drag or desk switch and check the candidate build.") from error
+    count = sum(len(desk["snapshot"]["windows"]) for desk in layout["desks"])
+    print(f"Saved {count} windows across {len(layout['desks'])} desk(s) at {path}", flush=True)
+    return path
 
 
 def stop_previous(root, app):
@@ -100,7 +149,7 @@ def stop_previous(root, app):
         control = subprocess.run([helper, "identity"], check=True, capture_output=True, text=True, timeout=4)
         if control.stdout.strip() != HELPER_ID + ".control":
             raise RuntimeError("Unable to verify the bundled Airframe companion. No quit requested.")
-    save_windows(root, app, managers)
+    restore = save_windows(root, app, managers)
     if not managers and not companions:
         return
     print("Waiting for Airframe to restore parked windows and quit…", flush=True)
@@ -122,6 +171,7 @@ def stop_previous(root, app):
         if time.monotonic() >= deadline:
             raise RuntimeError("Airframe did not finish quitting. No force-quit or build replacement was attempted.")
         time.sleep(0.1)
+    return restore
 
 
 def merge_config(current, base, proposed):
@@ -171,10 +221,43 @@ def install(stage, current, profile, original, updated):
     print(f"Activated the signed trial. Previous app and profile saved in {previous}")
 
 
-def launch(app):
+def wait_for_restore(app, restore):
+    saved = json.loads(restore.read_bytes())["desks"]
+    previous = saved[0]["snapshot"]["status"]["instance"]
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        try:
+            state = query_snapshot(app, "--json", timeout=2)
+            if state["status"]["instance"] != previous and state["status"]["role"] == "managing":
+                break
+        except (subprocess.SubprocessError, ValueError, KeyError, TypeError):
+            pass
+        time.sleep(0.15)
+    else:
+        raise RuntimeError(f"Airframe has not confirmed startup yet. Check Accessibility. Layout saved in {restore}")
+    active = (state.get("desks") or {}).get("active")
+    old = next((d["snapshot"] for d in saved if (d["snapshot"].get("desks") or {}).get("active") == active), None)
+    if old is None:
+        print("Airframe opened on a different desk. Saved native desks restore on first visit.")
+        return
+    def indexed(snapshot):
+        return {(w["pid"], w["nativeId"], w["bundleId"]): w["workspace"] for w in snapshot["windows"] if w.get("nativeId")}
+    before, after = indexed(old), indexed(state)
+    mismatched = sum(before[key] != after[key] for key in before.keys() & after.keys())
+    if mismatched:
+        raise RuntimeError(f"{mismatched} surviving window(s) did not return to their workspace. Check {restore}")
+    print(f"Verified {len(before.keys() & after.keys())}/{len(before)} saved window assignments on the active desk.")
+    if len(saved) > 1:
+        print("Other native desks restore when macOS makes them available.")
+
+
+def launch(app, restore=None):
     print("Allow Airframe in System Settings → Privacy & Security → Accessibility if prompted.")
     print("Use the Airframe menu bar item to pause or quit.")
-    subprocess.run(["/usr/bin/open", app, "--args", "--trial"], check=True)
+    extra = ["--restore-layout", restore] if restore else []
+    subprocess.run(["/usr/bin/open", app, "--args", "--trial", *extra], check=True)
+    if restore:
+        wait_for_restore(app, restore)
 
 
 def promote(root, profile, check_only=False, *, restart=False):
@@ -203,12 +286,12 @@ def promote(root, profile, check_only=False, *, restart=False):
             return
 
         if restart:
-            stop_previous(root, candidate)
+            restore = stop_previous(root, candidate)
         require_idle()
         if staged:
             install(stage, current, profile, original, updated)
         if restart:
-            launch(current)
+            launch(current, restore)
 
 
 if __name__ == "__main__":

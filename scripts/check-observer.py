@@ -50,6 +50,7 @@ def main():
             assert result.returncode == 2 and "Usage:" in result.stderr
         if args.isolated:
             assert run(exe, "--login-item", "sync").returncode == 2
+        assert run(exe, "--observe", "--restore-layout", "/dev/null").returncode == 2
         snapshot = cli("snapshot", "--json")
         assert snapshot["status"] == status and snapshot["revision"] > 0
         assert snapshot["windows"] == snapshot["workspaces"] == []
@@ -63,7 +64,7 @@ def main():
                             ["status", "extra"], ["subscribe", "focus-changed"]]:
                 assert packet(sock, command)["exitCode"] == 2
             assert "desk-preview" not in status["capabilities"]
-            for query in (["snapshot", "--desk", "Work", "--json"], ["status", "--desk", "Home", "--json"],
+            for query in (["snapshot", "--restart", "--json"], ["snapshot", "--desk", "Work", "--json"], ["status", "--desk", "Home", "--json"],
                          ["snapshot", "--desk"], ["snapshot", "--desk", "Work", "--all"]):
                 assert packet(sock, query, status["instance"])["exitCode"] == 2
             assert json.loads(packet(sock, ["snapshot"], status["instance"])["stdout"]) == snapshot

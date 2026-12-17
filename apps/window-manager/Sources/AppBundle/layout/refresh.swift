@@ -57,6 +57,7 @@ func runHeavyCompleteRefreshSession(
             updateTrayText()
             SecureInputPanel.shared.refresh()
             try await normalizeLayoutReason()
+            if !isStartup { TrialRestart.afterInventory() }
             if shouldLayoutWorkspaces { try await layoutWorkspaces(afterInventory: true) }
             DesktopState.shared.refresh()
         }

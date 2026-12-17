@@ -93,6 +93,15 @@ private func newConnection(_ connection: NWConnection) async { // todo add exit 
             continue
         }
         if let verb = request.args.first, verb == "status" || verb == "snapshot" {
+            if request.args == ["snapshot", "--restart", "--json"] {
+                guard let layout = await DesktopState.shared.trialLayout(instance: request.instance),
+                      let data = try? JSONEncoder().encode(layout) else {
+                    await answerToClient(exitCode: EXIT_CODE_TWO, stderr: "Wait for the current drag or desk change to finish.")
+                    continue
+                }
+                await answerToClient(exitCode: EXIT_CODE_ZERO, stdout: String(decoding: data, as: UTF8.self))
+                continue
+            }
             if verb == "snapshot", request.args.count == 4, request.args[1] == "--desk", request.args[3] == "--json" {
                 guard let preview = await DesktopState.shared.deskPreview(request.args[2], instance: request.instance),
                       let data = try? JSONEncoder().encode(preview) else {

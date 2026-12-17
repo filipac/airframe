@@ -36,7 +36,7 @@ enum DeskActions {
     private(set) static var persist = false
     private static var enabled: Bool { !trees.isEmpty }
     private static var following: Bool { enabled && config.desks.followNativeSpaces }
-    private static var trackMembership: Bool {
+    static var trackMembership: Bool {
         following && inventory?.displays.contains(where: { $0.spaces.count > 1 }) == true
     }
 
@@ -86,7 +86,7 @@ enum DeskActions {
         return (menu, tree)
     }
 
-    private static func tree(_ key: String) -> DeskTree {
+    static func tree(_ key: String) -> DeskTree {
         if let tree = trees[key] { return tree }
         let tree = DeskTree()
         trees[key] = tree
@@ -117,6 +117,7 @@ enum DeskActions {
         if !following { restoringNativeSpace = false }
         persist = !isUnitTest && !serverArgs.trial && !serverArgs.isReadOnly && serverArgs.configLocation == nil
         if let saved { savedLinks = saved }
+        else if !enabled, let links = TrialRestart.links { savedLinks = links }
         else if persist && !enabled { savedLinks = UserDefaults.standard.dictionary(forKey: bindingsKey) as? [String: String] ?? [:] }
         let fresh = !enabled
         let old = links
@@ -124,7 +125,8 @@ enum DeskActions {
         links = inventory.flatMap { DeskLinks(config: config.desks, inventory: $0, stored: savedLinks) }
         rememberLinks()
         if fresh {
-            name = links?.current ?? config.desks.names[0]
+            let previous = TrialRestart.previousDesk.flatMap { config.desks.names.contains($0) ? $0 : nil }
+            name = links?.current ?? previous ?? config.desks.names[0]
             trees[name] = DeskTree.active
         } else if !config.desks.names.contains(name) {
             activate(links?.current ?? config.desks.names[0])

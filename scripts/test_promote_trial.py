@@ -65,7 +65,10 @@ class TrialTests(OfflineTest):
             self.assertEqual(candidate, self.candidate)
             self.assert_original(self.base)
 
-        def launch(current):
+            return self.root / "restore.json"
+
+        def launch(current, restore):
+            self.assertEqual(restore, self.root / "restore.json")
             self.require_idle.assert_called_once()
             self.assertEqual((current / "version").read_text(), "v2")
             self.assertIn("mode: 2", self.profile.read_text())
@@ -74,17 +77,18 @@ class TrialTests(OfflineTest):
         self.launch.side_effect = launch
         trial.promote(self.root, self.profile, restart=True)
         self.stop_previous.assert_called_once()
-        self.launch.assert_called_once_with(self.current)
+        self.launch.assert_called_once_with(self.current, self.root / "restore.json")
 
     def test_restart_without_a_staged_update_uses_the_installed_profile(self):
         self.stage.rename(self.root / "inactive")
+        self.stop_previous.return_value = None
         trial.promote(self.root, self.profile, check_only=True)
         self.validate.assert_called_once_with(self.current)
         self.stop_previous.assert_not_called()
         self.launch.assert_not_called()
         trial.promote(self.root, self.profile, restart=True)
         self.stop_previous.assert_called_once_with(self.root, self.current)
-        self.launch.assert_called_once_with(self.current)
+        self.launch.assert_called_once_with(self.current, None)
         self.assertEqual(self.profile.read_text(), self.base)
 
     def test_interrupted_quit_does_not_promote_or_launch(self):
@@ -186,9 +190,16 @@ class RestartTests(OfflineTest):
             return subprocess.CompletedProcess(args, 0, f" {uid} {path}\n")
         if args[1] == "--inventory":
             self.events.append("frames")
+            args[2].write_text('{"frames":[]}')
         elif args[1] == "snapshot":
             self.events.append("desk")
-            return subprocess.CompletedProcess(args, 0, '{"windows":[{"title":"private","id":9}]}')
+            state = {"status": {"instance": "test", "role": "managing"},
+                     "windows": [{"title": "private", "id": 9}]}
+            return subprocess.CompletedProcess(args, 0, json.dumps(state))
+        elif args[1] == "--check-config":
+            self.assertEqual(list(args[2:4]), ["--trial", "--restore-layout"])
+            self.assertNotIn("private", args[4].read_text())
+            self.events.append("preflight")
         elif args[1] in ("identity", "quit"):
             self.assertEqual(args[0], self.app / "Contents/Helpers/AirframeCompanion.app/Contents/MacOS/aerospace-companion")
             if args[1] == "identity":
@@ -211,10 +222,11 @@ class RestartTests(OfflineTest):
         self.mock_kill.side_effect = exit_manager
         trial.stop_previous(self.root, self.app)
         self.mock_kill.assert_called_once_with(22, signal.SIGTERM)
-        self.assertEqual(self.events, ["frames", "desk", "manager quit", "helper quit"])
+        self.assertEqual(self.events, ["frames", "desk", "preflight", "manager quit", "helper quit"])
         self.assertEqual(list(self.processes), [24])
         backup, = self.root.rglob("desk.json")
-        self.assertEqual(json.loads(backup.read_text()), {"windows": [{"id": 9}]})
+        self.assertEqual(json.loads(backup.read_text())["windows"], [{"id": 9}])
+        self.assertNotIn("private", (backup.parent / "restore.json").read_text())
         self.assertEqual(backup.parent.stat().st_mode & 0o777, 0o700)
 
     def test_no_running_copy_only_saves_frames(self):
@@ -277,6 +289,51 @@ class RestartTests(OfflineTest):
             with self.assertRaisesRegex(RuntimeError, "did not finish quitting"):
                 trial.stop_previous(self.root, self.app)
         self.mock_kill.assert_called_once_with(22, signal.SIGTERM)
+
+    def test_failure_to_validate_layout_keeps_current_manager(self):
+        self.add_process(22, trial.MANAGER, trial.BUNDLE)
+        def run(args, **kw):
+            if args[1] == "--check-config":
+                raise subprocess.CalledProcessError(2, args)
+            return self.command(args, **kw)
+        self.mock_run.side_effect = run
+        with self.assertRaisesRegex(RuntimeError, "stayed open"):
+            trial.stop_previous(self.root, self.app)
+        self.mock_kill.assert_not_called()
+
+    def test_inactive_preview_is_pinned_and_redacted(self):
+        state = {"status": {"instance": "old", "capabilities": ["desk-preview"]},
+                 "desks": {"active": "Home", "names": ["Home", "Work"]}, "windows": []}
+        other = dict(state, desks={"active": "Work"}, windows=[{"title": "Secret"}])
+        with patch.object(trial, "query_snapshot", return_value=other) as query:
+            result = trial.restart_layout(self.app, state)
+            query.assert_called_once_with(self.app, "--desk", "Work", "--json", "--instance", "old")
+        self.assertEqual(len(result["desks"]), 2)
+        self.assertNotIn("Secret", json.dumps(result))
+
+    def test_atomic_snapshot_preferred_and_rejects_replaced_instance(self):
+        state = {"status": {"instance": "old", "capabilities": ["trial-layout"]}}
+        data = {"desks": [{"snapshot": {"status": {"instance": "new"}, "windows": []}}]}
+        with patch.object(trial, "query_snapshot", return_value=data) as query:
+            with self.assertRaisesRegex(RuntimeError, "No quit requested"):
+                trial.restart_layout(self.app, state)
+            query.assert_called_once_with(self.app, "--restart", "--json", "--instance", "old")
+
+    def test_launch_waits_for_matching_native_windows_only(self):
+        window = dict(id=14, nativeId=22, pid=3001, bundleId="test.app", workspace="Z")
+        self.root.mkdir(parents=True, exist_ok=True)
+        path = self.root / "restore.json"
+        path.write_text(json.dumps({"desks": [{"snapshot": {"status": {"instance": "a"}, "windows": [window]}}]}))
+        live = {"status": {"instance": "b", "role": "managing"}, "windows": [dict(window, id=1)]}
+        self.mock_run.side_effect = None
+        with patch.object(trial, "query_snapshot", return_value=live):
+            trial.launch(self.app, path)
+            self.mock_run.assert_called_once_with(["/usr/bin/open", self.app, "--args", "--trial", "--restore-layout", path], check=True)
+            live["windows"][0]["workspace"] = "C"
+            with self.assertRaisesRegex(RuntimeError, "did not return"):
+                trial.wait_for_restore(self.app, path)
+            live["windows"][0]["pid"] += 1
+            trial.wait_for_restore(self.app, path)
 
     def test_launch_command_uses_the_supplied_bundle_and_trial_mode(self):
         self.mock_run.side_effect = None

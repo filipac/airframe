@@ -86,6 +86,37 @@ final class DesktopState {
     }
 
     /// The caller pins the running manager and explicitly names one destination.
+    /// Capture every visited desk in a single main-actor turn. Never open a
+    /// Space or fetch an AX title to make a restart backup.
+    func trialLayout(instance client: UUID?) -> TrialLayout? {
+        guard client == instance, ready, !serverArgs.isReadOnly, DeskActions.canMoveLayout,
+              currentlyManipulatedWithMouseWindowId == nil else { return nil }
+        let active = DeskActions.state?.active ?? ""
+        let names = [active] + (DeskActions.state?.names ?? []).filter { $0 != active }
+        var desks: [TrialLayout.Desk] = []
+        for name in names {
+            guard let tree = name == active ? DeskTree.active : DeskActions.trees[name] else { continue }
+            let saved = tree === DeskTree.active ? DeskFocus.capture().current : tree.focus?.current
+            let selected = saved.flatMap { tree.workspaces[$0.workspaceName] }
+            let focused = selected?.allInhabitedLeafWindowsRecursive.first { $0.windowId == saved?.windowId }
+            var state = inventory()
+            state.revision = revision
+            state.desks = name == active ? DeskActions.state : DeskActions.preview(name)?.0
+            addLayout(to: &state, workspaces: tree.workspaces.values.sorted(), selected: selected, focused: focused) { _, _ in "" }
+            desks.append(.init(snapshot: state, tree: tree))
+        }
+        // A second restart before visiting an inactive native desk must not
+        // discard its pending tree or its custom split ratios.
+        let captured = Set(desks.map(\.name))
+        for name in names where !captured.contains(name) {
+            if var saved = TrialRestart.pending[name] {
+                saved.snapshot.status = status
+                desks.append(saved)
+            }
+        }
+        return TrialLayout(desks: desks, links: DeskActions.savedLinks)
+    }
+
     /// No activation, title fetch, shared snapshot mutation or state-changed event.
     func deskPreview(_ target: String, instance client: UUID?) -> DesktopSnapshot? {
         guard client == instance, status.role == .managing,
