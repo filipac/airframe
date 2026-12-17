@@ -70,6 +70,27 @@ struct AirframeEffectsTest {
         }
     }
 
+    @Test func settleOnlySmallRightEdgeOverrunsAndAvoidDisplayQueriesOnMatchingFrames() {
+        let target = CGSize(width: 1914, height: 2118)
+        let actual = CGSize(width: 1936, height: 2118)
+        let origin = Point(x: 1919, y: 37)
+        let screen = CGRect(x: 0, y: 0, width: 3840, height: 2160)
+        #expect(FrameRequest.settlingOrigin(at: origin, actual: actual, target: target, displayAt: { _ in screen }) ==
+                Point(x: 1895, y: 37))
+        for x in [0, 100, 1934] as [CGFloat] {
+            #expect(FrameRequest.settlingOrigin(at: Point(x: x, y: 37), actual: actual, target: target,
+                                                displayAt: { _ in screen }) == nil)
+        }
+        for size in [target, .init(width: 1914.5, height: target.height), .init(width: 2000, height: target.height),
+                     .init(width: 1936, height: 2100)] {
+            let result = FrameRequest.settlingOrigin(at: origin, actual: size, target: target) { _ in
+                Issue.record("Unnecessary display query")
+                return nil
+            }
+            #expect(result == nil)
+        }
+    }
+
     @Test func restoringASpaceComparesActualGeometryEvenAfterClearingTheFrameCache() {
         let target = Rect(topLeftX: -3812, topLeftY: 23, width: 1892, height: 1900)
         let request = FrameRequest(native: 7, topLeft: target.topLeftCorner, size: target.size)

@@ -210,7 +210,7 @@ final class MacApp: AbstractApp {
             if policy == .verify, let actual = try AppBundle::getAxRect(window: window, job: job),
                request.matches(actual) { return }
             try disableAnimations(app: axApp.threadGuarded, job) {
-                try setFrame(window, topLeft, size, job)
+                try setFrame(window, topLeft, size, job, recoverRightEdge: policy == .write)
             }
         }
     }
@@ -571,6 +571,21 @@ struct FrameRequest: Sendable {
         return CGSize(width: target.width, height: target.height - 16)
     }
 
+    /// A right-hand tile can straddle a second display by a few points after
+    /// an animation. Some browsers then acknowledge size changes without
+    /// applying them. Check the display only after detecting that exact case.
+    static func settlingOrigin(
+        at origin: Point, actual: CGSize, target: CGSize, displayAt: (CGPoint) -> CGRect?,
+    ) -> Point? {
+        let excess = actual.width - target.width
+        guard (1...32).contains(excess), abs(actual.height - target.height) < 1 else { return nil }
+        let frame = CGRect(origin: origin.asCGPoint, size: target)
+        guard let display = displayAt(CGPoint(x: frame.midX, y: frame.midY)),
+              display.contains(frame), origin.x + actual.width > display.maxX else { return nil }
+        let shifted = Point(x: origin.x - ceil(excess) - 2, y: origin.y)
+        return shifted.x >= display.minX ? shifted : nil
+    }
+
     func matches(_ actual: Rect) -> Bool {
         // AppKit snaps frame edges to backing pixels, including fractional Retina points.
         if let topLeft, abs(topLeft.x - actual.minX) >= 1 || abs(topLeft.y - actual.minY) >= 1 { return false }
@@ -633,23 +648,44 @@ private func getAxRect(window: AXUIElement, job: RunLoopJob) throws -> Rect? {
     return Rect(topLeftX: topLeftCorner.x, topLeftY: topLeftCorner.y, width: size.width, height: size.height)
 }
 
-private func setFrame(_ window: AXUIElement, _ topLeft: Point?, _ size: CGSize?, _ job: RunLoopJob, final: Bool = true) throws {
+private func displayBounds(at point: CGPoint) -> CGRect? {
+    var id = CGDirectDisplayID()
+    var count: UInt32 = 0
+    guard unsafe CGGetDisplaysWithPoint(point, 1, &id, &count) == .success, count == 1 else { return nil }
+    return CGDisplayBounds(id)
+}
+
+private func setFrame(
+    _ window: AXUIElement, _ topLeft: Point?, _ size: CGSize?, _ job: RunLoopJob,
+    final: Bool = true, recoverRightEdge: Bool = false,
+) throws {
     // Set size and then the position. The order is important https://github.com/nikitabobko/AeroSpace/issues/143
     //                                                        https://github.com/nikitabobko/AeroSpace/issues/335
     if let size { window.set(Ax.sizeAttr, size) }
     try job.checkCancellation()
-    if let topLeft { window.set(Ax.topLeftCornerAttr, topLeft) } else { return }
+    guard let topLeft else { return }
+    window.set(Ax.topLeftCornerAttr, topLeft)
     try job.checkCancellation()
     guard let size, window.set(Ax.sizeAttr, size), final else { return }
     // A small reduction near the edge of a stacked screen can succeed in AX
     // but leave the previous height in place. Correct only the settled size,
     // with one bounded retry on the same AX queue. Never retry a large
     // mismatch (e.g. minimum size), or read back intermediate animation frames.
-    guard let actual = window.get(Ax.sizeAttr),
-          let inset = FrameRequest.settlingSize(actual: actual, target: size) else { return }
-    try job.checkCancellation()
-    window.set(Ax.sizeAttr, inset)
-    window.set(Ax.sizeAttr, size)
+    guard let actual = window.get(Ax.sizeAttr) else { return }
+    if let inset = FrameRequest.settlingSize(actual: actual, target: size) {
+        try job.checkCancellation()
+        window.set(Ax.sizeAttr, inset)
+        window.set(Ax.sizeAttr, size)
+    } else if recoverRightEdge,
+              let inside = FrameRequest.settlingOrigin(at: topLeft, actual: actual, target: size, displayAt: displayBounds),
+              window.get(Ax.topLeftCornerAttr) == topLeft {
+        // Only on a new target. A refused minimum size must not cause
+        // repeated moves on the subsequent AX notification or a Space swipe.
+        try job.checkCancellation()
+        guard window.set(Ax.topLeftCornerAttr, inside) else { return }
+        window.set(Ax.sizeAttr, size)
+        window.set(Ax.topLeftCornerAttr, topLeft)
+    }
 }
 
 // Some undocumented magic
