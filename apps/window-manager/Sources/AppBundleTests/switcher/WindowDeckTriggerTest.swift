@@ -169,6 +169,7 @@ struct WindowDeckTriggerTest {
         let known: [UInt32: WindowDeckKey] = [
             0: .toggleScope, 48: .next, 123: .left, 124: .right, 125: .down, 126: .up,
             18: .setScope(.workspace), 19: .setScope(.desk), 20: .setScope(.all),
+            83: .setScope(.workspace), 84: .setScope(.desk), 85: .setScope(.all),
             36: .confirm, 76: .confirm, 53: .escape,
         ]
         for code: UInt32 in 0...127 {
@@ -179,21 +180,26 @@ struct WindowDeckTriggerTest {
 
     @Test func scopeShortcutsAreLocalToRevealedDeckAndAlwaysResetNavigation() {
         for mode: WindowDeckConfig.Trigger in [.option, .optionCommand, .controlOption] {
-            for (key, scope): (UInt32, WindowDeckConfig.Scope) in [(18, .workspace), (19, .desk), (20, .all)] {
+            let keys: [(UInt32, WindowDeckConfig.Scope)] = [
+                (18, .workspace), (19, .desk), (20, .all),
+                (83, .workspace), (84, .desk), (85, .all),
+            ]
+            for (key, scope) in keys {
                 var hold = WindowDeckTrigger(mode: mode)
                 let chord = mode.modifiers
-                #expect(!hold.keyDown(keyCode: key, modifiers: chord).handled)
+                let eventFlags = key >= 83 ? chord.union(.numericPad) : chord
+                #expect(!hold.keyDown(keyCode: key, modifiers: eventFlags).handled)
                 #expect(hold.flagsChanged(chord, keyCode: 58, mouseButtons: 0) == .arm(1))
-                let pending = hold.keyDown(keyCode: key, modifiers: chord)
+                let pending = hold.keyDown(keyCode: key, modifiers: eventFlags)
                 #expect(!pending.handled && pending.effect == .cancelDelay)
                 #expect(hold.timeout(1, stillAlone: true) == .none)
                 #expect(hold.flagsChanged([], keyCode: 58, mouseButtons: 0) == .none)
                 #expect(hold.flagsChanged(chord, keyCode: 58, mouseButtons: 0) == .arm(2))
                 #expect(hold.timeout(2, stillAlone: true) == .show)
-                let review = hold.keyDown(keyCode: key, modifiers: chord, allowSelection: false)
+                let review = hold.keyDown(keyCode: key, modifiers: eventFlags, allowSelection: false)
                 #expect(review.handled && review.effect == .none)
                 hold.navigated(true)
-                let revealed = hold.keyDown(keyCode: key, modifiers: chord)
+                let revealed = hold.keyDown(keyCode: key, modifiers: eventFlags)
                 #expect(revealed.handled && revealed.effect == .setScope(scope))
                 #expect(hold.flagsChanged(chord.subtracting(.option), keyCode: 58, mouseButtons: 0) == .dismiss)
             }

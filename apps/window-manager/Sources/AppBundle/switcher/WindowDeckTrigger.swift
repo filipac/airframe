@@ -160,9 +160,10 @@ enum WindowDeckKey: Equatable {
         if mode != .option, modifiers.contains(.shift), keyCode != 48 { return nil }
         switch keyCode {
             case 0: self = .toggleScope // A, only after the deck appears
-            case 18: self = .setScope(.workspace) // 1
-            case 19: self = .setScope(.desk) // 2
-            case 20: self = .setScope(.all) // 3
+            // Number row and numeric keypad.
+            case 18, 83: self = .setScope(.workspace) // 1
+            case 19, 84: self = .setScope(.desk) // 2
+            case 20, 85: self = .setScope(.all) // 3
             case 48: self = modifiers.contains(.shift) ? .previous : .next
             case 123: self = .left
             case 124: self = .right

@@ -107,7 +107,7 @@ Go to the workspace you want to change and open **⌥ Return**. On the Desks row
 
 ## Window Deck
 
-Hold **⌥ ⌘** to open the deck. Keep the keys down and press a number or click a filter. Use arrows or Tab to select a window, then release a modifier to switch. **Esc** cancels.
+Hold **⌥ ⌘** to open the deck. Keep the keys down and press **1**, **2** or **3** on the number row or numeric keypad, or click a filter. Use arrows or Tab to select a window, then release a modifier to switch. **Esc** cancels.
 
 | Key | Filter | Windows shown |
 | --- | --- | --- |
