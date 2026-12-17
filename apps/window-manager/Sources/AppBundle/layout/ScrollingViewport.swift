@@ -16,7 +16,7 @@ final class ScrollingAnchor {
     }
 }
 
-/// Only whole columns get native frames. In centered mode, a clipped preview
+/// Only whole columns get native frames. A cropped preview of the next column
 /// can occupy the space between a whole column and the edge of this display.
 /// Each fraction includes its share of a divider, even on odd-sized screens.
 struct ScrollingGeometry {
@@ -73,7 +73,6 @@ struct ScrollingGeometry {
             inset = max(0, left)
             return
         }
-        inset = 0
 
         // Keep the viewport still if the target already fits. Otherwise pan
         // only as far as necessary, then fill any room with adjacent columns.
@@ -96,16 +95,27 @@ struct ScrollingGeometry {
             used += widths[start] + gap
         }
         range = start..<end
+        // At the end of the strip, all hidden neighbors are to the left.
+        // Align the last window with the right edge so a partial previous
+        // column occupies the spare room on its actual side. Leave exact fits,
+        // capped views and a strip with no hidden windows where they are.
+        let room = bounds.width - used - gap
+        inset = end == widths.count && start > 0 && Self.canPreview(room, of: widths[start - 1])
+            ? room + gap : 0
+    }
+
+    private static func canPreview(_ room: CGFloat, of width: CGFloat) -> Bool {
+        room >= 44 && room + 0.0001 < width
     }
 
     /// Edges are informational. They never enter the list of whole columns
     /// and never extend a real window into a neighboring monitor.
     var edges: [Edge] {
-        guard centered, let start = range.first, let end = range.last,
+        guard let start = range.first, let end = range.last,
               let left = frame(at: start), let right = frame(at: end) else { return [] }
         var result: [Edge] = []
         func append(_ index: Int, left: Bool, room: CGFloat) {
-            guard widths.indices.contains(index), room >= 44, room + 0.0001 < widths[index] else { return }
+            guard widths.indices.contains(index), Self.canPreview(room, of: widths[index]) else { return }
             let frame = bounds.slice(.h, offset: left ? 0 : bounds.width - room, extent: room)
             result.append(Edge(index: index, isLeft: left, frame: frame, fullWidth: widths[index]))
         }

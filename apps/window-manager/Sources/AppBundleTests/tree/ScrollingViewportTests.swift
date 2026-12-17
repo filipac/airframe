@@ -369,6 +369,11 @@ struct ScrollingGeometryTests {
                     let plan = ScrollingGeometry(bounds: bounds, gap: 11, fractions: widths, first: first, focus: focus)
                     #expect(plan.range.contains(focus))
                     var left = bounds.minX
+                    if let edge = plan.edges.first(where: { $0.isLeft }) {
+                        #expect(plan.range.upperBound == widths.count)
+                        #expect(edge.frame.minX == bounds.minX)
+                        left = edge.frame.maxX + plan.gap
+                    }
                     for i in plan.range {
                         let frame = try #require(plan.frame(at: i))
                         #expect(abs(frame.minX - left) < 0.0001)
@@ -379,6 +384,39 @@ struct ScrollingGeometryTests {
                 }
             }
         }
+    }
+
+    @Test func resizingAnOrdinaryColumnShowsTheNearestHiddenNeighborOnTheCorrectSide() throws {
+        // Four columns on a 4K screen. Columns 2–4 use about 3468 points,
+        // leaving 358 points of wallpaper to the right in build 9.
+        let bounds = Rect(topLeftX: 7, topLeftY: 37, width: 3826, height: 2118)
+        let wide = 1559.0 / 3833
+        for atEnd in [false, true] {
+            let widths = atEnd ? [0.25, 0.25, wide, 0.25] : [0.25, wide, 0.25, 0.25]
+            let plan = ScrollingGeometry(bounds: bounds, gap: 7, fractions: widths,
+                                         first: atEnd ? 1 : 0, focus: atEnd ? 3 : 0, maximum: 4)
+            #expect(plan.range == (atEnd ? 1..<4 : 0..<3))
+            #expect(plan.edges.count == 1)
+            let edge = try #require(plan.edges.first)
+            #expect(edge.isLeft == atEnd && edge.index == (atEnd ? 0 : 3))
+            #expect(abs(edge.frame.width - 350.5) < 0.001)
+            let first = try #require(plan.frame(at: plan.range.lowerBound))
+            let last = try #require(plan.frame(at: plan.range.upperBound - 1))
+            if atEnd {
+                #expect(edge.frame.minX == bounds.minX && last.maxX == bounds.maxX)
+                #expect(first.minX - edge.frame.maxX == 7)
+            } else {
+                #expect(edge.frame.maxX == bounds.maxX && first.minX == bounds.minX)
+                #expect(edge.frame.minX - last.maxX == 7)
+            }
+        }
+        let noHidden = ScrollingGeometry(bounds: bounds, gap: 7, fractions: [0.25, wide, 0.25], first: 0, focus: 2)
+        #expect(noHidden.edges.isEmpty)
+        #expect(noHidden.frame(at: 0)?.minX == bounds.minX)
+        let atLimit = ScrollingGeometry(bounds: bounds, gap: 7, fractions: [0.25, 0.25, 0.25],
+                                       first: 1, focus: 2, maximum: 2)
+        #expect(atLimit.range == 1..<3 && atLimit.edges.isEmpty)
+        #expect(atLimit.frame(at: 1)?.minX == bounds.minX)
     }
 
     @Test func exactFitIncludesDividersAndNeverSkipsAnOversizeNeighbor() {

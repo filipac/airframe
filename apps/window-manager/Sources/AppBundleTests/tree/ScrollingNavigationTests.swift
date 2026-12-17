@@ -110,6 +110,40 @@ struct ScrollingNavigationTests {
         try await layoutWorkspaces(enabled: true)
     }
 
+    @Test func ordinaryResizesMakePartialNeighborsClickableAndFollowTheLastWindow() async throws {
+        defer { DeskActions.reset() }
+        let workspace = globalFocus.workspace
+        let root = workspace.rootTilingContainer
+        let left = TestWindow.new(id: 1, parent: root)
+        let middle = TestWindow.new(id: 2, parent: root)
+        let right = TestWindow.new(id: 3, parent: root)
+        #expect(left.focusWindow())
+        try await run("resize width 660")
+        let start = try #require(workspace.scrollingViewport)
+        let bar = try #require(start.indicator)
+        #expect(!start.geometry.centered && start.geometry.range == 0..<2)
+        let next = try #require(start.geometry.edges.first)
+        #expect(!next.isLeft && next.index == 2 && next.frame.width == 300)
+        #expect(start.destination(.select(next.index)) === right)
+        #expect(workspace.navigateScrolling(.select(next.index), from: bar, target: right.windowId))
+        try await run("resize width 740")
+        let end = try #require(workspace.scrollingViewport)
+        let previous = try #require(end.geometry.edges.first)
+        #expect(previous.index == 0 && previous.isLeft && previous.frame.width == 220)
+        #expect(end.destination(.select(previous.index)) === left)
+        #expect(left.isHiddenInCorner && !middle.isHiddenInCorner && !right.isHiddenInCorner)
+        #expect(right.lastAppliedLayoutPhysicalRect?.maxX == 1920)
+        #expect(middle.lastAppliedLayoutPhysicalRect?.minX == 220)
+        // A maximum of two must still win when three narrow columns fit.
+        try await run("resize width 384")
+        #expect(workspace.scrollingViewport?.visibleCount == 2 && left.isHiddenInCorner)
+        try await run("desk mode scrolling --workspace C --columns 3")
+        try await run("resize width 741")
+        #expect(workspace.scrollingViewport?.geometry.edges.first?.isLeft == true)
+        try await run("resize width 640")
+        #expect(workspace.scrollingViewport?.geometry.edges.isEmpty == true && !left.isHiddenInCorner)
+    }
+
     @Test func centerFollowsFocusAndEdgesNavigateToTheWholeStack() async throws {
         defer { DeskActions.reset() }
         let workspace = globalFocus.workspace
