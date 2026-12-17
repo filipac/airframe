@@ -42,6 +42,14 @@ def main():
         assert observer.poll() is None, observer.returncode
         status = cli("status", "--json")
         assert status["role"] == "observing" and status["schema"] == 1
+        # A standalone query must work while a manager owns the socket.
+        login = run(exe, "--login-item", "status")
+        assert login.returncode == 0 and "Airframe login item" in login.stdout
+        for flags in (["--trial"], ["--observe"], ["--check-config"]):
+            result = run(exe, *flags, "--login-item", "sync")
+            assert result.returncode == 2 and "Usage:" in result.stderr
+        if args.isolated:
+            assert run(exe, "--login-item", "sync").returncode == 2
         snapshot = cli("snapshot", "--json")
         assert snapshot["status"] == status and snapshot["revision"] > 0
         assert snapshot["windows"] == snapshot["workspaces"] == []

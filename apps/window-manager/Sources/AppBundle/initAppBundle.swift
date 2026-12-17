@@ -24,6 +24,7 @@ func detachFromLauncherPane(environment: [String: String], remove: (String) -> V
     detachFromLauncherPane(environment: ProcessInfo.processInfo.environment) { key in unsafe _ = unsetenv(key) }
     unsafe _isUnitTest = false
     initServerArgs()
+    if let command = serverArgs.loginItem { command.run() }
     if serverArgs.checkConfig { checkConfiguration() }
     if serverArgs.onlyPID != nil && !serverArgs.trial {
         exit(EXIT_CODE_TWO, err: "--only-pid requires --trial")
@@ -112,6 +113,7 @@ struct ServerArgs: Sendable {
     var isReadOnly: Bool = false
     var trial = false
     var checkConfig = false
+    var loginItem: LoginItemCommand?
     var json = false
     var onlyPID: pid_t?
 }
@@ -125,6 +127,8 @@ private let serverHelp = """
       --config-path <path>    Explicit .json5 or .toml config to load instead of
                               ~/.config/airframe/airframe.json5 or AeroSpace TOML
       --check-config [--json] Check the effective configuration and exit
+      --login-item status     Print the login status of this app and exit
+      --login-item sync       Apply start-at-login from your Airframe config and exit
       --observe, --read-only  Expose status and a display inventory without managing windows
       --trial                 Skip login registration and after-startup commands
       --only-pid <pid>        Restrict a trial to windows of one process
@@ -144,6 +148,12 @@ private func initServerArgs() {
         switch current {
             case "--version", "-v":
                 exit(EXIT_CODE_ZERO, out: "\(aeroSpaceAppVersion) \(gitHash)")
+            case "--login-item":
+                guard args.count == 2, index == 1, let operation = LoginItemCommand(rawValue: args[1]) else {
+                    exit(EXIT_CODE_TWO, err: "Usage: AirframeApp --login-item status|sync")
+                }
+                unsafe _serverArgs.loginItem = operation
+                index += 1
             case "--config-path":
                 switch args.getOrNil(atIndex: index) {
                     case let arg?: unsafe _serverArgs.configLocation = arg
