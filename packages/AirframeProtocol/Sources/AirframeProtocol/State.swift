@@ -1,0 +1,128 @@
+import Foundation
+
+/// A manager restart invalidates all logical window IDs and pending actions.
+public struct ManagerStatus: Codable, Equatable, Sendable {
+    public enum Role: String, Codable, Sendable { case managing, observing, disabled, starting }
+    public let schema: Int
+    public let instance: UUID
+    public let role: Role
+    public let capabilities: [String]
+    public init(instance: UUID, role: Role) {
+        schema = 1
+        self.instance = instance
+        self.role = role
+        capabilities = ["snapshot", "state-changed", "group-zoom", "focus-group", "center-focus",
+                        "desk", "move-workspace", "expected-revision", "config-reload-hud", "animated-layout"]
+    }
+}
+
+public struct DesktopSnapshot: Codable, Equatable, Sendable {
+    public var status: ManagerStatus
+    public var revision: UInt64 = 0
+    public var monitors: [Display] = []
+    public var workspaces: [Space] = []
+    public var windows: [ClientWindow] = []
+    public var focusedMonitor: Int?
+    public var focusedWindow: UInt64?
+    public var mode: String?
+    public var modes: [String] = []
+    public var configPath: String = ""
+    public var desks: Desks?
+
+    public struct Desks: Codable, Equatable, Sendable {
+        public let active: String
+        public let names: [String]
+        public let display: String?
+        public let desktopCount: Int
+        public let linked: Bool
+        public let suspended: Bool
+
+        public init(active: String, names: [String], display: String?, desktopCount: Int, linked: Bool, suspended: Bool) {
+            self.active = active
+            self.names = names
+            self.display = display
+            self.desktopCount = desktopCount
+            self.linked = linked
+            self.suspended = suspended
+        }
+    }
+
+    public init(status: ManagerStatus) { self.status = status }
+
+    public struct Display: Codable, Equatable, Sendable {
+        public let id: Int
+        public let name: String
+        public let screenIndex: Int
+        public let isMain: Bool
+        public init(id: Int, name: String, screenIndex: Int, isMain: Bool) {
+            self.id = id
+            self.name = name
+            self.screenIndex = screenIndex
+            self.isMain = isMain
+        }
+    }
+
+    public struct Space: Codable, Equatable, Sendable {
+        public let name: String
+        public let monitor: Int
+        public let focused: Bool
+        public let visible: Bool
+        public let layout: String
+        public let groups: [Group]
+        public let activeGroup: Int?
+        public let zoomed: Bool
+        public let centerFocusedWindow: UInt64?
+        public init(name: String, monitor: Int, focused: Bool, visible: Bool, layout: String,
+                    groups: [Group], activeGroup: Int?, zoomed: Bool, centerFocusedWindow: UInt64? = nil) {
+            self.name = name
+            self.monitor = monitor
+            self.focused = focused
+            self.visible = visible
+            self.layout = layout
+            self.groups = groups
+            self.activeGroup = activeGroup
+            self.zoomed = zoomed
+            self.centerFocusedWindow = centerFocusedWindow
+        }
+    }
+
+    /// Group indexes are zero-based and scoped to this revision. Address commands by logical window ID.
+    public struct Group: Codable, Equatable, Sendable {
+        public let windows: [UInt64]
+        public let recent: UInt64
+        public let layout: String
+        public let weight: Double
+        public init(windows: [UInt64], recent: UInt64, layout: String, weight: Double) {
+            self.windows = windows
+            self.recent = recent
+            self.layout = layout
+            self.weight = weight
+        }
+    }
+
+    public struct ClientWindow: Codable, Equatable, Sendable {
+        public let id: UInt64
+        public let nativeId: UInt32?
+        public let pid: Int32
+        public let app: String
+        public let bundleId: String
+        public let title: String
+        public let workspace: String
+        public let layout: String
+        public let fullscreen: Bool
+        public let suppressedByZoom: Bool
+        public init(id: UInt64, nativeId: UInt32?, pid: Int32, app: String, bundleId: String,
+                    title: String, workspace: String, layout: String, fullscreen: Bool, suppressedByZoom: Bool) {
+            self.id = id
+            self.nativeId = nativeId
+            self.pid = pid
+            self.app = app
+            self.bundleId = bundleId
+            self.title = title
+            self.workspace = workspace
+            self.layout = layout
+            self.fullscreen = fullscreen
+            self.suppressedByZoom = suppressedByZoom
+        }
+    }
+}
