@@ -49,7 +49,10 @@ extension TreeNode {
 }
 
 extension Workspace {
-    @MainActor var groupScope: GroupScope? {
+    @MainActor var groupScope: GroupScope? { groupScope(focused: globalFocus.windowOrNil) }
+
+    /// Reading another desk must not resolve or create a workspace in the active one.
+    @MainActor func groupScope(focused: Window?) -> GroupScope? {
         guard var split = children.first(where: { $0 is TilingContainer }) as? TilingContainer else { return nil }
         while true {
             let branches = split.children.filter { $0.mostRecentLiveTilingWindow != nil }
@@ -58,7 +61,6 @@ extension Workspace {
                 continue
             }
             guard !branches.isEmpty else { return nil }
-            let focused = globalFocus.windowOrNil
             let selected = focused?.lifeStatus.isInhabited == true ? focused?.childBelow(split) : nil
             // A floating panel or a different workspace can have focus. Leave the last tiled group visible.
             let active = selected ?? split._mruChildren.first { $0.mostRecentLiveTilingWindow != nil }
@@ -72,7 +74,12 @@ extension Workspace {
     }
 
     @MainActor var zoomedGroupScope: GroupScope? {
-        guard let zoomedGroupContainer, let scope = groupScope,
+        guard zoomedGroupContainer != nil else { return nil }
+        return zoomedGroupScope(in: groupScope)
+    }
+
+    @MainActor func zoomedGroupScope(in scope: GroupScope?) -> GroupScope? {
+        guard let zoomedGroupContainer, let scope,
               scope.container === zoomedGroupContainer, scope.branches.count > 1 else { return nil }
         return scope
     }

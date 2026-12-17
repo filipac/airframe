@@ -73,6 +73,17 @@ enum DeskActions {
         return result
     }
 
+    /// Project only a known desk. During a requested native slide both trees
+    /// remain readable, even though layout writes are temporarily suspended.
+    static func preview(_ target: String) -> (DeskMenuState, DeskTree)? {
+        guard let state, !state.suspended || navigating, state.names.contains(target),
+              let tree = trees[target] else { return nil }
+        let menu = DeskMenuState(active: target, names: state.names, display: state.display,
+                                 desktopCount: state.desktopCount, linked: links?.links.values.contains(target) == true,
+                                 suspended: false)
+        return (menu, tree)
+    }
+
     private static func tree(_ key: String) -> DeskTree {
         if let tree = trees[key] { return tree }
         let tree = DeskTree()

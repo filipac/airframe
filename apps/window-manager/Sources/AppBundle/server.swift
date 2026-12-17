@@ -93,6 +93,15 @@ private func newConnection(_ connection: NWConnection) async { // todo add exit 
             continue
         }
         if let verb = request.args.first, verb == "status" || verb == "snapshot" {
+            if verb == "snapshot", request.args.count == 4, request.args[1] == "--desk", request.args[3] == "--json" {
+                guard let preview = await DesktopState.shared.deskPreview(request.args[2], instance: request.instance),
+                      let data = try? JSONEncoder().encode(preview) else {
+                    await answerToClient(exitCode: EXIT_CODE_TWO, stderr: "Desk preview unavailable. Wait for a confirmed snapshot.")
+                    continue
+                }
+                await answerToClient(exitCode: EXIT_CODE_ZERO, stdout: String(decoding: data, as: UTF8.self))
+                continue
+            }
             guard request.args.count == 1 || request.args.dropFirst() == ["--json"] else {
                 await answerToClient(exitCode: EXIT_CODE_TWO, stderr: "Usage: airframe \(verb) [--json]")
                 continue

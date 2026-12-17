@@ -90,8 +90,9 @@ struct OverlayView: View {
                         .frame(width: wide ? 852 : 420)
                     }
                     .id(store.snap.session)
-                    .id(store.snap.desks?.active)
+                    .id(store.switchingDesk ?? store.snap.desks?.active)
                     .disabled(store.busyDesk != nil)
+                    .allowsHitTesting(store.busyDesk == nil)
                 }
                 FooterView(store: store)
             }
@@ -103,7 +104,7 @@ struct OverlayView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             // Any click that no card, window row or button claims closes the overlay.
             .contentShape(Rectangle())
-            .onTapGesture { store.close() }
+            .onTapGesture { if store.busyDesk == nil { store.close() } }
             }
         }
         .foregroundStyle(.white)
@@ -130,6 +131,7 @@ struct HeaderView: View {
     @ObservedObject var store: Store
 
     var body: some View {
+        let snapshot = store.displayedSnapshot
         HStack(spacing: 14) {
             if store.browserMode {
                 VStack(alignment: .leading, spacing: 3) {
@@ -143,9 +145,17 @@ struct HeaderView: View {
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.dim)
                 }
-            } else if let pending = store.pending {
+            } else if let target = store.switchingDesk, snapshot.focusedWindow == nil {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(target).font(.system(size: 20, weight: .semibold))
+                    let count = snapshot.windows.count
+                    Text(store.loadingDesk == nil ? "\(count) window\(count == 1 ? "" : "s")" : "Loading windows…")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.dim)
+                }
+            } else if let pending = store.pending, store.switchingDesk == nil {
                 PromptView(store: store, pending: pending)
-            } else if !store.marked.isEmpty {
+            } else if !store.marked.isEmpty && store.switchingDesk == nil {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(store.marked.count) window\(store.marked.count == 1 ? "" : "s") selected")
                         .font(.system(size: 20, weight: .semibold))
@@ -154,7 +164,7 @@ struct HeaderView: View {
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.dim)
                 }
-            } else if let window = store.snap.focusedWindow {
+            } else if let window = snapshot.focusedWindow {
                 Image(nsImage: AppIcons.icon(for: window.bundleId))
                     .resizable()
                     .frame(width: 40, height: 40)
@@ -166,7 +176,7 @@ struct HeaderView: View {
                         .lineLimit(1)
                 }
                 Tag(text: "Workspace \(window.workspace)", accent: true)
-                if store.snap.supportsGroups, let workspace = store.snap.focusedWorkspace,
+                if snapshot.supportsGroups, let workspace = snapshot.focusedWorkspace,
                    workspace.zoomed, let active = workspace.activeGroup {
                     Tag(text: "Zoom · \(active + 1) of \(workspace.groups.count)", accent: true)
                 } else {
@@ -198,12 +208,13 @@ struct HeaderView: View {
                 ProgressView().controlSize(.small)
                 Text("Refreshing windows…").font(.system(size: 12)).foregroundStyle(Theme.dim)
             }
-            if store.snap.mode != "main" { Tag(text: "mode: \(store.snap.mode)", accent: true) }
+            if snapshot.mode != "main" { Tag(text: "mode: \(snapshot.mode)", accent: true) }
             Chip(action: { store.toggleBrowserMode() }) {
                 Image(systemName: store.browserMode ? "rectangle.3.group" : "globe").font(.system(size: 11))
                 Text(store.browserMode ? "Workspaces" : "Browser tabs").font(.system(size: 12))
                 KeyCap(label: store.browserMode ? "esc" : "⇧B")
             }
+            .disabled(store.busyDesk != nil)
         }
         .frame(height: 48)
     }
@@ -305,7 +316,16 @@ struct WorkspacesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            let pinned = store.pinnedWorkspaces
+            let snapshot = store.displayedSnapshot
+            let pinned = store.pinnedWorkspaces(in: snapshot)
+            if let target = store.loadingDesk {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Opening \(target)…").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.dim)
+                }
+                .frame(maxWidth: .infinity, minHeight: 88)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
+            }
             if !pinned.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
@@ -322,16 +342,16 @@ struct WorkspacesView: View {
                 }
                 .cursorAnchor("section-pinned", in: store)
             }
-            ForEach(store.snap.monitors) { monitor in
-                let all = store.snap.workspaces.filter { $0.monitorId == monitor.id && !store.isPinned($0.name) }
-                let busy = all.filter { $0.visible || $0.focused || !store.snap.windows(in: $0.name).isEmpty }
+            ForEach(snapshot.monitors) { monitor in
+                let all = snapshot.workspaces.filter { $0.monitorId == monitor.id && !store.isPinned($0.name) }
+                let busy = all.filter { $0.visible || $0.focused || !snapshot.windows(in: $0.name).isEmpty }
                 let empty = all.filter { workspace in !busy.contains(workspace) }
                 if !all.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 8) {
                             Image(systemName: "display")
                             Text(monitor.name).font(.system(size: 13, weight: .semibold))
-                            if monitor.id == store.snap.focusedMonitorId { Tag(text: "focused", accent: true) }
+                            if monitor.id == snapshot.focusedMonitorId { Tag(text: "focused", accent: true) }
                             Rectangle().fill(Theme.line).frame(height: 1)
                         }
                         .foregroundStyle(Theme.dim)
@@ -358,28 +378,30 @@ struct WorkspaceTarget: ViewModifier {
     @Binding var dropping: Bool
 
     func body(content: Content) -> some View {
-        let snapshot = store.snap
+        let snapshot = store.displayedSnapshot
         return content
             .id("workspace-" + workspace.name)
             // An empty focused workspace has no window to point at, so the card itself is the target.
             .cursorAnchor("workspace-" + workspace.name, in: store)
             .contentShape(Rectangle())
             .onTapGesture {
-                guard workspace.session == store.snap.session else { return }
-                if NSEvent.modifierFlags.contains(.option) {
-                    store.sendFocusedWindow(to: workspace.name)
-                } else {
-                    store.goTo(workspace: workspace.name)
+                guard workspace.session == snapshot.session else { return }
+                store.withDesktop(snapshot) {
+                    if NSEvent.modifierFlags.contains(.option) {
+                        store.sendFocusedWindow(to: workspace.name)
+                    } else {
+                        store.goTo(workspace: workspace.name)
+                    }
                 }
             }
             .dropDestination(for: String.self) { items, _ in
-                guard let token = items.first else { return false }
+                guard let token = items.first, snapshot.desks?.active == store.snap.desks?.active else { return false }
                 return store.drop(token, on: workspace)
             } isTargeted: { dropping = $0 }
             .contextMenu {
-                Button("Go to workspace \(workspace.name)") { store.withSession(workspace.session) { store.goTo(workspace: workspace.name) } }
-                Button("Send focused window here") { store.withSession(workspace.session) { store.sendFocusedWindow(to: workspace.name) } }
-                Button("Summon to focused monitor") { store.withSession(workspace.session) { store.exec(["summon-workspace", workspace.name]) } }
+                Button("Go to workspace \(workspace.name)") { store.withDesktop(snapshot) { store.goTo(workspace: workspace.name) } }
+                Button("Send focused window here") { store.withDesktop(snapshot) { store.sendFocusedWindow(to: workspace.name) } }
+                Button("Summon to focused monitor") { store.withDesktop(snapshot) { store.exec(["summon-workspace", workspace.name]) } }
                 let moves = WorkspaceLayoutMove.choices(for: workspace, in: snapshot)
                 if !moves.isEmpty {
                     Menu("Move layout to…") {
@@ -393,9 +415,9 @@ struct WorkspaceTarget: ViewModifier {
                     }
                 }
                 Menu("Move to monitor") {
-                    ForEach(store.snap.monitors) { monitor in
+                    ForEach(snapshot.monitors) { monitor in
                         Button(monitor.name) {
-                            store.withSession(workspace.session) {
+                            store.withDesktop(snapshot) {
                                 store.exec(["move-workspace-to-monitor", "--workspace", workspace.name, monitor.name])
                             }
                         }
@@ -410,8 +432,8 @@ struct WorkspaceTarget: ViewModifier {
                         .disabled(store.pinned.last == workspace.name)
                 }
                 Divider()
-                Button("Balance sizes") { store.withSession(workspace.session) { store.exec(["balance-sizes", "--workspace", workspace.name]) } }
-                Button("Flatten tree") { store.withSession(workspace.session) { store.exec(["flatten-workspace-tree", "--workspace", workspace.name]) } }
+                Button("Balance sizes") { store.withDesktop(snapshot) { store.exec(["balance-sizes", "--workspace", workspace.name]) } }
+                Button("Flatten tree") { store.withDesktop(snapshot) { store.exec(["flatten-workspace-tree", "--workspace", workspace.name]) } }
             }
     }
 }
@@ -419,7 +441,7 @@ struct WorkspaceTarget: ViewModifier {
 extension View {
     /// Dim or highlight a workspace while the user is typing a workspace name.
     func typedMatch(_ store: Store, _ name: String) -> some View {
-        let typing = store.pending?.kind.isWorkspace == true
+        let typing = store.switchingDesk == nil && store.pending?.kind.isWorkspace == true
         let hit = typing && store.workspaceMatches.contains(name)
         return opacity(typing && !hit ? 0.28 : 1)
     }
@@ -434,7 +456,7 @@ struct WorkspaceCard: View {
     @State private var dropping = false
 
     var body: some View {
-        let windows = store.snap.windows(in: workspace.name)
+        let windows = store.displayedSnapshot.windows(in: workspace.name)
         let large = rank != nil
         VStack(alignment: .leading, spacing: large ? 8 : 6) {
             HStack(spacing: 8) {
@@ -445,7 +467,7 @@ struct WorkspaceCard: View {
                     .frame(minWidth: large ? 38 : 30, minHeight: large ? 32 : 26)
                     .background(RoundedRectangle(cornerRadius: 6)
                         .fill(workspace.focused ? Theme.accent : Color.white.opacity(0.13)))
-                if large, let monitor = store.snap.monitors.first(where: { $0.id == workspace.monitorId }) {
+                if large, let monitor = store.displayedSnapshot.monitors.first(where: { $0.id == workspace.monitorId }) {
                     Text(monitor.name).font(.system(size: 11)).foregroundStyle(Theme.dim)
                 }
                 if workspace.visible && !workspace.focused {
@@ -458,7 +480,7 @@ struct WorkspaceCard: View {
                     .lineLimit(1)
                     .foregroundStyle(Theme.dim)
             }
-            if store.snap.supportsGroups, workspace.groups.count > 1 {
+            if store.displayedSnapshot.supportsGroups, workspace.groups.count > 1 {
                 WorkspaceGroupMap(store: store, workspace: workspace)
             }
             if windows.isEmpty {
@@ -512,37 +534,39 @@ struct WindowTarget: ViewModifier {
     let window: AWindow
 
     func body(content: Content) -> some View {
-        let snapshot = store.snap
+        let snapshot = store.displayedSnapshot
         return content
             .cursorAnchor("window-\(window.id)", in: store)
             .contentShape(Rectangle())
-            .opacity(store.matches(window) ? 1 : 0.22)
+            .opacity(store.switchingDesk != nil || store.matches(window) ? 1 : 0.22)
             .onTapGesture {
-                guard window.session == store.snap.session else { return }
-                if NSEvent.modifierFlags.contains(.command) {
-                    store.toggleMark(window.id)
-                } else {
-                    store.focus(window: window)
+                guard window.session == snapshot.session else { return }
+                store.withDesktop(snapshot) {
+                    if NSEvent.modifierFlags.contains(.command) {
+                        store.toggleMark(window.id)
+                    } else {
+                        store.focus(window: window)
+                    }
                 }
             }
             .draggable(window.dragToken)
             .contextMenu {
                 let id = String(window.id)
-                Button("Focus") { store.focus(window: window) }
-                if store.snap.supportsGroups,
-                   let workspace = store.snap.workspaces.first(where: { $0.name == window.workspace }),
+                Button("Focus") { store.withDesktop(snapshot) { store.focus(window: window) } }
+                if snapshot.supportsGroups,
+                   let workspace = snapshot.workspaces.first(where: { $0.name == window.workspace }),
                    workspace.groups.count > 1,
                    let index = workspace.groups.firstIndex(where: { $0.windows.contains(UInt64(window.id)) }) {
                     let restore = workspace.zoomed && workspace.activeGroup == index
                     Button(restore ? "Restore split" : "Zoom this group") {
-                        store.zoom(window: window, restore: restore)
+                        store.withDesktop(snapshot) { store.zoom(window: window, restore: restore) }
                     }
                 }
-                Button("Pull here") { store.withSession(window.session) { store.pull([window.id]) } }
-                Button(store.marked.contains(window.id) ? "Deselect" : "Select") { store.withSession(window.session) { store.toggleMark(window.id) } }
+                Button("Pull here") { store.withDesktop(snapshot) { store.pull([window.id]) } }
+                Button(store.marked.contains(window.id) ? "Deselect" : "Select") { store.withDesktop(snapshot) { store.toggleMark(window.id) } }
                 Menu("Send to workspace") {
-                    ForEach(store.snap.workspaces) { workspace in
-                        Button(workspace.name) { store.withSession(window.session) { store.move(windowId: window.id, to: workspace.name) } }
+                    ForEach(snapshot.workspaces) { workspace in
+                        Button(workspace.name) { store.withDesktop(snapshot) { store.move(windowId: window.id, to: workspace.name) } }
                     }
                 }
                 let moves = WindowDeskMove.choices(for: window, in: snapshot)
@@ -556,11 +580,11 @@ struct WindowTarget: ViewModifier {
                     }
                 }
                 Divider()
-                Button("Float / tile") { store.withSession(window.session) { store.exec(["layout", "--window-id", id, "floating", "tiling"]) } }
-                Button("Fullscreen") { store.withSession(window.session) { store.exec(["fullscreen", "--window-id", id]) } }
-                Button("Minimize") { store.withSession(window.session) { store.exec(["macos-native-minimize", "--window-id", id]) } }
+                Button("Float / tile") { store.withDesktop(snapshot) { store.exec(["layout", "--window-id", id, "floating", "tiling"]) } }
+                Button("Fullscreen") { store.withDesktop(snapshot) { store.exec(["fullscreen", "--window-id", id]) } }
+                Button("Minimize") { store.withDesktop(snapshot) { store.exec(["macos-native-minimize", "--window-id", id]) } }
                 Divider()
-                Button("Close") { store.withSession(window.session) { store.exec(["close", "--window-id", id]) } }
+                Button("Close") { store.withDesktop(snapshot) { store.exec(["close", "--window-id", id]) } }
             }
     }
 }
@@ -573,13 +597,13 @@ struct WindowTile: View {
     @State private var hovering = false
 
     var body: some View {
-        let focused = window.id == store.snap.focusedWindowId
-        let marked = store.marked.contains(window.id)
-        let hit = store.highlightId == window.id || marked
+        let focused = window.id == store.displayedSnapshot.focusedWindowId
+        let marked = store.switchingDesk == nil && store.marked.contains(window.id)
+        let hit = store.switchingDesk == nil && (store.highlightId == window.id || marked)
         VStack(alignment: .leading, spacing: 4) {
             ZStack {
                 RoundedRectangle(cornerRadius: 5).fill(Color.black.opacity(0.35))
-                if let preview = store.thumbnails[window.id] {
+                if let preview = store.displayedThumbnails[window.id] {
                     Image(nsImage: preview)
                         .resizable()
                         .interpolation(.high)
@@ -598,7 +622,7 @@ struct WindowTile: View {
                 .stroke(focused || hit ? Theme.accent : Color.white.opacity(hovering ? 0.4 : 0.1),
                         lineWidth: hit ? 2.5 : (focused ? 1.5 : 1)))
             .overlay(alignment: .topLeading) {
-                if let label = store.hints[window.id] { HintLabel(text: label).padding(5) }
+                if store.switchingDesk == nil, let label = store.hints[window.id] { HintLabel(text: label).padding(5) }
             }
             .overlay(alignment: .topTrailing) {
                 if let badge = store.badges[window.bundleId] { UnreadBadge(text: badge).padding(4) }
@@ -655,11 +679,11 @@ struct WindowRow: View {
     @State private var hovering = false
 
     var body: some View {
-        let focused = window.id == store.snap.focusedWindowId
-        let marked = store.marked.contains(window.id)
-        let hit = store.highlightId == window.id || marked
+        let focused = window.id == store.displayedSnapshot.focusedWindowId
+        let marked = store.switchingDesk == nil && store.marked.contains(window.id)
+        let hit = store.switchingDesk == nil && (store.highlightId == window.id || marked)
         HStack(spacing: 7) {
-            if let label = store.hints[window.id] { HintLabel(text: label) }
+            if store.switchingDesk == nil, let label = store.hints[window.id] { HintLabel(text: label) }
             if marked { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent) }
             Image(nsImage: AppIcons.icon(for: window.bundleId))
                 .resizable()
@@ -1324,7 +1348,11 @@ struct FooterView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            if let status = store.status {
+            if let desk = store.switchingDesk {
+                Label("Switching to \(desk)…", systemImage: "rectangle.3.group")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.dim)
+            } else if let status = store.status {
                 Image(systemName: status.error == nil ? "checkmark.circle.fill" : "xmark.octagon.fill")
                     .foregroundStyle(status.error == nil ? Theme.accent : Theme.error)
                 Text(status.command).font(.system(size: 12, design: .monospaced))
@@ -1333,7 +1361,7 @@ struct FooterView: View {
                 }
             }
             Spacer()
-            if store.snap.session != nil && !store.browserMode {
+            if store.snap.session != nil && !store.browserMode && store.switchingDesk == nil {
                 Hint(key: "1–9", text: "pinned")
                 Hint(key: "⌘click", text: "select")
                 if store.status == nil {

@@ -72,6 +72,49 @@ struct DeskActionsTests {
         #expect(Workspace.get(byName: "C").isEffectivelyEmpty)
     }
 
+    @Test func previewReadsTheOtherDeskWithoutChangingFocusOrTheCommittedSnapshot() async throws {
+        defer { DeskActions.reset() }
+        let state = DesktopState()
+        #expect(!state.status.capabilities.contains("desk-preview"))
+        state.ready = true
+        #expect(state.status.capabilities.contains("desk-preview"))
+        let home = globalFocus.workspace
+        let browser = TestWindow.new(id: 410, parent: home.rootTilingContainer)
+        #expect(browser.focusWindow())
+        // No desk is created by a first-visit preview.
+        #expect(state.deskPreview("Work", instance: state.instance) == nil)
+        #expect(await DeskActions.perform(.select, name: "Work") == nil)
+        let work = Workspace.get(byName: home.name)
+        let terminal = TestWindow.new(id: 411, parent: work.rootTilingContainer)
+        let editor = TestWindow.new(id: 412, parent: work.rootTilingContainer)
+        #expect(editor.focusWindow())
+        _ = await parseCommand("group-zoom on").cmdOrDie.run(.defaultEnv, .emptyStdin)
+        try await layoutWorkspaces(enabled: true)
+        #expect(await DeskActions.perform(.select, name: "Home") == nil)
+        state.refresh()
+        let before = try state.json(statusOnly: false)
+        let live = DeskTree.active
+        let current = state.revision
+        #expect(state.deskPreview("Work", instance: nil) == nil)
+        #expect(state.deskPreview("Work", instance: UUID()) == nil)
+        #expect(state.deskPreview("Unknown", instance: state.instance) == nil)
+        let preview = try #require(state.deskPreview("Work", instance: state.instance))
+        #expect(preview.desks?.active == "Work")
+        #expect(preview.revision == current)
+        #expect(preview.focusedWindow == editor.windowId.rawId)
+        #expect(preview.focusedMonitor == work.workspaceMonitorInfo.monitorId_oneBased)
+        let target = try #require(preview.workspaces.first { $0.focused })
+        #expect(target.name == home.name && target.zoomed && target.visible)
+        #expect(target.groups.count == 2 && target.groups[target.activeGroup ?? 0].recent == editor.windowId.rawId)
+        #expect(Set(preview.windows.map(\.id)) == [terminal.windowId.rawId, editor.windowId.rawId])
+        #expect(preview.windows.first { $0.id == terminal.windowId.rawId }?.suppressedByZoom == true)
+        #expect(try state.json(statusOnly: false) == before)
+        #expect(state.revision == current && DeskTree.active === live)
+        #expect(DeskActions.state?.active == "Home")
+        #expect(globalFocus.workspace === home && globalFocus.windowOrNil === browser)
+        #expect(state.deskPreview("Home", instance: state.instance)?.windows.map(\.id) == [browser.windowId.rawId])
+    }
+
     @Test func zoomAndFocusAreLocalToEachDesk() async throws {
         defer { DeskActions.reset() }
         let home = globalFocus.workspace
@@ -177,6 +220,14 @@ struct DeskActionsTests {
             inventory: { screen },
             post: { direction, _ in
                 #expect(DeskActions.suspended)
+                if direction == .right {
+                    let state = DesktopState()
+                    state.ready = true
+                    let duringSlide = state.deskPreview("Home", instance: state.instance)
+                    #expect(duringSlide?.windows.first?.id == window.windowId.rawId)
+                    #expect(duringSlide?.desks?.suspended == false)
+                    #expect(DeskActions.state?.active == "Work")
+                }
                 steps.append(direction)
                 return nil
             },

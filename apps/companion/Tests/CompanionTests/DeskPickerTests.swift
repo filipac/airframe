@@ -49,7 +49,8 @@ final class DeskPickerTests: XCTestCase {
 
     @MainActor
     func testSwitchPreservesNameAndRevisionAndClearsPriorDeskSelection() throws {
-        let initial = Fixtures.airframeClient(Self.state()).fetch()
+        var initial = Fixtures.airframeClient(Self.state()).fetch()
+        initial.capabilities.remove("desk-preview") // Keep coverage of older Airframe managers.
         let after = String(decoding: try JSONEncoder().encode(Self.state(active: "Writing Room", revision: 11)), as: UTF8.self)
         let sent = expectation(description: "one guarded selection")
         let client = ManagerClient(detect: { .connected(Fixtures.airframe) }, send: { _, args in

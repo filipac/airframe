@@ -54,6 +54,10 @@ def main():
             for command in [["enable", "on"], ["group-zoom"], ["reload-config"], ["list-modes"],
                             ["status", "extra"], ["subscribe", "focus-changed"]]:
                 assert packet(sock, command)["exitCode"] == 2
+            assert "desk-preview" not in status["capabilities"]
+            for query in (["snapshot", "--desk", "Work", "--json"], ["status", "--desk", "Home", "--json"],
+                         ["snapshot", "--desk"], ["snapshot", "--desk", "Work", "--all"]):
+                assert packet(sock, query, status["instance"])["exitCode"] == 2
             assert json.loads(packet(sock, ["snapshot"], status["instance"])["stdout"]) == snapshot
             event = packet(sock, ["subscribe", "state-changed"])
             assert event["_event"] == "state-changed" and event["revision"] == snapshot["revision"], event

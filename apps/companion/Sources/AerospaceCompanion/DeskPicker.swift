@@ -34,6 +34,7 @@ struct DeskPicker: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let selected = store.switchingDesk ?? state.desks.active
         HStack(spacing: 14) {
             Label("Desks", systemImage: "rectangle.3.group")
                 .font(.system(size: 12, weight: .semibold))
@@ -42,7 +43,7 @@ struct DeskPicker: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
                         ForEach(state.desks.names, id: \.self) { name in
-                            DeskButton(name: name, active: name == state.desks.active, busy: store.busyDesk == name) {
+                            DeskButton(name: name, active: name == selected, busy: store.busyDesk == name) {
                                 store.selectDesk(name, from: state)
                             }
                             .id(name)
@@ -51,8 +52,8 @@ struct DeskPicker: View {
                 }
                 .frame(height: 30)
                 .disabled(state.desks.suspended || store.busyDesk != nil)
-                .onAppear { proxy.scrollTo(state.desks.active, anchor: .center) }
-                .onChange(of: state.desks.active) { _, active in
+                .onAppear { proxy.scrollTo(selected, anchor: .center) }
+                .onChange(of: selected) { _, active in
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { proxy.scrollTo(active, anchor: .center) }
                 }
             }
@@ -94,8 +95,9 @@ private struct DeskButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if active { Image(systemName: "checkmark.circle.fill") }
-                if busy { ProgressView().controlSize(.mini) }
+                if busy {
+                    ProgressView().controlSize(.mini).tint(active ? .black : .white)
+                } else if active { Image(systemName: "checkmark.circle.fill") }
                 Text(name).lineLimit(1)
             }
             .font(.system(size: 13, weight: active ? .semibold : .medium))
@@ -107,8 +109,9 @@ private struct DeskButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(active ? "Current desk" : "Switch all displays to \(name)")
+        .help(active ? (busy ? "Switching to \(name)" : "Current desk") : "Switch all displays to \(name)")
         .accessibilityLabel("Desk \(name)")
+        .accessibilityValue(busy && active ? "Switching" : "")
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 }

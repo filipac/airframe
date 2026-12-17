@@ -26,6 +26,7 @@ struct WorkspaceGroupMap: View {
     let workspace: AWorkspace
 
     var body: some View {
+        let snapshot = store.displayedSnapshot
         let vertical = workspace.rootLayout.hasPrefix("v_")
         let height: CGFloat = vertical ? CGFloat(workspace.groups.count) * 34 : 43
         VStack(spacing: 5) {
@@ -37,11 +38,11 @@ struct WorkspaceGroupMap: View {
                 layout {
                     ForEach(workspace.groups.indices, id: \.self) { index in
                         let group = workspace.groups[index]
-                        let recent = store.snap.windows.first { $0.id == Int(exactly: group.recent) }
+                        let recent = snapshot.windows.first { $0.id == Int(exactly: group.recent) }
                         let active = index == workspace.activeGroup
                         let restore = active && workspace.zoomed
                         GroupFace(group: group, index: index, window: recent, active: active, expanded: restore) {
-                            if let recent { store.zoom(window: recent, restore: restore) }
+                            if let recent { store.withDesktop(snapshot) { store.zoom(window: recent, restore: restore) } }
                         }
                         .frame(width: vertical ? geo.size.width : spans[index],
                                height: vertical ? spans[index] : height)
@@ -56,7 +57,7 @@ struct WorkspaceGroupMap: View {
                             let toggle = command.key?.name == "z"
                             let title = toggle && workspace.zoomed ? "Restore split" : command.title
                             Chip(action: {
-                                store.withSession(workspace.session) { store.perform(command) }
+                                store.withDesktop(snapshot) { store.perform(command) }
                             }) {
                                 if command.key?.name == "[" { Image(systemName: "chevron.left") }
                                 if toggle {
@@ -76,7 +77,7 @@ struct WorkspaceGroupMap: View {
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel(title)
                             .accessibilityAddTraits(.isButton)
-                            .accessibilityAction { store.withSession(workspace.session) { store.perform(command) } }
+                            .accessibilityAction { store.withDesktop(snapshot) { store.perform(command) } }
                         }
                     }
                 }

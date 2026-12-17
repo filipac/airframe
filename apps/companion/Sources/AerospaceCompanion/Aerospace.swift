@@ -144,6 +144,32 @@ final class ManagerClient: Sendable {
         return Snapshot(selection: .unavailable)
     }
 
+    /// One explicitly selected desk, queried independently of the write queue.
+    /// The session pins both PID and instance. Never rediscover or follow a new
+    /// manager to retrieve an inactive desk.
+    func deskPreview(_ target: String, from source: Snapshot) -> Snapshot? {
+        guard let picker = DeskPickerState(source), picker.canSelect(target),
+              source.capabilities.isSuperset(of: ["desk-preview", "expected-revision"]),
+              let revision = picker.revision else { return nil }
+        let args = ["snapshot", "--desk", target, "--json"]
+        do {
+            var reply = try sendRevision(picker.session, args, revision)
+            // The parallel select may have advanced the revision. Only a read
+            // can be repeated, and only against the same pinned instance.
+            if reply.exitCode != 0, reply.stderr.hasPrefix("Desktop changed.") {
+                reply = try send(picker.session, args)
+            }
+            let state = try reply.decode(DesktopSnapshot.self)
+            guard state.revision >= revision, state.desks?.active == target else { return nil }
+            let preview = try Self.airframe(state, session: picker.session)
+            guard DeskPreview.compatible(source, preview) else { return nil }
+            return preview
+        } catch {
+            // A preview miss cannot cancel or retry a user's selection.
+            return nil
+        }
+    }
+
     func execute(_ commands: [[String]], on session: ManagerSession, expectedRevision: UInt64? = nil) -> BatchResult {
         var result = BatchResult()
         for command in commands {

@@ -71,15 +71,49 @@ final class DesktopState {
         guard ready, !serverArgs.isReadOnly else { return }
         var next = inventory()
         next.desks = DeskActions.state
-        next.focusedMonitor = globalFocus.workspace.workspaceMonitorInfo.monitorId_oneBased
-        next.focusedWindow = globalFocus.windowOrNil?.windowId.rawId
+        let focus = globalFocus
         next.mode = activeMode
         var live: Set<OpaqueWindowId> = []
-        for workspace in Workspace.all {
-            guard let display = workspace.workspaceMonitorInfo.monitorId_oneBased else { continue }
-            let zoom = workspace.zoomedGroupScope
+        addLayout(to: &next, workspaces: Workspace.all, selected: focus.workspace, focused: focus.windowOrNil) { window, native in
+            let id = window.windowId
+            live.insert(id)
+            if self.titles[id]?.native != native { self.titles[id] = nil }
+            if self.titles[id] == nil { self.fetchTitle(window) }
+            return self.titles[id]?.title ?? ""
+        }
+        titles = titles.filter { live.contains($0.key) }
+        commit(next)
+    }
+
+    /// The caller pins the running manager and explicitly names one destination.
+    /// No activation, title fetch, shared snapshot mutation or state-changed event.
+    func deskPreview(_ target: String, instance client: UUID?) -> DesktopSnapshot? {
+        guard client == instance, status.role == .managing,
+              let (menu, tree) = DeskActions.preview(target) else { return nil }
+        var preview = inventory()
+        preview.desks = menu
+        preview.revision = revision
+        preview.mode = activeMode
+        let saved = tree === DeskTree.active ? DeskFocus.capture().current : tree.focus?.current
+        let selected = saved.flatMap { tree.workspaces[$0.workspaceName] }
+        let focused = selected?.allInhabitedLeafWindowsRecursive.first { $0.windowId == saved?.windowId }
+        addLayout(to: &preview, workspaces: tree.workspaces.values.sorted(), selected: selected, focused: focused) { window, native in
+            guard let cached = (window as? MacWindow)?.lastKnownTitle, cached.native == native else { return "" }
+            return cached.title
+        }
+        return preview
+    }
+
+    private func addLayout(to next: inout DesktopSnapshot, workspaces: [Workspace],
+                           selected: Workspace?, focused: Window?,
+                           title: (Window, UInt32?) -> String) {
+        next.focusedMonitor = selected?.nodeMonitorInfo?.monitorId_oneBased
+        next.focusedWindow = focused?.windowId.rawId
+        for workspace in workspaces {
+            guard let display = workspace.nodeMonitorInfo?.monitorId_oneBased else { continue }
+            let scope = workspace.groupScope(focused: focused)
+            let zoom = workspace.zoomedGroupScope(in: scope)
             let centered = workspace.centerFocusedWindow
-            let scope = zoom ?? workspace.groupScope
             let groups: [DesktopSnapshot.Group] = scope.map { split in
                 split.branches.enumerated().compactMap { index, node in
                     guard let recent = split.recentWindow(at: index) else { return nil }
@@ -91,7 +125,7 @@ final class DesktopState {
             } ?? []
             let root = workspace.children.compactMap { $0 as? TilingContainer }.first
             next.workspaces.append(.init(
-                name: workspace.name, monitor: display, focused: workspace == globalFocus.workspace,
+                name: workspace.name, monitor: display, focused: workspace === selected,
                 visible: workspace.isVisible,
                 layout: (scope?.container ?? root).map { toLayoutString(tc: $0) } ?? "h_tiles",
                 groups: groups, activeGroup: scope?.activeIndex, zoomed: zoom != nil,
@@ -100,20 +134,15 @@ final class DesktopState {
             for window in workspace.allInhabitedLeafWindowsRecursive {
                 let id = window.windowId
                 let native = (window as? MacWindow)?.macApp.nativeWindowId(of: id)
-                live.insert(id)
-                if titles[id]?.native != native { titles[id] = nil }
-                if titles[id] == nil { fetchTitle(window) }
                 next.windows.append(.init(
                     id: id.rawId, nativeId: native, pid: window.app.pid,
                     app: window.app.name ?? "?", bundleId: window.app.rawAppBundleId ?? "",
-                    title: titles[id]?.title ?? "", workspace: workspace.name,
+                    title: title(window, native), workspace: workspace.name,
                     layout: (try? toLayoutResult(w: window).get().toString()) ?? "unknown",
                     fullscreen: window.isFullscreen, suppressedByZoom: centered.map { $0 !== window } ?? (zoom?.isSuppressed(window) == true)
                 ))
             }
         }
-        titles = titles.filter { live.contains($0.key) }
-        commit(next)
     }
 
     private func commit(_ values: DesktopSnapshot) {

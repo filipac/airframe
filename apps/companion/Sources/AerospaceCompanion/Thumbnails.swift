@@ -14,6 +14,22 @@ enum Thumbnails {
         if !permitted { CGRequestScreenCaptureAccess() }
     }
 
+    @MainActor
+    static func forWindows(_ windows: [AWindow]) async -> [Int: NSImage] {
+        let pairs = windows.compactMap { window -> (Int, Int)? in
+            guard let native = window.nativeId, native > 0 else { return nil }
+            return (native, window.id)
+        }
+        let byNative = Dictionary(pairs, uniquingKeysWith: { first, _ in first })
+        let images = await capture(ids: Set(byNative.keys))
+        var result: [Int: NSImage] = [:]
+        for (native, image) in images {
+            guard let id = byNative[native] else { continue }
+            result[id] = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+        }
+        return result
+    }
+
     /// Captures native CGWindowIDs, including windows parked on hidden workspaces.
     static func capture(ids: Set<Int>) async -> [Int: CGImage] {
         guard permitted, !ids.isEmpty,

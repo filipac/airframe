@@ -57,6 +57,13 @@ displays. Use `⌃[` and `⌃]` to cycle while the overlay is open. Your own sho
 bindings take precedence. Switching keeps the overlay open so you can pick a window
 on the new desk. Selections and undo history stay confined to the desk they came from.
 
+On selection, the overlay immediately shows the destination’s last confirmed
+layout if available. During the slide it requests just that desk from the same
+Airframe instance. The preview stays read-only until a fresh active snapshot
+confirms the switch. A first visit to an unknown desk shows a loading state.
+The in-memory cache holds up to three recent desks and 24 thumbnails per desk.
+Changing managers or display topology clears it.
+
 The row reads the same desk list as `airframe desk list --json` from the current
 snapshot. A click asks that Airframe instance to `desk select` the chosen name.
 For linked desktops, Airframe uses Mission Control’s `⌃←` and `⌃→` shortcuts

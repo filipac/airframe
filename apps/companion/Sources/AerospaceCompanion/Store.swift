@@ -18,9 +18,23 @@ struct Pending: Equatable {
 final class Store: ObservableObject {
     @Published var snap = Snapshot()
     @Published private(set) var awaitingSnapshot = false
-    @Published private(set) var switchingDesk: String?
+    @Published private(set) var deskSwitch: DeskSwitch?
+    private var deskCache = DeskPreviewCache()
+    private var previewCapture: Task<Void, Never>?
+    var switchingDesk: String? { deskSwitch?.target }
+    var loadingDesk: String? { deskSwitch?.preview == nil ? switchingDesk : nil }
     @Published private(set) var sendingWindow: WindowDeskMove?
     var busyDesk: String? { switchingDesk ?? sendingWindow?.destination }
+
+    /// Only the presentation layer reads these. Commands always use `snap`.
+    var displayedSnapshot: Snapshot {
+        guard let deskSwitch else { return snap }
+        return deskSwitch.preview?.snapshot ?? Snapshot(selection: snap.selection)
+    }
+    var displayedThumbnails: [Int: NSImage] {
+        guard let deskSwitch else { return thumbnails }
+        return deskSwitch.preview?.thumbnails ?? [:]
+    }
     @Published var pending: Pending?
     @Published var status: Status?
     /// Id of the command that just ran, used to flash its button.
@@ -170,13 +184,39 @@ final class Store: ObservableObject {
 
     func apply(_ snapshot: Snapshot, capture: Bool = true) {
         let switched = snapshot.session != snap.session
-        if !switched, let incoming = snapshot.revision,
-           incoming < max(snap.revision ?? 0, lastEventRevision ?? 0) { return }
+        let minimumRevision = max(snap.revision ?? 0, lastEventRevision ?? 0)
+        if !switched, let incoming = snapshot.revision, incoming < minimumRevision {
+            if let transition = deskSwitch, transition.result != nil {
+                // A newer event can race the read after select. Coalesce one
+                // retry per event. Never spin on an inconsistent manager.
+                if transition.retryRevision == minimumRevision {
+                    apply(Snapshot(selection: .unavailable))
+                } else {
+                    deskSwitch?.retryRevision = minimumRevision
+                    refresh()
+                }
+            }
+            return
+        }
         let commandsChanged = switched || snapshot.modes != modes || snapshot.supportsGroups != snap.supportsGroups
         let changedDesk = snapshot.desks?.active != snap.desks?.active
+        let transition = deskSwitch
+        let arrived = !switched && transition != nil && transition?.target == snapshot.desks?.active &&
+            snapshot.desks?.suspended == false
+        let changedSnapshot = snapshot != snap
+        if changedSnapshot { deskCache.update(from: snap, thumbnails: thumbnails, to: snapshot) }
+        if let transition, switched || changedDesk || transition.result != nil {
+            clearDeskSwitch()
+        } else if transition != nil, !DeskPreview.compatible(snap, snapshot) {
+            // While the write is still pending, a display/roster change
+            // invalidates both the cached view and any in-flight capture.
+            previewCapture?.cancel()
+            deskSwitch?.preview = nil
+        }
+        // Confirming the displayed preview keeps its measured card frames.
+        if !arrived && (switched || changedDesk || transition?.result != nil) { frames = [:] }
         if switched { lastEventRevision = nil }
         if switched || changedDesk {
-            switchingDesk = nil
             sendingWindow = nil
             pending = nil
             hints = [:]
@@ -187,34 +227,46 @@ final class Store: ObservableObject {
             flash = nil
             status = nil
             inputSelected = false
-            thumbnails = [:]
-            frames = [:]
+            thumbnails = arrived ? transition?.preview?.images(matching: snapshot) ?? [:] : [:]
             showToken += 1
         }
         let ids = Set(snapshot.windows.map(\.id))
         let previous = Dictionary(uniqueKeysWithValues: snap.windows.map { ($0.id, $0.nativeId) })
         let changed = snapshot.windows.filter { previous[$0.id] != .some($0.nativeId) }
         let windowsChanged = switched || changedDesk || !changed.isEmpty || snapshot.windows.count != previous.count
-        if snapshot != snap { snap = snapshot }
+        if changedSnapshot { snap = snapshot }
         if let focused = snapshot.focusedWindowId { noteFocus(focused) }
         if windowsChanged {
             recent.removeAll { !ids.contains($0) }
             if !marked.isSubset(of: ids) { marked.formIntersection(ids) }
-            let stale = Set(changed.map(\.id))
-            thumbnails = thumbnails.filter { ids.contains($0.key) && !stale.contains($0.key) }
+            if !switched && !changedDesk {
+                let stale = Set(changed.map(\.id))
+                thumbnails = thumbnails.filter { ids.contains($0.key) && !stale.contains($0.key) }
+            }
             if capture { refreshThumbnails() }
         }
         if groups.isEmpty || commandsChanged {
             modes = snapshot.modes
             rebuildCommands()
         }
+        if !switched, let transition, let result = transition.result {
+            let error = result.error ?? (arrived ? nil : "The selected desk was not confirmed. Check the current desk.")
+            status = Status(command: "Desk · \(transition.target)", error: error)
+        }
         didSelect?(snapshot.session)
     }
 
     /// Ignore actions from a context menu still tracking a previous manager's window.
     func withSession(_ session: ManagerSession, _ action: () -> Void) {
-        guard snap.session == session else { return }
+        guard snap.session == session, busyDesk == nil, !awaitingSnapshot else { return }
         action()
+    }
+
+    /// A menu may outlive its originating desk even in the same manager.
+    func withDesktop(_ source: Snapshot, _ action: () -> Void) {
+        guard let session = source.session, source.desks?.active == snap.desks?.active,
+              source.desks == nil || source.revision == snap.revision else { return }
+        withSession(session, action)
     }
 
     var groupCommands: [Command] { snap.supportsGroups ? Catalog.groupCommands : [] }
@@ -262,6 +314,7 @@ final class Store: ObservableObject {
     func cancelOpen() {
         openSequence += 1
         awaitingSnapshot = false
+        if deskSwitch != nil { clearDeskSwitch() }
     }
 
     private func resetForShow() {
@@ -312,7 +365,7 @@ final class Store: ObservableObject {
     /// Called by the window controller once the panel is on screen (and by the view when it is rebuilt):
     /// scroll the focused workspace into view, then park the pointer on its first window.
     func revealFocused() {
-        guard !browserMode, !awaitingSnapshot else { return }
+        guard !browserMode, !awaitingSnapshot, deskSwitch == nil else { return }
         let token = showToken
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.parkCursor(token: token) }
     }
@@ -320,7 +373,8 @@ final class Store: ObservableObject {
     /// Scrolls the target into view and puts the pointer on it. The tile's frame may arrive a little late
     /// (cards are built lazily, and the panel may just have changed monitor), so this looks a few times.
     private func parkCursor(token: Int, attempt: Int = 0, last: CGRect? = nil, settled: Int = 0) {
-        guard token == showToken, !awaitingSnapshot, config.moveMouse != false, !browserMode, attempt < 12 else { return }
+        guard token == showToken, !awaitingSnapshot, deskSwitch == nil,
+              config.moveMouse != false, !browserMode, attempt < 12 else { return }
         var frame: CGRect?
         if let key = cursorTargetKey, let content = frames[key] {
             frame = reveal(content)
@@ -401,16 +455,12 @@ final class Store: ObservableObject {
 
     /// Re-captures previews for all known windows. Calls made while a capture runs are coalesced into one more.
     func refreshThumbnails() {
-        guard interactive, let session = snap.session else { return }
+        guard interactive, deskSwitch == nil, let session = snap.session else { return }
         previewsEnabled = Thumbnails.permitted
         guard previewsEnabled else { return }
         if capturing { captureAgain = true; return }
         capturing = true
-        let pairs = snap.windows.compactMap { window -> (Int, Int)? in
-            guard let native = window.nativeId, native > 0 else { return nil }
-            return (native, window.id)
-        }
-        let byNative = Dictionary(pairs, uniquingKeysWith: { first, _ in first })
+        let source = snap
         Task {
             defer {
                 self.capturing = false
@@ -419,15 +469,10 @@ final class Store: ObservableObject {
                     self.refreshThumbnails()
                 }
             }
-            let images = await Thumbnails.capture(ids: Set(byNative.keys))
-            guard self.snap.session == session else { return }
-            let current = Dictionary(uniqueKeysWithValues: self.snap.windows.map { ($0.id, $0.nativeId) })
-            var next = self.thumbnails
-            for (nativeId, image) in images {
-                guard let id = byNative[nativeId], current[id] == nativeId else { continue }
-                next[id] = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
-            }
-            self.thumbnails = next
+            let images = await Thumbnails.forWindows(source.windows)
+            guard self.snap.session == session, self.snap.desks?.active == source.desks?.active else { return }
+            let valid = DeskPreview(snapshot: source, thumbnails: images).images(matching: self.snap)
+            self.thumbnails.merge(valid) { _, fresh in fresh }
             self.harvestTabPreviews()
         }
     }
@@ -441,7 +486,59 @@ final class Store: ObservableObject {
     func selectDesk(_ name: String, from picker: DeskPickerState) {
         guard picker == DeskPickerState(snap), picker.canSelect(name), busyDesk == nil,
               !awaitingSnapshot, !browserMode else { return }
-        execMany([["desk", "select", name]], label: "Desk · \(name)", undoable: false, selectingDesk: name)
+        guard (picker.revision ?? 0) >= (lastEventRevision ?? 0) else {
+            status = Status(command: "Switch desk", error: "The desktop changed. Choose a desk again.")
+            return
+        }
+        let source = snap
+        let finishSlide = picker.desks.linked ? beginLinkedDeskChange?() : nil
+        let transition = DeskSwitch(target: name, preview: deskCache.preview(for: name, from: source))
+        let id = transition.id
+        deskSwitch = transition
+        frames = [:]
+        showToken += 1
+
+        // A linked selection can block the command queue for the entire native
+        // animation. Start the read first, without making the write wait on it.
+        if source.capabilities.contains("desk-preview") {
+            DispatchQueue.global(qos: .userInteractive).async { [client] in
+                guard let preview = client.deskPreview(name, from: source) else { return }
+                DispatchQueue.main.async { self.showDeskPreview(preview, for: id) }
+            }
+        }
+        let revision = source.capabilities.contains("expected-revision") ? picker.revision : nil
+        let hide = config.hideBackgroundTabs != false
+        work.async { [client] in
+            let result = client.execute([["desk", "select", name]], on: picker.session, expectedRevision: revision)
+            let after = client.fetch(hideBackgroundTabs: hide)
+            DispatchQueue.main.async {
+                defer { finishSlide?() }
+                guard self.deskSwitch?.id == id else { return }
+                self.deskSwitch?.result = result
+                self.apply(after)
+                if !picker.desks.linked && self.interactive { self.revealFocused() }
+            }
+        }
+    }
+
+    private func showDeskPreview(_ preview: Snapshot, for id: UUID) {
+        guard let transition = deskSwitch, transition.id == id, transition.result == nil,
+              preview.desks?.active == transition.target, DeskPreview.compatible(snap, preview),
+              (preview.revision ?? 0) >= max(snap.revision ?? 0, lastEventRevision ?? 0) else { return }
+        let cached = transition.preview?.images(matching: preview) ?? [:]
+        deskSwitch?.preview = DeskPreview(snapshot: preview, thumbnails: cached)
+        guard interactive, previewsEnabled else { return }
+        previewCapture = Task {
+            let images = await Thumbnails.forWindows(preview.windows)
+            guard !Task.isCancelled, self.deskSwitch?.id == id else { return }
+            self.deskSwitch?.preview?.thumbnails.merge(images) { _, fresh in fresh }
+        }
+    }
+
+    private func clearDeskSwitch() {
+        previewCapture?.cancel()
+        previewCapture = nil
+        deskSwitch = nil
     }
 
     func sendWindow(_ move: WindowDeskMove) {
@@ -468,33 +565,31 @@ final class Store: ObservableObject {
 
     /// Runs commands in order as one step: one status line, one undo entry.
     func execMany(_ commands: [[String]], label: String? = nil, closes: Bool = false, flash id: String? = nil,
-                  inverse: [[String]]? = nil, undoable: Bool = true, selectingDesk: String? = nil,
+                  inverse: [[String]]? = nil, undoable: Bool = true,
                   deskMove: WindowDeskMove? = nil, layoutMove: WorkspaceLayoutMove? = nil) {
         guard !awaitingSnapshot, busyDesk == nil, !commands.isEmpty,
               commands.allSatisfy({ !$0.isEmpty }), let session = snap.session else { return }
-        let finishSlide = selectingDesk != nil && snap.desks?.linked == true ? beginLinkedDeskChange?() : nil
-        if let selectingDesk { switchingDesk = selectingDesk }
-        if let deskMove { sendingWindow = deskMove }
+        if let deskMove {
+            sendingWindow = deskMove
+            deskCache.invalidate(deskMove.destination)
+        }
         if closes { close() }
         if let id { flashCommand(id) }
         let before = snap
         let hide = config.hideBackgroundTabs != false
         work.async { [client] in
-            let revision = deskMove?.revision ?? layoutMove?.revision ??
-                (selectingDesk != nil && before.capabilities.contains("expected-revision") ? before.revision : nil)
+            let revision = deskMove?.revision ?? layoutMove?.revision
             let result = client.execute(commands, on: session, expectedRevision: revision)
             let after = client.fetch(hideBackgroundTabs: hide)
             DispatchQueue.main.async {
-                defer { finishSlide?() }
                 guard self.snap.session == session else { return }
-                if let selectingDesk, self.switchingDesk == selectingDesk { self.switchingDesk = nil }
                 if let deskMove, self.sendingWindow == deskMove { self.sendingWindow = nil }
                 self.apply(after)
                 guard after.session == session else { return }
-                if selectingDesk == nil, before.desks?.active != self.snap.desks?.active { return }
+                if before.desks?.active != self.snap.desks?.active { return }
                 let first = "\(session.name.lowercased()) " + commands[0].joined(separator: " ")
                 let success = label ?? (commands.count > 1 ? "\(first)  (+\(commands.count - 1) more)" : first)
-                let summary = result.error == nil || selectingDesk != nil || deskMove != nil || layoutMove != nil
+                let summary = result.error == nil || deskMove != nil || layoutMove != nil
                     ? success : "\(result.completed)/\(commands.count) completed"
                 self.status = Status(command: summary, error: result.error)
                 if result.error == nil, undoable, !closes {
@@ -575,6 +670,7 @@ final class Store: ObservableObject {
     }
 
     func perform(_ command: Command) {
+        guard !awaitingSnapshot, busyDesk == nil else { return }
         switch command.action {
         case .run(let args, let closes):
             if !marked.isEmpty, let template = command.batch {
@@ -642,7 +738,7 @@ final class Store: ObservableObject {
 
     func goTo(workspace: String) { exec(["workspace", workspace], closes: true) }
     func focus(window: AWindow) {
-        guard window.session == snap.session else { return }
+        guard window.session == snap.session, snap.windows.contains(window) else { return }
         exec(["focus", "--window-id", String(window.id)], closes: true)
     }
 
@@ -654,7 +750,8 @@ final class Store: ObservableObject {
     }
 
     func drop(_ token: String, on workspace: AWorkspace) -> Bool {
-        guard workspace.session == snap.session, let window = snap.windows.first(where: { $0.dragToken == token })
+        guard !awaitingSnapshot, busyDesk == nil, workspace.session == snap.session,
+              let window = snap.windows.first(where: { $0.dragToken == token })
         else { return false }
         move(windowId: window.id, to: workspace.name)
         return true
@@ -688,7 +785,11 @@ final class Store: ObservableObject {
 
     /// Pinned workspaces that currently exist, in pin order.
     var pinnedWorkspaces: [AWorkspace] {
-        pinned.compactMap { name in snap.workspaces.first { $0.name == name } }
+        pinnedWorkspaces(in: snap)
+    }
+
+    func pinnedWorkspaces(in snapshot: Snapshot) -> [AWorkspace] {
+        pinned.compactMap { name in snapshot.workspaces.first { $0.name == name } }
     }
 
     func isPinned(_ workspace: String) -> Bool { pinned.contains(workspace) }
@@ -747,7 +848,7 @@ final class Store: ObservableObject {
     // MARK: Scenes and tidy
 
     func saveScene(named name: String) {
-        guard !awaitingSnapshot, snap.session != nil else { return }
+        guard !awaitingSnapshot, busyDesk == nil, snap.session != nil else { return }
         let scene = Scene(name: name, snapshot: snap)
         if let index = scenes.firstIndex(where: { $0.name.lowercased() == name.lowercased() }) {
             scenes[index] = scene
@@ -758,7 +859,7 @@ final class Store: ObservableObject {
     }
 
     func restore(_ scene: Scene) {
-        guard !awaitingSnapshot, snap.session != nil else { return }
+        guard !awaitingSnapshot, busyDesk == nil, snap.session != nil else { return }
         let plan = scene.plan(in: snap)
         if plan.commands.isEmpty {
             let note = plan.skipped.isEmpty ? "Everything is in place" : "No windows moved"
@@ -818,6 +919,7 @@ final class Store: ObservableObject {
     // MARK: Browser tabs
 
     func toggleBrowserMode() {
+        guard busyDesk == nil else { return }
         browserMode.toggle()
         inputSelected = false
         tabBrowser = nil
@@ -1202,7 +1304,7 @@ final class Store: ObservableObject {
     func handleKey(_ event: NSEvent) {
         let mods = Mods(event.modifierFlags)
         let code = event.keyCode
-        if awaitingSnapshot {
+        if awaitingSnapshot || busyDesk != nil {
             if code == 53 || code == 36 || code == 76 { close() }
             return
         }
