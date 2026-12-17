@@ -170,6 +170,11 @@ extension Shell<any Command> {
             "names": .array(config.desks.names.map { .scalar(.string($0)) }),
             "follow-native-spaces": .scalar(.bool(config.desks.followNativeSpaces)),
             "display": .scalar(.string(config.desks.display)),
+            "screen-modes": .map(config.desks.screenModes.mapValues { settings in
+                .map(["default": .scalar(.string(settings.defaultMode.rawValue)),
+                      "workspaces": .map(settings.workspaces.mapValues { .scalar(.string($0.rawValue)) }),
+                      "displays": .map(settings.displays.mapValues { .scalar(.string($0.rawValue)) })])
+            }),
         ]),
         "switcher": .map([
             "enabled": .scalar(.bool(config.switcher.enabled)),

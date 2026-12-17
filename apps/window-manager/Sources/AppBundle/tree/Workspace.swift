@@ -12,6 +12,7 @@ final class Workspace: TreeNode, NonLeafTreeNodeObject, Hashable, Comparable {
     @MainActor weak var zoomedGroupContainer: TilingContainer?
     @MainActor weak var centerFocusTarget: Window?
     @MainActor var scaleWeightsOnNextLayout = false
+    @MainActor var scrollingAnchors: [String: ScrollingAnchor] = [:]
     nonisolated private let nameLogicalSegments: StringLogicalSegments
 
     @MainActor private init(_ name: String) {

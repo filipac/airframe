@@ -184,16 +184,29 @@ final class MacWindow: Window {
             case .bottomLeftCorner:
                 // Apps can enforce a minimum size. Use the actual width when parking on the left.
                 let size: CGSize? = if let measuredSize { measuredSize } else { try await getAxSize(.cancellable) }
-                guard let s = size else { fallthrough }
+                guard let s = size, s.width.isFinite, s.width > 0 else {
+                    if nodeWorkspace?.scrollingEnabled == true {
+                        // A failed size read makes left-side parking unsafe.
+                        // The local right edge may belong to another display.
+                        let point = OptimalHideCorner.outerEdge(of: globalUnsortedMonitorInfos, fallback: nodeMonitorInfo)
+                        p = point - (macApp.appId == .zoom ? .zero : Point(x: 1, y: 1))
+                        break
+                    }
+                    fallthrough
+                }
                 // Zoom will jump off if you do one pixel offset https://github.com/nikitabobko/AeroSpace/issues/527
                 // todo this ad hoc won't be necessary once I implement optimization suggested by Zalim
                 let onePixelOffset = macApp.appId == .zoom ? .zero : Point(x: 1, y: -1)
                 p = nodeMonitorInfo.visibleRect.bottomLeftCorner + onePixelOffset + Point(x: -s.width, y: 0)
-            case .bottomRightCorner:
+            case .bottomRightCorner, .exterior:
                 // Zoom will jump off if you do one pixel offset https://github.com/nikitabobko/AeroSpace/issues/527
                 // todo this ad hoc won't be necessary once I implement optimization suggested by Zalim
                 let onePixelOffset = macApp.appId == .zoom ? .zero : Point(x: 1, y: 1)
-                p = nodeMonitorInfo.visibleRect.bottomRightCorner - onePixelOffset
+                if case .exterior(let point) = corner {
+                    p = point - onePixelOffset
+                } else {
+                    p = nodeMonitorInfo.visibleRect.bottomRightCorner - onePixelOffset
+                }
         }
         guard generation == layoutGeneration else { return }
         try checkCancellation()
@@ -281,6 +294,7 @@ private func unbindAndGetBindingDataForNewWindow(_ windowId: OpaqueWindowId, _ m
 @MainActor
 private func unbindAndGetBindingDataForNewTilingWindow(_ workspace: Workspace, window: Window?) -> BindingData {
     window?.unbindFromParent() // It's important to unbind to get correct data from below
+    if workspace.scrollingEnabled { return workspace.newScrollingColumnBinding() }
     if let (tilingParent, index) = workspace.mostRecentWindowRecursive?.nearestAliveTilingParent() {
         return BindingData(parent: tilingParent, adaptiveWeight: WEIGHT_AUTO, index: index + 1)
     } else {

@@ -88,6 +88,7 @@ struct DesksConfig: Equatable, Sendable {
     var names = ["Home", "Work"]
     var display = "main"
     var followNativeSpaces = true
+    var screenModes: [String: DeskScreenModes] = [:]
 }
 
 func parseWindowDeck(_ raw: OrderedJson, _ c: inout ConfigParserContext) -> WindowDeckConfig {
@@ -173,10 +174,15 @@ func parseDesks(_ raw: OrderedJson, _ c: inout ConfigParserContext) -> DesksConf
             case "display":
                 if let display = value.asStringOrNil, !display.isEmpty { config.display = display }
                 else { c.errors.append(.init(field, "Use 'main' or a display name")) }
+            case "screen-modes":
+                config.screenModes = parseScreenModes(value, at: field, context: &c)
             case "follow-native-spaces":
                 config.followNativeSpaces = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.followNativeSpaces
             default: c.errors.append(unknownKeyDiagnostic(field))
         }
+    }
+    for desk in config.screenModes.keys.sorted() where !config.names.contains(desk) {
+        c.errors.append(.init(path + .key("screen-modes") + .key(desk), "Add this desk to desks.names first"))
     }
     return config
 }

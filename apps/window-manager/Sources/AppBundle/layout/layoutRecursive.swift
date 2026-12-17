@@ -20,7 +20,7 @@ extension Workspace {
 
     @MainActor
     func layoutWorkspace(projection: WorkspaceProjection) async throws {
-        let context = LayoutContext(self, zoom: projection.zoom)
+        let context = LayoutContext(self, zoom: projection.zoom, scrolling: projection.scrolling)
         if isEffectivelyEmpty { return }
         if let centered = projection.centered {
             // Bypass every ancestor, including accordion padding, aspect caps and tile weight updates.
@@ -34,7 +34,8 @@ extension Workspace {
         var width = rect.width
         let height = tilingBounds(rect).height
         var virtual = rect
-        if context.zoom == nil, let ratio = config.singleWindowAspectRatio, shouldApplyAspectRatio(to: rootTilingContainer) {
+        if context.zoom == nil, context.scrolling == nil,
+           let ratio = config.singleWindowAspectRatio, shouldApplyAspectRatio(to: rootTilingContainer) {
             let constrainedWidth = height * ratio.width / ratio.height
             if constrainedWidth < width {
                 let xOffset = (width - constrainedWidth) / 2
@@ -44,7 +45,7 @@ extension Workspace {
             }
         }
         try await layoutRecursive(point, width: width, height: height, virtual: virtual, context)
-        if context.generation == layoutGeneration && context.zoom == nil {
+        if context.generation == layoutGeneration && context.zoom == nil && context.scrolling == nil {
             scaleWeightsOnNextLayout = false
         }
     }
@@ -80,8 +81,20 @@ extension TreeNode {
             case .workspace(let workspace):
                 lastAppliedLayoutPhysicalRect = physicalRect
                 lastAppliedLayoutVirtualRect = virtual
-                let tiled = context.zoom?.activeBranch ?? workspace.rootTilingContainer
-                try await tiled.layoutRecursive(point, width: width, height: height, virtual: virtual, context)
+                if let viewport = context.scrolling {
+                    viewport.root.lastAppliedLayoutPhysicalRect = physicalRect
+                    viewport.root.lastAppliedLayoutVirtualRect = virtual
+                    for index in viewport.geometry.range {
+                        guard context.generation == layoutGeneration,
+                              let frame = viewport.geometry.frame(at: index) else { return }
+                        try await viewport.columns[index].layoutRecursive(
+                            frame.topLeftCorner, width: frame.width, height: frame.height, virtual: frame, context
+                        )
+                    }
+                } else {
+                    let tiled = context.zoom?.activeBranch ?? workspace.rootTilingContainer
+                    try await tiled.layoutRecursive(point, width: width, height: height, virtual: virtual, context)
+                }
                 // Creating an empty floating container during layout would change workspace MRU.
                 if let floating = workspace.children.first(where: { $0 is FloatingWindowsContainer }), !floating.children.isEmpty {
                     try await floating.layoutRecursive(point, width: width, height: height, virtual: virtual, context)
@@ -143,14 +156,16 @@ extension TreeNode {
 private struct LayoutContext {
     let workspace: Workspace
     let zoom: GroupScope?
+    let scrolling: ScrollingViewport?
     let generation: UInt
     let resolvedGaps: ResolvedGaps
     let transition: FrameTransition?
 
     @MainActor
-    init(_ workspace: Workspace, zoom: GroupScope?) {
+    init(_ workspace: Workspace, zoom: GroupScope?, scrolling: ScrollingViewport?) {
         self.workspace = workspace
         self.zoom = zoom
+        self.scrolling = scrolling
         self.transition = AirframeEffects.shared.transition(for: workspace, zoom: zoom)
         self.generation = layoutGeneration
         self.resolvedGaps = ResolvedGaps(gaps: config.gaps, monitor: workspace.workspaceMonitorInfo)
@@ -172,7 +187,8 @@ extension Window {
                 case .reveal: motion = transition
                 default:
                     motion = revealing || prior == nil
-                        ? FrameTransition(kind: .reveal(horizontal: true, forward: true), settings: transition.settings)
+                        ? FrameTransition(kind: .reveal(horizontal: true, forward: context.scrolling?.movingForward ?? true),
+                                          settings: transition.settings)
                         : transition
             }
             mac.macApp.transition(mac.windowId, from: prior, to: frame, using: motion,
@@ -256,9 +272,10 @@ extension TilingContainer {
             let weight = child.getWeight(orientation)
             // Project the original proportions during zoom and after moving a layout
             // to a different display. Only a normal layout commits the new dimensions.
-            let scale = context.zoom != nil || context.workspace.scaleWeightsOnNextLayout
+            let projected = context.zoom != nil || context.scrolling != nil
+            let scale = projected || context.workspace.scaleWeightsOnNextLayout
             let extent = scale && total > 0 ? weight * available / total : weight + delta
-            if context.zoom == nil { child.setWeight(orientation, extent) }
+            if !projected { child.setWeight(orientation, extent) }
             let frame = bounds.tile(orientation, index: i, count: inhabitedChildren.count,
                                     offset: offset, extent: extent, gap: gap)
             let slot = Rect(topLeftX: virtual.minX, topLeftY: virtual.minY, width: width, height: height)

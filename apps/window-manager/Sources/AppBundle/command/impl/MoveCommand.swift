@@ -32,6 +32,7 @@ struct MoveCommand: Command {
                         case .window: // "swap windows"
                             let prevBinding = currentWindow.unbindFromParent()
                             currentWindow.bind(to: parent, adaptiveWeight: prevBinding.adaptiveWeight, index: siblingIndex)
+                            if parent.isRootContainer { target.workspace.keepScrollPositionAfterSwap() }
                             return .succ
                     }
                 } else {
@@ -148,8 +149,13 @@ private let moveOutMacosUnconventionalWindow = "moving macOS fullscreen, minimiz
     _ workspace: Workspace,
     _ direction: CardinalDirection,
 ) {
-    workspace.zoomedGroupContainer = nil
     let prevRoot = workspace.rootTilingContainer
+    // At a strip boundary an implicit outer split would turn every other
+    // column into one stack. A lone vertical group can still be split sideways.
+    if workspace.scrollingEnabled && (direction.orientation == .v || prevRoot.layout == .tiles && prevRoot.orientation == .h) {
+        return
+    }
+    workspace.zoomedGroupContainer = nil
     prevRoot.unbindFromParent()
     // Force tiles layout
     _ = TilingContainer(parent: workspace, adaptiveWeight: WEIGHT_AUTO, direction.orientation, .tiles, index: 0)

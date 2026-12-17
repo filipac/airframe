@@ -80,7 +80,7 @@ struct ConfigCommandTest {
                 "agent-terminal.height-percent", "agent-terminal.shadow-opacity", "agent-terminal.width-percent",
                 "auto-reload-config", "center-focus", "center-focus.percent", "center-focus.small-percent",
                 "center-focus.small-width", "desks", "desks.display", "desks.enabled", "desks.follow-native-spaces",
-                "desks.names", "desks.names.0", "desks.names.1", "effects", "effects.border-width",
+                "desks.names", "desks.names.0", "desks.names.1", "desks.screen-modes", "effects", "effects.border-width",
                 "effects.duration-ms", "effects.enabled", "effects.focus-color", "effects.motion", "mode",
                 "mode.main", "mode.main.binding", "mode.main.binding.alt-h", "option-drag-anywhere", "option-drag-groups", "show-reload-hud",
                 "startup-workspace", "switcher", "switcher.all-displays", "switcher.all-windows-trigger", "switcher.enabled",
@@ -147,7 +147,7 @@ struct ConfigCommandTest {
             "show-reload-hud": .scalar(.bool(true)),
             "desks": .map([
                 "enabled": .scalar(.bool(false)), "display": .scalar(.string("main")),
-                "follow-native-spaces": .scalar(.bool(true)),
+                "follow-native-spaces": .scalar(.bool(true)), "screen-modes": .map([:]),
                 "names": .array([.scalar(.string("Home")), .scalar(.string("Work"))]),
             ]),
             "switcher": .map([

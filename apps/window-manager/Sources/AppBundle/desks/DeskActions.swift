@@ -10,9 +10,11 @@ typealias DeskMenuState = DesktopSnapshot.Desks
 @MainActor
 enum DeskActions {
     private static let bindingsKey = "airframe.nativeDesktopLinks"
-    private static var trees: [String: DeskTree] = [:]
+    private(set) static var trees: [String: DeskTree] = [:]
+    static var modeOverrides: [String: ScreenModeOverrides] = [:]
+    private static var configuredModes: [String: DeskScreenModes] = [:]
     private static var memberships: [UInt32: Set<UInt64>] = [:]
-    private static var savedLinks: [String: String] = [:]
+    private(set) static var savedLinks: [String: String] = [:]
     private static var links: DeskLinks?
     private static var inventory: NativeSpaceInventory?
     private static var name = ""
@@ -131,6 +133,10 @@ enum DeskActions {
             activate(target)
         }
         trees = trees.filter { config.desks.names.contains($0.key) }
+        modeOverrides = modeOverrides.filter {
+            config.desks.names.contains($0.key) && config.desks.screenModes[$0.key] == configuredModes[$0.key]
+        }
+        configuredModes = config.desks.screenModes
         if following && !isUnitTest { rememberMemberships() }
         if !following { memberships = [:] }
     }
@@ -155,6 +161,8 @@ enum DeskActions {
         navigating = false
         switching = false
         trees.removeAll()
+        modeOverrides.removeAll()
+        configuredModes.removeAll()
         memberships.removeAll()
         inventory = nil
         links = nil
@@ -339,7 +347,12 @@ enum DeskActions {
         for window in candidates where window.lifeStatus.isInhabited && transferable(window) {
             guard generation == layoutGeneration else { return }
             if let mac = window as? MacWindow, !canPosition(mac) { continue }
-            let corner = window.nodeMonitorInfo.flatMap { corners[$0.rect.topLeftCorner] } ?? .bottomRightCorner
+            let corner = window.nodeMonitorInfo.flatMap { display -> OptimalHideCorner? in
+                if window.nodeWorkspace?.scrollingEnabled == true {
+                    return .forScrolling(on: display, among: globalUnsortedMonitorInfos)
+                }
+                return corners[display.rect.topLeftCorner]
+            } ?? .bottomRightCorner
             try await window.hideInCorner(corner)
         }
     }

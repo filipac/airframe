@@ -21,6 +21,13 @@ struct DeskCommand: Command {
                 let step = args.action.val == .next ? 1 : -1
                 target = state.names[(i + state.names.count + step) % state.names.count]
             case .select, .bind, .send: target = args.name
+            case .mode:
+                let display = args.monitor?.resolve(io, sortedMonitors: globalSortedMonitorInfos).first
+                if args.monitor != nil && display == nil { return .fail }
+                guard DeskActions.setScreenMode(ScreenMode(rawValue: args.name), display: display, workspace: args.workspaceName?.raw) else {
+                    return .fail(io.err("Wait for the desk switch to finish before changing screen mode."))
+                }
+                return .succ
             case .list: return .fail
         }
         if let message = await DeskActions.perform(args.action.val, name: target, windowId: args.windowId) { return .fail(io.err(message)) }

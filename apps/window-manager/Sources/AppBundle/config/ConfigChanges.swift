@@ -55,7 +55,21 @@ enum ConfigChanges {
         }
         if old.desks != new.desks {
             if old.desks.enabled != new.desks.enabled { toggle("Desks", old.desks.enabled, new.desks.enabled) }
-            else { lines.append("Desk settings changed") }
+            else if old.desks.screenModes != new.desks.screenModes {
+                for desk in new.desks.names where new.desks.screenModes[desk] != old.desks.screenModes[desk] {
+                    let modes = new.desks.screenModes[desk] ?? DeskScreenModes()
+                    let changes = Set((old.desks.screenModes[desk]?.workspaces ?? [:]).keys).union(modes.workspaces.keys)
+                    let names = changes.filter { old.desks.screenModes[desk]?.workspaces[$0] != modes.workspaces[$0] }
+                    if names.count == 1, let space = names.first {
+                        let mode = modes.workspaces[space]?.rawValue.capitalized ?? "Default"
+                        lines.append("\(desk) · \(space) → \(mode)")
+                    } else {
+                        let count = modes.displays.count + modes.workspaces.count
+                        let detail = count == 0 ? "" : " · \(count) overrides"
+                        lines.append("\(desk) · \(modes.defaultMode.rawValue.capitalized)\(detail)")
+                    }
+                }
+            } else { lines.append("Desk settings changed") }
         }
         let deck = old.switcher, next = new.switcher
         toggle("Window Deck", deck.enabled, next.enabled)

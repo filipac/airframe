@@ -101,10 +101,22 @@ extension Window {
     /// Resolve the successor before unregistering the focused window. Once it is gone its old
     /// branch may already have collapsed and the workspace MRU may point at a different group.
     @MainActor func nextFocusAfterRemovingFromGroup() -> Window? {
-        guard let split = nodeWorkspace?.zoomedGroupContainer,
+        guard parent is TilingContainer, let workspace = nodeWorkspace,
+              let split = workspace.zoomedGroupContainer ?? (workspace.scrollingEnabled ? workspace.rootTilingContainer : nil),
               globalFocus.windowOrNil === self,
               let branch = childBelow(split),
               let origin = split.children.firstIndex(of: branch) else { return nil }
+        if workspace.scrollingEnabled && workspace.zoomedGroupContainer == nil {
+            // Stay in a stack first. At the end of the strip, step left
+            // rather than jumping back to the first column.
+            for candidate in split.children[origin...] {
+                if let window = candidate.mostRecentLiveTilingWindow(excluding: self) { return window }
+            }
+            for candidate in split.children[..<origin].reversed() {
+                if let window = candidate.mostRecentLiveTilingWindow(excluding: self) { return window }
+            }
+            return nil
+        }
         for offset in 0 ..< split.children.count {
             let candidate = split.children[(origin + offset) % split.children.count]
             if let window = candidate.mostRecentLiveTilingWindow(excluding: self) { return window }

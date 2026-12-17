@@ -56,11 +56,15 @@ struct GroupDragTarget {
     let origin: GroupDragOrigin
     private var hover: (point: Point, plan: GroupDrop?)?
 
-    init(_ origin: GroupDragOrigin) { self.origin = origin }
+    private let press: Point?
+    init(_ origin: GroupDragOrigin, press: Point? = nil) {
+        self.origin = origin
+        self.press = press
+    }
 
     mutating func preview(at point: Point) -> GroupDropPreview? {
         if hover?.point != point {
-            hover = (point, GroupDrop(origin, at: point))
+            hover = (point, GroupDrop(origin, at: point, from: press))
         }
         return hover?.plan?.preview
     }
@@ -70,7 +74,7 @@ struct GroupDragTarget {
         // A fast release may arrive before the first tracker tick or just
         // across a slot boundary. Revalidate even cached plans on commit.
         if let hover, hover.point == point { return hover.plan }
-        return GroupDrop(origin, at: point)
+        return GroupDrop(origin, at: point, from: press)
     }
 }
 
@@ -91,7 +95,7 @@ final class GroupDrag {
         @MainActor init(_ origin: GroupDragOrigin, window: MacWindow, native: CGWindowID,
                         motion: GroupDragMotion, press: CGEvent?) {
             self.press = press
-            self.target = GroupDragTarget(origin)
+            self.target = GroupDragTarget(origin, press: motion.start.asMyPoint)
             self.window = window
             self.native = native
             self.motion = motion

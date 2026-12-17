@@ -29,6 +29,7 @@ let debug_windows_help_generated = """
 let desk_help_generated = """
     USAGE: desk [-h|--help] list [--json]
        OR: desk [-h|--help] (next|prev)
+       OR: desk [-h|--help] mode (tiling|scrolling|config) [--workspace <workspace> | --monitor (<monitor-id>|focused|mouse)]
        OR: desk [-h|--help] (select|bind) <name>
        OR: desk [-h|--help] send [--window-id <window-id>] <name>
     """

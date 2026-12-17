@@ -10,6 +10,7 @@ struct GroupDragOrigin {
     let split: TilingContainer
     let branch: TreeNode
     let parent: TilingContainer
+    let scrolling: Bool
 
     init?(_ window: Window) {
         guard let workspace = window.nodeWorkspace, workspace.isVisible,
@@ -25,11 +26,13 @@ struct GroupDragOrigin {
         self.parent = parent
         split = scope.container
         branch = scope.branches[index]
+        scrolling = workspace.scrollingEnabled
     }
 
     var isCurrent: Bool {
         guard let now = GroupDragOrigin(source) else { return false }
-        return now.workspace === workspace && now.parent === parent && now.split === split && now.branch === branch
+        return now.workspace === workspace && now.parent === parent && now.split === split && now.branch === branch &&
+            now.scrolling == scrolling
     }
 }
 
@@ -55,25 +58,30 @@ struct GroupDrop {
     let origin: GroupDragOrigin
     let preview: GroupDropPreview
     private let location: Point
+    private let press: Point?
     private let action: Action
 
     private enum Action: Equatable {
         case join(TreeNode, TilingContainer?, Int)
-        case insert(between: TreeNode?, and: TreeNode?)
+        case insert(into: TilingContainer, between: TreeNode?, and: TreeNode?)
         case separate([TreeNode])
     }
 
-    init?(_ origin: GroupDragOrigin, at point: Point) {
+    init?(_ origin: GroupDragOrigin, at point: Point, from press: Point? = nil) {
         guard origin.isCurrent, let scope = origin.workspace.groupScope else { return nil }
         let gaps = ResolvedGaps(gaps: config.gaps, monitor: origin.workspace.workspaceMonitorInfo)
         self.origin = origin
         location = point
-        if let plan = Self.newGroup(origin, scope: scope, at: point, gaps: gaps) {
+        self.press = press
+        if let plan = Self.newGroup(origin, scope: scope, at: point, from: press, gaps: gaps) {
             (preview, action) = plan
             return
         }
         guard scope.container.layout == .tiles,
-              let target = scope.branches.first(where: { $0 !== origin.branch && $0.lastAppliedLayoutPhysicalRect?.contains(point) == true }),
+              let target = scope.branches.first(where: {
+                  $0 !== origin.branch && $0.lastAppliedLayoutPhysicalRect?.contains(point) == true &&
+                      $0.mostRecentLiveTilingWindow?.isHiddenInCorner == false
+              }),
               let bounds = target.lastAppliedLayoutPhysicalRect,
               let targetWindow = target.mostRecentLiveTilingWindow, !targetWindow.isHiddenInCorner,
               !targetWindow.isFullscreen else { return nil }
@@ -131,7 +139,7 @@ struct GroupDrop {
         return bounds.tile(axis, index: slot, count: count, offset: offset, extent: extent, gap: CGFloat(gaps.inner.get(axis)))
     }
 
-    private static func newGroup(_ origin: GroupDragOrigin, scope: GroupScope, at point: Point,
+    private static func newGroup(_ origin: GroupDragOrigin, scope: GroupScope, at point: Point, from press: Point?,
                                  gaps: ResolvedGaps) -> (GroupDropPreview, Action)? {
         let split = scope.container
         guard let bounds = split.lastAppliedLayoutPhysicalRect,
@@ -143,22 +151,47 @@ struct GroupDrop {
         let axis: Orientation
         let action: Action
 
-        if split.layout == .tiles, origin.branch is TilingContainer,
+        if let view = origin.workspace.scrollingViewport {
+            // The first visible divider can be several columns into the strip.
+            // Use the same geometry for preview and commit, including any pan.
+            guard let column = view.columnIndex(of: origin.source),
+                  view.geometry.range.contains(column),
+                  view.columns[column].allInhabitedLeafWindowsRecursive.count > 1 else { return nil }
+            let visible = Array(view.columns[view.geometry.range])
+            guard let local = insertionSlot(at: point, axis: .h, bounds: view.geometry.bounds, groups: visible,
+                                            source: view.columns[column], press: press) else { return nil }
+            let slot = view.firstIndex + local
+            var fractions = view.preferredWidths
+            fractions.insert(origin.source.scrollingFraction, at: slot)
+            let geometry = ScrollingGeometry(bounds: view.geometry.bounds, gap: view.geometry.gap, fractions: fractions,
+                                             first: view.firstIndex, focus: slot)
+            guard let tile = geometry.frame(at: slot) else { return nil }
+            frame = tile
+            axis = .h
+            index = slot
+            count = fractions.count
+            if view.isSplit {
+                action = .insert(into: view.root, between: slot > 0 ? view.columns[slot - 1] : nil,
+                                 and: slot < view.columns.count ? view.columns[slot] : nil)
+            } else {
+                guard view.root === split else { return nil }
+                action = .separate(groups)
+            }
+        } else if split.layout == .tiles, origin.branch is TilingContainer,
            origin.branch.allInhabitedLeafWindowsRecursive.count > 1 {
-            // Reserve a narrow strip at the two ends of the split and on
-            // either side of every divider, including a zero-width gap.
             axis = split.orientation
-            guard let slot = insertionSlot(at: point, axis: axis, bounds: bounds, groups: groups),
+            guard let slot = insertionSlot(at: point, axis: axis, bounds: bounds, groups: groups,
+                                           source: origin.branch, press: press),
                   let tile = insertionTile(in: bounds, axis: axis, children: groups, at: slot, gaps: gaps) else { return nil }
             frame = tile
             index = slot
             count = groups.count + 1
-            action = .insert(between: slot > 0 ? groups[slot - 1] : nil, and: slot < groups.count ? groups[slot] : nil)
+            action = .insert(into: split, between: slot > 0 ? groups[slot - 1] : nil, and: slot < groups.count ? groups[slot] : nil)
         } else {
             // A join can leave one full-width stack. Its outer split was
             // normalized away, so recreate a horizontal one on a side drop.
             guard (split.layout == .accordion || split.orientation == .v), groups.allSatisfy({ $0 is Window }),
-                  let slot = insertionSlot(at: point, axis: .h, bounds: bounds, groups: [split]) else { return nil }
+                  let slot = insertionSlot(at: point, axis: .h, bounds: bounds, groups: [split], source: split, press: press) else { return nil }
             let full = origin.workspace.tilingBounds(origin.workspace.workspaceMonitorInfo.visibleRectPaddedByOuterGaps)
             let extent = full.width / 2
             frame = full.tile(.h, index: slot, count: 2, offset: slot == 0 ? 0 : extent,
@@ -174,20 +207,34 @@ struct GroupDrop {
                                  index: index, count: count, createsGroup: true), action)
     }
 
-    private static func insertionSlot(at point: Point, axis: Orientation, bounds: Rect, groups: [TreeNode]) -> Int? {
+    private static func insertionSlot(at point: Point, axis: Orientation, bounds: Rect, groups: [TreeNode],
+                                      source: TreeNode, press: Point?) -> Int? {
         let cross = point.getProjection(axis.opposite)
         let start = bounds.topLeftCorner.getProjection(axis.opposite)
         guard cross >= start, cross < start + bounds.getDimension(axis.opposite) else { return nil }
         let position = point.getProjection(axis)
         let span = bounds.getDimension(axis)
-        let edge = min(44, max(18, span * 0.02), span / CGFloat(groups.count) / 5)
+        // The empty drop target over the source itself gives large monitors a
+        // short way out. Crossing into a neighbor restores ordinary join targeting.
+        if let press, let sourceIndex = groups.firstIndex(of: source),
+           let area = source.lastAppliedLayoutPhysicalRect, area.contains(point), area.contains(press) {
+            let travel = position - press.getProjection(axis)
+            let drift = cross - press.getProjection(axis.opposite)
+            let threshold = min(96, max(36, area.getDimension(axis) * 0.18))
+            if abs(travel) >= threshold, abs(travel) >= abs(drift) {
+                return sourceIndex + (travel > 0 ? 1 : 0)
+            }
+            // A title-bar nudge or a vertical drag near an edge is not a split.
+            if abs(travel) < 16 { return nil }
+        }
+        let edge = min(180, max(36, span * 0.06), span / CGFloat(groups.count) / 5)
         let leading = bounds.topLeftCorner.getProjection(axis)
         if position <= leading + edge { return 0 }
         if position >= leading + span - edge { return groups.count }
         for i in 1..<groups.count {
             guard let left = groups[i - 1].lastAppliedLayoutPhysicalRect,
                   let right = groups[i].lastAppliedLayoutPhysicalRect else { continue }
-            let inset = min(18, edge, left.getDimension(axis) / 5, right.getDimension(axis) / 5)
+            let inset = min(64, edge, left.getDimension(axis) / 5, right.getDimension(axis) / 5)
             if position >= left.bottomRightCorner.getProjection(axis) - inset,
                position <= right.topLeftCorner.getProjection(axis) + inset { return i }
         }
@@ -202,6 +249,11 @@ struct GroupDrop {
         let branches = scope.branches.filter { $0 !== origin.branch }
         guard let splitFrame = origin.split.lastAppliedLayoutPhysicalRect,
               let index = branches.firstIndex(of: target) else { return nil }
+        if let view = origin.workspace.scrollingViewport, view.isSplit, view.root === origin.split {
+            let geometry = ScrollingGeometry(bounds: view.geometry.bounds, gap: view.geometry.gap,
+                                             fractions: branches.map(\.scrollingFraction), first: view.firstIndex, focus: index)
+            return geometry.frame(at: index)
+        }
         if branches.count == 1, let group = target as? TilingContainer, group.layout == .accordion,
            group.children.allSatisfy({ $0 is Window }), let ratio = config.singleWindowAspectRatio,
            config.applyAspectToAccordion.matches(group.orientation) {
@@ -220,11 +272,12 @@ struct GroupDrop {
 
     @discardableResult
     func commit() -> Bool {
-        guard let current = GroupDrop(origin, at: location), current.action == action, current.preview == preview else { return false }
+        guard let current = GroupDrop(origin, at: location, from: press), current.action == action, current.preview == preview else { return false }
         resetClosedWindowsCache()
         switch action {
             case .join(let destination, let receiver, let insertionIndex):
                 let group: TilingContainer
+                let width = origin.scrolling ? destination.scrollingFraction : nil
                 if let receiver {
                     group = receiver
                 } else {
@@ -234,9 +287,10 @@ struct GroupDrop {
                     destination.bind(to: group, adaptiveWeight: WEIGHT_AUTO, index: 0)
                 }
                 origin.source.bind(to: group, adaptiveWeight: WEIGHT_AUTO, index: insertionIndex)
-            case .insert(_, let next):
+                if let width { group.scrollingFraction = width }
+            case .insert(let parent, _, let next):
                 let index = next?.ownIndex(in: .all) ?? INDEX_BIND_LAST
-                origin.source.bind(to: origin.split, adaptiveWeight: WEIGHT_AUTO, index: index)
+                origin.source.bind(to: parent, adaptiveWeight: WEIGHT_AUTO, index: index)
             case .separate:
                 let old = origin.split.unbindFromParent()
                 let columns = TilingContainer.newHTiles(parent: old.parent, adaptiveWeight: old.adaptiveWeight, index: old.index)

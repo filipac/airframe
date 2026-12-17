@@ -45,6 +45,8 @@ struct MoveWorkspaceCommand: Command {
         }
         for child in recent.reversed() { destination._mruChildren.pushOrRaise(child) }
         destination.zoomedGroupContainer = source.zoomedGroupContainer
+        destination.scrollingAnchors = source.scrollingAnchors
+        source.scrollingAnchors = [:]
         destination.centerFocusTarget = source.centerFocusTarget
         destination.scaleWeightsOnNextLayout = !sameDisplay || source.scaleWeightsOnNextLayout
         source.zoomedGroupContainer = nil

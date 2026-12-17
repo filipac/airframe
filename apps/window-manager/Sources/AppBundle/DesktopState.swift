@@ -48,7 +48,7 @@ final class DesktopState {
         next.modes = config.modes.keys.sorted()
         next.configPath = configUrl.path
         next.monitors = globalSortedMonitorInfos.enumerated().map { index, monitor in
-            .init(id: index + 1, name: monitor.name, screenIndex: monitor.monitorAppKitNsScreenScreensId, isMain: monitor.isMain)
+            .init(id: index + 1, name: monitor.name, screenIndex: monitor.monitorAppKitNsScreenScreensId, isMain: monitor.isMain, uuid: monitor.screenUUID)
         }
         return next
     }
@@ -114,6 +114,7 @@ final class DesktopState {
             let scope = workspace.groupScope(focused: focused)
             let zoom = workspace.zoomedGroupScope(in: scope)
             let centered = workspace.centerFocusedWindow
+            let viewport = workspace.scrollingViewport
             let groups: [DesktopSnapshot.Group] = scope.map { split in
                 split.branches.enumerated().compactMap { index, node in
                     guard let recent = split.recentWindow(at: index) else { return nil }
@@ -129,7 +130,10 @@ final class DesktopState {
                 visible: workspace.isVisible,
                 layout: (scope?.container ?? root).map { toLayoutString(tc: $0) } ?? "h_tiles",
                 groups: groups, activeGroup: scope?.activeIndex, zoomed: zoom != nil,
-                centerFocusedWindow: centered?.windowId.rawId
+                centerFocusedWindow: centered?.windowId.rawId,
+                screenMode: workspace.scrollingEnabled ? "scrolling" : "tiling",
+                scrollingFirst: viewport?.firstIndex, scrollingVisibleCount: viewport?.visibleCount,
+                scrollingColumnCount: viewport?.columns.count, scrollingWidths: viewport?.preferredWidths
             ))
             for window in workspace.allInhabitedLeafWindowsRecursive {
                 let id = window.windowId
@@ -139,7 +143,8 @@ final class DesktopState {
                     app: window.app.name ?? "?", bundleId: window.app.rawAppBundleId ?? "",
                     title: title(window, native), workspace: workspace.name,
                     layout: (try? toLayoutResult(w: window).get().toString()) ?? "unknown",
-                    fullscreen: window.isFullscreen, suppressedByZoom: centered.map { $0 !== window } ?? (zoom?.isSuppressed(window) == true)
+                    fullscreen: window.isFullscreen, suppressedByZoom: centered.map { $0 !== window } ??
+                        zoom?.isSuppressed(window) ?? viewport?.isSuppressed(window) ?? false
                 ))
             }
         }

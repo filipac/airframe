@@ -157,6 +157,37 @@ struct GroupDropTest {
         #expect(root.children.count == 2)
     }
 
+    @Test(arguments: [-1, 1])
+    func shortDragWithinSourcePeelsOffAnAdjacentColumn(direction: Int) async throws {
+        let (first, source, editor) = try await split()
+        let origin = try #require(GroupDragOrigin(source))
+        let press = Point(x: 530, y: 740)
+        var target = GroupDragTarget(origin, press: press)
+        #expect(target.preview(at: Point(x: 575, y: 742)) == nil)
+        #expect(target.preview(at: Point(x: 640, y: 480)) == nil)
+        let release = Point(x: 530 + CGFloat(direction * 98), y: 731)
+        let planned = target.preview(at: release)
+        let preview = try #require(planned)
+        #expect(preview.createsGroup && preview.index == (direction < 0 ? 0 : 1))
+        #expect(target.preview(at: Point(x: 1450, y: 600))?.createsGroup == false)
+        #expect(target.preview(at: press) == nil)
+        let drop = try #require(GroupDrop(origin, at: release, from: press))
+        #expect(drop.commit())
+        try await workspace.layoutWorkspace()
+        #expect(root.children == (direction < 0 ? [source, first, editor] : [first, source, editor]))
+        try checkPreview(preview, source)
+    }
+
+    @Test func widerEdgeAndDividerLeaveTheInteriorForJoining() async throws {
+        let (_, source, _) = try await split()
+        let origin = try #require(GroupDragOrigin(source))
+        #expect(GroupDrop(origin, at: Point(x: 96, y: 720))?.preview.index == 0)
+        #expect(GroupDrop(origin, at: Point(x: 1212, y: 720))?.preview.index == 1)
+        #expect(GroupDrop(origin, at: Point(x: 1838, y: 720))?.preview.index == 2)
+        #expect(GroupDrop(origin, at: Point(x: 1610, y: 720))?.preview.createsGroup == false)
+        #expect(GroupDrop(origin, at: Point(x: 30, y: 720), from: Point(x: 29, y: 710)) == nil)
+    }
+
     @Test(arguments: [0, 1, 2])
     func detachesIntoAColumnAtEitherEdgeOrTheDivider(index: Int) async throws {
         let (first, source, editor) = try await split()

@@ -55,11 +55,13 @@ public struct DesktopSnapshot: Codable, Equatable, Sendable {
         public let name: String
         public let screenIndex: Int
         public let isMain: Bool
-        public init(id: Int, name: String, screenIndex: Int, isMain: Bool) {
+        public let uuid: String?
+        public init(id: Int, name: String, screenIndex: Int, isMain: Bool, uuid: String? = nil) {
             self.id = id
             self.name = name
             self.screenIndex = screenIndex
             self.isMain = isMain
+            self.uuid = uuid
         }
     }
 
@@ -73,8 +75,16 @@ public struct DesktopSnapshot: Codable, Equatable, Sendable {
         public let activeGroup: Int?
         public let zoomed: Bool
         public let centerFocusedWindow: UInt64?
+        public let screenMode: String?
+        /// Whole-column range on the current display. First is zero-based.
+        public let scrollingFirst: Int?
+        public let scrollingVisibleCount: Int?
+        public let scrollingColumnCount: Int?
+        public let scrollingWidths: [Double]?
         public init(name: String, monitor: Int, focused: Bool, visible: Bool, layout: String,
-                    groups: [Group], activeGroup: Int?, zoomed: Bool, centerFocusedWindow: UInt64? = nil) {
+                    groups: [Group], activeGroup: Int?, zoomed: Bool, centerFocusedWindow: UInt64? = nil,
+                    screenMode: String? = nil, scrollingFirst: Int? = nil,
+                    scrollingVisibleCount: Int? = nil, scrollingColumnCount: Int? = nil, scrollingWidths: [Double]? = nil) {
             self.name = name
             self.monitor = monitor
             self.focused = focused
@@ -84,6 +94,11 @@ public struct DesktopSnapshot: Codable, Equatable, Sendable {
             self.activeGroup = activeGroup
             self.zoomed = zoomed
             self.centerFocusedWindow = centerFocusedWindow
+            self.screenMode = screenMode
+            self.scrollingFirst = scrollingFirst
+            self.scrollingVisibleCount = scrollingVisibleCount
+            self.scrollingColumnCount = scrollingColumnCount
+            self.scrollingWidths = scrollingWidths
         }
     }
 

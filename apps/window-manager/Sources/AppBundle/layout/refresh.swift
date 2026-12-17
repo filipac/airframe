@@ -177,8 +177,29 @@ func refreshObs(_: AXObserver, _: AXUIElement, notif: CFString, _: UnsafeMutable
     }
 }
 
-enum OptimalHideCorner {
+enum OptimalHideCorner: Equatable {
     case bottomLeftCorner, bottomRightCorner
+    case exterior(Point)
+
+    /// Parking sends a window down and out of a bottom corner. Probe the
+    /// entire quadrant, including diagonal and staggered displays. If both
+    /// corners are enclosed, use the outermost lower-right edge of the desktop.
+    static func forScrolling(on display: MonitorInfo, among monitors: [MonitorInfo]) -> Self {
+        let edge = display.visibleRect
+        let neighbors = monitors.filter {
+            $0.rect.topLeftCorner != display.rect.topLeftCorner && $0.rect.maxY > edge.maxY - 1
+        }
+        if !neighbors.contains(where: { $0.rect.maxX > edge.maxX - 1 }) { return .bottomRightCorner }
+        if !neighbors.contains(where: { $0.rect.minX < edge.minX + 1 }) { return .bottomLeftCorner }
+        return .exterior(outerEdge(of: monitors, fallback: display))
+    }
+
+    static func outerEdge(of monitors: [MonitorInfo], fallback display: MonitorInfo) -> Point {
+        let outermost = monitors.max {
+            ($0.rect.maxY, $0.rect.maxX) < ($1.rect.maxY, $1.rect.maxX)
+        } ?? display
+        return outermost.rect.bottomRightCorner
+    }
 }
 
 // AX reads suspend the main actor. A later layout (including disable) supersedes pending moves.
@@ -196,7 +217,9 @@ func layoutWorkspaces(enabled: Bool = TrayMenuModel.shared.isEnabled, afterInven
             workspace.zoomedGroupContainer = nil
             workspace.centerFocusTarget = nil
             workspace.allLeafWindowsRecursive.forEach { $0.unhideFromCorner() }
-            try await workspace.layoutWorkspace() // Unhide tiling windows from corner
+            // Disabling Airframe must bring back *all* columns, including ones
+            // that never had an onscreen frame during this session.
+            try await workspace.layoutWorkspace(projection: WorkspaceProjection(zoom: nil, centered: nil, scrolling: nil))
             guard generation == layoutGeneration else { return }
         }
         return
@@ -233,7 +256,9 @@ func layoutWorkspaces(enabled: Bool = TrayMenuModel.shared.isEnabled, afterInven
         let workspace = monitor.visibleWorkspace
         let projection = try await workspace.prepareProjection()
         guard generation == layoutGeneration else { return }
-        if projection.zoom != nil || projection.centered != nil { projections[workspace] = projection }
+        if projection.zoom != nil || projection.centered != nil || projection.scrolling != nil {
+            projections[workspace] = projection
+        }
         for window in workspace.allLeafWindowsRecursive where !projection.suppresses(window) {
             window.unhideFromCorner()
         }
@@ -244,7 +269,10 @@ func layoutWorkspaces(enabled: Bool = TrayMenuModel.shared.isEnabled, afterInven
         let hidden = !workspace.isVisible
         let projection = projections[workspace]
         guard hidden || projection != nil else { continue }
-        let corner = monitorToOptimalHideCorner[workspace.workspaceMonitorInfo.rect.topLeftCorner] ?? .bottomRightCorner
+        let monitor = workspace.workspaceMonitorInfo
+        let corner = workspace.scrollingEnabled
+            ? OptimalHideCorner.forScrolling(on: monitor, among: monitors)
+            : monitorToOptimalHideCorner[monitor.rect.topLeftCorner] ?? .bottomRightCorner
         for window in workspace.allLeafWindowsRecursive where hidden || projection?.suppresses(window) == true {
             try checkCancellation()
             try await window.hideInCorner(corner)

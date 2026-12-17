@@ -113,6 +113,12 @@
     names:                  ['Home', 'Work'],
     display:                'main',
     'follow-native-spaces': true,
+
+    // Optional · Give C a scrolling strip on Home. Work keeps its own layout.
+    // Use ⌥H / ⌥L for columns and ⌥J / ⌥K within a column.
+    // 'screen-modes': {
+    //   Home: { workspaces: { C: 'scrolling' } },
+    // },
   },
 
   // 07   Workspaces ───────────────────────────────────────────────────────────

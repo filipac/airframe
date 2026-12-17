@@ -54,6 +54,19 @@ struct ResizeCommand: Command {
                 node = candidates.first(where: { ($0.parent as? TilingContainer)?.orientation == orientation })
                 parent = node?.parent as? TilingContainer
         }
+        if let window = target.windowOrNil,
+           let viewport = target.workspace.scrollingViewport, let index = viewport.columnIndex(of: window),
+           args.dimension.val == .width || orientation == .h || (args.dimension.val == .smart && orientation == nil) {
+            let width = viewport.geometry.widths[index]
+            let points: CGFloat = switch args.units.val {
+                case .set(let units): CGFloat(units)
+                case .add(let units): width + CGFloat(units)
+                case .subtract(let units): width - CGFloat(units)
+            }
+            target.workspace.zoomedGroupContainer = nil
+            viewport.setWidth(points, at: index)
+            return .succ
+        }
         guard let parent else {
             return .fail(io.err("No resizable split in the requested direction"))
         }
@@ -62,7 +75,8 @@ struct ResizeCommand: Command {
         let inhabitedSiblings = parent.inhabitedChildren.filter { $0 != node }
         guard !inhabitedSiblings.isEmpty else { return .fail }
         target.workspace.endZoomIfEditingOutsideGroup(parent)
-        let scale = target.workspace.isGroupZoomed ? parent.weightPerProjectedPoint : 1
+        let projected = target.workspace.isGroupZoomed || target.workspace.scrollingEnabled
+        let scale = projected ? parent.weightPerProjectedPoint : 1
         let diff: CGFloat = switch args.units.val {
             case .set(let unit): CGFloat(unit) * scale - node.getWeight(orientation)
             case .add(let unit): CGFloat(unit) * scale

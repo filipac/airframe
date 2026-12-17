@@ -122,6 +122,17 @@ extension Point {
                 return window
             }
         }
+        if tree.isRootContainer, let strip = tree.nodeWorkspace?.scrollingViewport, strip.isSplit {
+            // A parked column retains its previous frame for restoration.
+            // Only hit-test the projected branches under the pointer.
+            guard let target = strip.columns[strip.geometry.range].first(where: {
+                (virtual ? $0.lastAppliedLayoutVirtualRect : $0.lastAppliedLayoutPhysicalRect)?.contains(self) == true
+            }) else { return nil }
+            return switch target.tilingTreeNodeCasesOrDie() {
+                case .window(let window): window
+                case .tilingContainer(let container): _findWindowRecursively(in: container, virtual: virtual)
+            }
+        }
         return _findWindowRecursively(in: tree, virtual: virtual)
     }
 

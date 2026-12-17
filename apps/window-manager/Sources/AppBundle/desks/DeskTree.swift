@@ -72,7 +72,7 @@ final class DeskTree {
             if wasFloating {
                 window.bindAsFloatingWindow(to: destination)
             } else {
-                window.bind(to: destination.rootTilingContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+                window.bind(to: destination.tilingContainerForNewColumn(), adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
             }
         }
         if wasFocused {

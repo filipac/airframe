@@ -30,7 +30,9 @@ struct FocusCommand: Command {
                 let window = target.windowOrNil
                 if let (parent, _, neighborIndex) = window?.closestParent(hasInhabitedChildrenInDirection: direction, withLayout: nil) {
                     let neighbor = parent.children[neighborIndex]
-                    let windowToFocus = parent === zoom?.container
+                    let columnStep = parent.isRootContainer && parent.orientation == .h &&
+                        parent.layout == .tiles && target.workspace.scrollingEnabled
+                    let windowToFocus = parent === zoom?.container || columnStep
                         ? neighbor.mostRecentLiveTilingWindow
                         : neighbor.findInhabitedLeafWindowRecursive(snappedTo: direction.opposite)
                     guard let windowToFocus else { return .fail(io.err(bugPrompt())) }
@@ -122,7 +124,9 @@ struct FocusCommand: Command {
 }
 
 @MainActor private func wrapAroundTheWorkspace(_ target: LiveFocus, _ io: CmdIo, _ direction: CardinalDirection) -> BinaryExitCode {
-    if let zoom = target.workspace.zoomedGroupScope {
+    let columns = target.workspace.scrollingEnabled && target.workspace.rootTilingContainer.orientation == .h &&
+        target.workspace.rootTilingContainer.layout == .tiles ? target.workspace.groupScope : nil
+    if let zoom = target.workspace.zoomedGroupScope ?? columns {
         let destination: Window?
         if direction.orientation == zoom.container.orientation {
             destination = zoom.recentWindow(at: direction.isPositive ? 0 : zoom.branches.count - 1)

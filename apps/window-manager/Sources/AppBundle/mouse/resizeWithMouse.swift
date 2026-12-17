@@ -43,6 +43,7 @@ func resetManipulatedWithMouseIfPossible() async throws {
 }
 
 private let adaptiveWeightBeforeResizeWithMouseKey = TreeNodeUserDataKey<CGFloat>(key: "adaptiveWeightBeforeResizeWithMouseKey")
+private let scrollingWidthBeforeResizeKey = TreeNodeUserDataKey<CGFloat>(key: "scrollingWidthBeforeResize")
 
 @MainActor
 func resizeWithMouse(_ window: Window) async throws {
@@ -66,12 +67,25 @@ func resizeWithMouse(_ window: Window) async throws {
                 (rect.maxX - lastAppliedLayoutRect.maxX, rParent, rOwnIndex.map { $0 + 1 }, rParent?.children.count), // Horizontal, to the right of the window
             ]
             let zoom = window.nodeWorkspace?.zoomedGroupScope
+            let viewport = zoom == nil ? window.nodeWorkspace?.scrollingViewport : nil
+            let projected = zoom != nil || viewport != nil
+            if let viewport, let index = viewport.columnIndex(of: window),
+               abs(rect.width - lastAppliedLayoutRect.width) > 5 {
+                let left = abs(rect.minX - lastAppliedLayoutRect.minX) > 5
+                let divider = left ? lParent : rParent
+                if divider == nil || divider === viewport.root && viewport.isSplit {
+                    let initial = window.getUserData(key: scrollingWidthBeforeResizeKey)
+                        ?? viewport.geometry.widths[index].also { window.putUserData(key: scrollingWidthBeforeResizeKey, data: $0) }
+                    viewport.setWidth(initial + rect.width - lastAppliedLayoutRect.width, at: index)
+                }
+            }
             for (diff, parent, startIndex, untilIndex) in table {
                 if let parent, let startIndex, let untilIndex, untilIndex - startIndex > 0 && abs(diff) > 5 { // 5 pixels should be enough to fight with accumulated floating precision error
                     // The edge of the display is not a divider between the projected and parked groups.
                     if let zoom, parent.childBelow(zoom.container) !== zoom.activeBranch { continue }
+                    if let viewport, viewport.isSplit, parent === viewport.root { continue }
                     let orientation = parent.orientation
-                    let scale = zoom == nil ? 1 : parent.weightPerProjectedPoint
+                    let scale = projected ? parent.weightPerProjectedPoint : 1
 
                     window.parentsWithSelf.lazy
                         .prefix(while: { $0 != parent })
@@ -81,14 +95,14 @@ func resizeWithMouse(_ window: Window) async throws {
                         }
                         .forEach { node in
                             let parent = node.parent as? TilingContainer
-                            let nodeScale = zoom == nil ? 1 : (parent?.weightPerProjectedPoint ?? 1)
-                            node.setWeight(orientation, node.getWeightBeforeResize(orientation, projected: zoom != nil) + diff * nodeScale)
+                            let nodeScale = projected ? (parent?.weightPerProjectedPoint ?? 1) : 1
+                            node.setWeight(orientation, node.getWeightBeforeResize(orientation, projected: projected) + diff * nodeScale)
                         }
                     let inhabitedSiblings = (parent.children.slice(startIndex ..< untilIndex) ?? [])
                         .filter { $0.tilingTreeNodeCasesOrDie().isInhabited }
                     guard let siblingDiff = (diff * scale).div(inhabitedSiblings.count) else { return }
                     for sibling in inhabitedSiblings {
-                        sibling.setWeight(orientation, sibling.getWeightBeforeResize(orientation, projected: zoom != nil) - siblingDiff)
+                        sibling.setWeight(orientation, sibling.getWeightBeforeResize(orientation, projected: projected) - siblingDiff)
                     }
                 }
             }
@@ -107,6 +121,7 @@ extension TreeNode {
 
     fileprivate func resetResizeWeightBeforeResizeRecursive() {
         cleanUserData(key: adaptiveWeightBeforeResizeWithMouseKey)
+        cleanUserData(key: scrollingWidthBeforeResizeKey)
         for child in children {
             child.resetResizeWeightBeforeResizeRecursive()
         }

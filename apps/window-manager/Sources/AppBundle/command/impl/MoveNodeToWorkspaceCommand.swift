@@ -39,7 +39,7 @@ func moveWindowToWorkspace(_ window: Window, _ targetWorkspace: Workspace, _ io:
     }
     let targetContainer: NonLeafTreeNodeObject = window.isFloating
         ? targetWorkspace.floatingWindowsContainer
-        : targetWorkspace.rootTilingContainer
+        : targetWorkspace.tilingContainerForNewColumn()
     let nextGroupFocus = window.nextFocusAfterRemovingFromGroup()
     window.bind(to: targetContainer, adaptiveWeight: WEIGHT_AUTO, index: index)
     if focusFollowsWindow {

@@ -6,10 +6,12 @@ import Common
 struct WorkspaceProjection {
     let zoom: GroupScope?
     let centered: Window?
+    let scrolling: ScrollingViewport?
 
     func suppresses(_ window: Window) -> Bool {
         if let centered { return window !== centered && window.isConventionalWindow }
-        return zoom?.isSuppressed(window) == true
+        if let zoom { return zoom.isSuppressed(window) }
+        return scrolling?.isSuppressed(window) == true
     }
 }
 
@@ -31,7 +33,12 @@ extension Workspace {
                 else { centerFocusTarget = nil }
             }
         }
-        return WorkspaceProjection(zoom: zoomedGroupScope, centered: centerFocusedWindow)
+        let zoom = zoomedGroupScope
+        let centered = centerFocusedWindow
+        // Zoom and Center Focus are temporary. Freeze the scroll anchor until
+        // normal layout resumes and reveal whichever column then has focus.
+        let scrolling = zoom == nil && centered == nil ? prepareScrollingViewport() : nil
+        return WorkspaceProjection(zoom: zoom, centered: centered, scrolling: scrolling)
     }
 }
 
