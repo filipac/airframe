@@ -60,6 +60,7 @@ struct WindowDeckConfig: Equatable, Sendable {
     }
     var enabled = false
     var holdMS = 1300
+    var hoverPreviewMS = 450
     var placement = Placement.center
     var scope: Scope = .workspace
     var showBadges = true
@@ -106,6 +107,9 @@ func parseWindowDeck(_ raw: OrderedJson, _ c: inout ConfigParserContext) -> Wind
             case "hold-ms":
                 if let delay = value.asIntOrNil, (50...5000).contains(delay) { config.holdMS = delay }
                 else { c.errors.append(.init(field, "Use a delay between 50 and 5000 milliseconds")) }
+            case "hover-preview-ms":
+                if let delay = value.asIntOrNil, delay == 0 || (150...5000).contains(delay) { config.hoverPreviewMS = delay }
+                else { c.errors.append(.init(field, "Use 0 to disable or a delay of 150–5000 milliseconds")) }
             case "placement":
                 if let placement = value.asStringOrNil.flatMap(WindowDeckConfig.Placement.init(rawValue:)) { config.placement = placement }
                 else { c.errors.append(.init(field, "Expected 'center' or 'right'")) }

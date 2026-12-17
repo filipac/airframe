@@ -26,9 +26,11 @@
   'default-root-container-layout': 'tiles',
   'default-root-container-orientation': 'horizontal',
   'accordion-padding': 8,
-  // Hold ⌥ and drag a title bar into another group. The highlight previews
-  // the new tile or accordion position. Escape cancels before you drop.
-  'option-drag-groups': true,
+
+  // Hold ⌥ and drag inside a tile. Drop on a group to join it, or drag
+  // to a divider or outside edge to make a column. Escape cancels.
+  'option-drag-groups':   true,
+  'option-drag-anywhere': true,  // false keeps app gestures and uses the title bar
   gaps: {
     inner: { horizontal: 8, vertical: 8 },
     outer: { top: 8, right: 8, bottom: 8, left: 8 },
@@ -64,6 +66,7 @@
     trigger:                'option-command',
     'all-windows-trigger':  'control-option',  // 'off' disables the second shortcut
     'hold-ms':              100,
+    'hover-preview-ms':     450,       // Pause over a window to peek. Use 0 for Space only.
     placement:              'center',  // 'right' for a temporary vertical rail
     'all-displays':         false,     // true shows a deck on each display
 

@@ -19,6 +19,7 @@ struct ConfigCommand: Command {
                     desks
                     switcher
                     auto-reload-config
+                    option-drag-anywhere
                     option-drag-groups
                     show-reload-hud
                     startup-workspace
@@ -158,6 +159,7 @@ extension Shell<any Command> {
             "small-width": .scalar(.int(config.centerFocus.smallWidth)),
         ]),
         "startup-workspace": .scalar(.string(config.startupWorkspace ?? "")),
+        "option-drag-anywhere": .scalar(.bool(config.optionDragAnywhere)),
         "option-drag-groups": .scalar(.bool(config.optionDragGroups)),
         "show-reload-hud": .scalar(.bool(config.showReloadHUD)),
         "auto-reload-config": .scalar(.bool(config.autoReloadConfig)),
@@ -172,6 +174,7 @@ extension Shell<any Command> {
             "trigger": .scalar(.string(config.switcher.trigger.rawValue)),
             "all-windows-trigger": .scalar(.string(config.switcher.allWindowsTrigger?.rawValue ?? "off")),
             "hold-ms": .scalar(.int(config.switcher.holdMS)),
+            "hover-preview-ms": .scalar(.int(config.switcher.hoverPreviewMS)),
             "placement": .scalar(.string(config.switcher.placement.rawValue)),
             "scope": .scalar(.string(config.switcher.scope.rawValue)),
             "all-displays": .scalar(.bool(config.switcher.allDisplays)),

@@ -40,6 +40,26 @@ struct AirframeConfigTest {
         #expect(!parseConfig("{'option-drag-groups':'yes'}", json5: true).errors.isEmpty)
     }
 
+    @Test func dragAnywhereAndHoverPreviewsHaveIndependentSettings() {
+        let defaults = parseConfig("{}", json5: true).config
+        #expect(defaults.optionDragAnywhere && defaults.switcher.hoverPreviewMS == 450)
+        #expect(!parseConfig("").config.optionDragAnywhere)
+        let off = parseConfig("{'option-drag-anywhere':false, switcher:{'hover-preview-ms':0}}", json5: true)
+        #expect(off.errors.isEmpty && off.config.optionDragGroups && !off.config.optionDragAnywhere)
+        #expect(off.config.switcher.hoverPreviewMS == 0)
+        let changes = ConfigChanges.describe(from: defaults, to: off.config)
+        #expect(changes.contains("Option-drag anywhere off"))
+        #expect(changes.contains { $0.contains("Hover preview") })
+        #expect(!parseConfig("{'option-drag-anywhere':1}", json5: true).errors.isEmpty)
+        for value in [150, 750, 5000] {
+            let config = parseConfig("{switcher:{'hover-preview-ms':\(value)}}", json5: true)
+            #expect(config.errors.isEmpty && config.config.switcher.hoverPreviewMS == value)
+        }
+        for value in ["true", "-1", "149", "5001", "'50'"] {
+            #expect(!parseConfig("{switcher:{'hover-preview-ms':\(value)}}", json5: true).errors.isEmpty)
+        }
+    }
+
     @Test func terminalCommandCanBeBoundButNeverLaunchesInTests() async {
         let template = parseConfig(airframeConfigTemplate, json5: true)
         let binding = template.config.modes["main"]?.bindings["alt-backtick"]
@@ -72,6 +92,7 @@ struct AirframeConfigTest {
             config-version = 2
             auto-reload-config = true
             option-drag-groups = true
+            option-drag-anywhere = true
             [gaps]
             outer.right = [{ monitor."retina" = 6 }, 40]
             [mode.main.binding]

@@ -61,7 +61,7 @@ struct ConfigCommandTest {
         // The whole listing comes back as one stdout entry separated by newlines.
         // Dict iteration order isn't stable, so sort before asserting.
         let lines = (result.stdout.singleOrNil() ?? "").split(separator: "\n").map(String.init).sorted()
-        assertEquals(lines, [".", "agent-terminal", "auto-reload-config", "center-focus", "desks", "effects", "mode", "mode.main.binding", "mode.service.binding", "option-drag-groups", "show-reload-hud", "startup-workspace", "switcher"])
+        assertEquals(lines, [".", "agent-terminal", "auto-reload-config", "center-focus", "desks", "effects", "mode", "mode.main.binding", "mode.service.binding", "option-drag-anywhere", "option-drag-groups", "show-reload-hud", "startup-workspace", "switcher"])
     }
 
     @Test func testAllKeys() async {
@@ -81,9 +81,9 @@ struct ConfigCommandTest {
                 "center-focus.small-width", "desks", "desks.display", "desks.enabled", "desks.follow-native-spaces",
                 "desks.names", "desks.names.0", "desks.names.1", "effects", "effects.border-width",
                 "effects.duration-ms", "effects.enabled", "effects.focus-color", "effects.motion", "mode",
-                "mode.main", "mode.main.binding", "mode.main.binding.alt-h", "option-drag-groups", "show-reload-hud",
+                "mode.main", "mode.main.binding", "mode.main.binding.alt-h", "option-drag-anywhere", "option-drag-groups", "show-reload-hud",
                 "startup-workspace", "switcher", "switcher.all-displays", "switcher.all-windows-trigger", "switcher.enabled",
-                "switcher.hide-windowless-apps", "switcher.hold-ms",
+                "switcher.hide-windowless-apps", "switcher.hold-ms", "switcher.hover-preview-ms",
                 "switcher.include-running-apps", "switcher.placement", "switcher.scope", "switcher.show-badges", "switcher.trigger",
             ].joined(separator: "\n")],
         )
@@ -125,7 +125,7 @@ struct ConfigCommandTest {
         let result = await parseCommand("config --get . --keys").cmdOrDie.run(.defaultEnv, .emptyStdin)
         assertEquals(result.exitCode.rawValue, 0)
         assertEquals(result.stderr, [])
-        assertEquals(result.stdout, ["agent-terminal\nauto-reload-config\ncenter-focus\ndesks\neffects\nmode\noption-drag-groups\nshow-reload-hud\nstartup-workspace\nswitcher"])
+        assertEquals(result.stdout, ["agent-terminal\nauto-reload-config\ncenter-focus\ndesks\neffects\nmode\noption-drag-anywhere\noption-drag-groups\nshow-reload-hud\nstartup-workspace\nswitcher"])
     }
 
     @Test func testGetRoot_json() async {
@@ -140,6 +140,7 @@ struct ConfigCommandTest {
                 "percent": .scalar(.int(60)), "small-percent": .scalar(.int(90)), "small-width": .scalar(.int(1920)),
             ]),
             "startup-workspace": .scalar(.string("")),
+            "option-drag-anywhere": .scalar(.bool(false)),
             "option-drag-groups": .scalar(.bool(false)),
             "show-reload-hud": .scalar(.bool(true)),
             "desks": .map([
@@ -149,7 +150,7 @@ struct ConfigCommandTest {
             ]),
             "switcher": .map([
                 "all-windows-trigger": .scalar(.string("off")), "show-badges": .scalar(.bool(true)),
-                "enabled": .scalar(.bool(false)), "hold-ms": .scalar(.int(1300)), "trigger": .scalar(.string("option")),
+                "enabled": .scalar(.bool(false)), "hold-ms": .scalar(.int(1300)), "hover-preview-ms": .scalar(.int(450)), "trigger": .scalar(.string("option")),
                 "placement": .scalar(.string("center")), "include-running-apps": .scalar(.bool(true)),
                 "scope": .scalar(.string("workspace")), "all-displays": .scalar(.bool(false)), "hide-windowless-apps": .array([]),
             ]),
@@ -171,7 +172,7 @@ struct ConfigCommandTest {
         config.modes = ["main": Mode(bindings: [:])]
         // --keys converts the map into an array of string-scalar keys, which is then JSON-encoded.
         let expected = JSONEncoder.aeroSpaceDefault.encodeToString(
-            ConfigMapValue.array(["agent-terminal", "auto-reload-config", "center-focus", "desks", "effects", "mode", "option-drag-groups", "show-reload-hud", "startup-workspace", "switcher"]
+            ConfigMapValue.array(["agent-terminal", "auto-reload-config", "center-focus", "desks", "effects", "mode", "option-drag-anywhere", "option-drag-groups", "show-reload-hud", "startup-workspace", "switcher"]
                 .map { .scalar(.string($0)) }),
         )
 

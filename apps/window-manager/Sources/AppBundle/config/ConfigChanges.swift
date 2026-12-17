@@ -65,6 +65,7 @@ enum ConfigChanges {
         setting("Window Deck", deck.placement.rawValue, next.placement.rawValue)
         setting("Window Deck ·", deck.scope.label, next.scope.label)
         toggle("Deck on all displays", deck.allDisplays, next.allDisplays)
+        setting("Hover preview", deck.hoverPreviewMS, next.hoverPreviewMS, " ms")
         toggle("Dock badges", deck.showBadges, next.showBadges)
         toggle("Show running apps", deck.includeRunningApps, next.includeRunningApps)
         if deck.hideWindowlessApps != next.hideWindowlessApps {
@@ -93,6 +94,7 @@ enum ConfigChanges {
             lines.append("Layout normalization changed")
         }
         toggle("Option-drag between groups", old.optionDragGroups, new.optionDragGroups)
+        toggle("Option-drag anywhere", old.optionDragAnywhere, new.optionDragAnywhere)
         toggle("Focus follows mouse", old.focusFollowsMouse.enabled, new.focusFollowsMouse.enabled)
         toggle("Unhide apps", old.automaticallyUnhideMacosHiddenApps, new.automaticallyUnhideMacosHiddenApps)
         if old.startAtLogin != new.startAtLogin || old.airframeLogin != new.airframeLogin { lines.append("Login settings changed") }

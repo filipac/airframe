@@ -154,6 +154,7 @@ private let configParser: [String: any ParserProtocol<Config>] = [
     "automatically-unhide-macos-hidden-apps": Parser(\.automaticallyUnhideMacosHiddenApps, parseBool),
     "accordion-padding": Parser(\.accordionPadding, parseInt),
     "option-drag-groups": Parser(\.optionDragGroups, parseBool),
+    "option-drag-anywhere": Parser(\.optionDragAnywhere, parseBool),
     persistentWorkspacesKey: Parser(\.persistentWorkspaces, parsePersistentWorkspaces),
     "exec-on-workspace-change": Parser(\.execOnWorkspaceChange, parseArrayOfStrings),
     "exec": Parser(\.execConfig, parseExecConfig),
@@ -280,6 +281,7 @@ struct ParseConfigResult {
     var defaults = Config()
     defaults.autoReloadConfig = json5
     defaults.optionDragGroups = json5
+    defaults.optionDragAnywhere = json5
     var config = rawTable.parseTable(defaults, configParser, .emptyRoot, &c, allowEmpty: true)
     config.configVersion = configVersion
 

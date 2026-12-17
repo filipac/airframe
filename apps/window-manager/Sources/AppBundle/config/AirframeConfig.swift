@@ -51,6 +51,7 @@ private struct ConfigReport: Encodable {
         let allWindowsTrigger: String
         let showBadges: Bool
         let holdMS: Int
+        let hoverPreviewMS: Int
         let placement: String
         let scope: String
         let hideWindowlessApps: [String]
@@ -62,7 +63,7 @@ private struct ConfigReport: Encodable {
     }
     let switcher: Switcher
     let effects: Effects
-    let autoReload, reloadHUD, optionDragGroups: Bool
+    let autoReload, reloadHUD, optionDragGroups, optionDragAnywhere: Bool
     let deskNames: [String]
     let agentTerminal: [String: Int]
     let centerFocus: [String: Int]
@@ -86,12 +87,13 @@ func checkConfiguration() -> Never {
             switcher: .init(enabled: effective.switcher.enabled, trigger: effective.switcher.trigger.rawValue,
                             allWindowsTrigger: effective.switcher.allWindowsTrigger?.rawValue ?? "off",
                             showBadges: effective.switcher.showBadges,
-                            holdMS: effective.switcher.holdMS, placement: effective.switcher.placement.rawValue,
+                            holdMS: effective.switcher.holdMS, hoverPreviewMS: effective.switcher.hoverPreviewMS,
+                            placement: effective.switcher.placement.rawValue,
                             scope: effective.switcher.scope.rawValue,
                             hideWindowlessApps: effective.switcher.hideWindowlessApps),
             effects: .init(enabled: effective.effects.enabled, motion: effective.effects.motion.rawValue, durationMS: effective.effects.durationMS),
             autoReload: effective.autoReloadConfig, reloadHUD: effective.showReloadHUD,
-            optionDragGroups: effective.optionDragGroups,
+            optionDragGroups: effective.optionDragGroups, optionDragAnywhere: effective.optionDragAnywhere,
             deskNames: effective.desks.enabled ? effective.desks.names : [],
             agentTerminal: ["width-percent": effective.agentTerminal.widthPercent,
                             "height-percent": effective.agentTerminal.heightPercent,
@@ -127,6 +129,7 @@ func checkConfiguration() -> Never {
     if deck.enabled {
         print("Window Deck · hold \(deck.trigger.label) \(deck.holdMS) ms · \(deck.placement.rawValue) · \(deck.scope.label)")
         if let all = deck.allWindowsTrigger { print("  All Windows · hold \(all.label) \(deck.holdMS) ms") }
+        print("  Hover preview · \(deck.hoverPreviewMS == 0 ? "off" : "\(deck.hoverPreviewMS) ms")")
         print("  Dock badges · \(deck.showBadges ? "on" : "off")")
     }
     for mode in effective.modes.keys.sorted() {
