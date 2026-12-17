@@ -215,7 +215,7 @@ final class MacApp: AbstractApp {
             if policy == .verify, let actual = try AppBundle::getAxRect(window: window, job: job),
                request.matches(actual) { return }
             try disableAnimations(app: axApp.threadGuarded, job) {
-                try setFrame(window, topLeft, size, job, recoverRightEdge: policy == .write, afterDrop: afterDrop)
+                try setFrame(window, topLeft, size, job, recoverDisplayEdge: policy == .write, afterDrop: afterDrop)
             }
         }
     }
@@ -592,13 +592,21 @@ struct FrameRequest: Sendable {
         if afterDrop {
             guard dx >= 1 || dy >= 1 else { return nil }
         } else {
-            // Keep the conservative right-edge correction for normal resizes.
-            guard (1...32).contains(dx), abs(dy) < 1 else { return nil }
+            // AppKit sometimes accepts the new origin but keeps the old
+            // size when adding a tab bar pushes the resize handle below
+            // the display. Retry only small, single-axis overruns.
+            guard ((1...32).contains(dx) && abs(dy) < 1) ||
+                  ((1...64).contains(dy) && abs(dx) < 1) else { return nil }
         }
         let frame = CGRect(origin: origin.asCGPoint, size: target)
         guard let display = displayAt(CGPoint(x: frame.midX, y: frame.midY)),
               display.contains(frame) else { return nil }
         if !afterDrop {
+            if dy >= 1 {
+                guard origin.y + actual.height > display.maxY else { return nil }
+                let shifted = Point(x: origin.x, y: origin.y - ceil(dy) - 2)
+                return shifted.y >= display.minY ? shifted : nil
+            }
             guard origin.x + actual.width > display.maxX else { return nil }
             let shifted = Point(x: origin.x - ceil(dx) - 2, y: origin.y)
             return shifted.x >= display.minX ? shifted : nil
@@ -683,7 +691,7 @@ private func displayBounds(at point: CGPoint) -> CGRect? {
 
 private func setFrame(
     _ window: AXUIElement, _ topLeft: Point?, _ size: CGSize?, _ job: RunLoopJob,
-    final: Bool = true, recoverRightEdge: Bool = false, afterDrop: Bool = false,
+    final: Bool = true, recoverDisplayEdge: Bool = false, afterDrop: Bool = false,
 ) throws {
     // Set size and then the position. The order is important https://github.com/nikitabobko/AeroSpace/issues/143
     //                                                        https://github.com/nikitabobko/AeroSpace/issues/335
@@ -696,7 +704,7 @@ private func setFrame(
     // Only read back the final write. Never repeatedly fight an application's
     // minimum size or interrupt a subsequent move with a delayed retry.
     guard let actual = window.get(Ax.sizeAttr) else { return }
-    if (recoverRightEdge || afterDrop),
+    if (recoverDisplayEdge || afterDrop),
        let inside = FrameRequest.settlingOrigin(at: topLeft, actual: actual, target: size,
                                                 afterDrop: afterDrop, displayAt: displayBounds),
        window.get(Ax.topLeftCornerAttr) == topLeft {

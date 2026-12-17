@@ -187,5 +187,17 @@ struct AirframeEffectsTest {
         #expect(settings.frame(available: laptop, displayWidth: 1920, builtIn: false).width == 1710)
         #expect(settings.frame(available: laptop, displayWidth: 1921, builtIn: false).width == 1140)
     }
-}
 
+    @Test func addingTabBarCanRecoverARefusedHeightAtBottomOfDisplay() {
+        let target = CGSize(width: 1893, height: 2080)
+        let actual = CGSize(width: target.width, height: 2114)
+        for screen in [CGRect(x: 0, y: 0, width: 3840, height: 2160),
+                       CGRect(x: -3840, y: -640, width: 3840, height: 2160)] {
+            let origin = Point(x: screen.minX + 8, y: screen.minY + 72)
+            let inside = FrameRequest.settlingOrigin(at: origin, actual: actual, target: target) { _ in screen }
+            #expect(inside == Point(x: origin.x, y: origin.y - 36))
+            let interior = Point(x: origin.x, y: screen.minY + 38)
+            #expect(FrameRequest.settlingOrigin(at: interior, actual: actual, target: target, displayAt: { _ in screen }) == nil)
+        }
+    }
+}
