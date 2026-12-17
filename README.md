@@ -4,7 +4,7 @@ A Swift window manager for macOS, built on [AeroSpace](https://github.com/nikita
 
 [Run the trial](#run-the-trial) · [Shortcuts](#shortcuts) · [Window Deck](#window-deck) · [Agent Terminal](#agent-terminal) · [Move a layout](#move-a-layout) · [Desks and Spaces](#desks-and-spaces) · [Configuration](#configuration) · [MCP](apps/mcp-server/README.md) · [Next iteration](#next-iteration)
 
-![Window Deck showing windows, group and workspace labels, and the button to review windowless apps](docs/window-deck.png)
+![Window Deck showing Dock badges, group and workspace labels, and the button to review windowless apps](docs/window-deck.png)
 
 ## Run the trial
 
@@ -36,15 +36,20 @@ In the [example profile](apps/window-manager/docs/config-examples/airframe.json5
 | **⌥ Return** | Open the companion for workspaces, desks and groups. |
 | **⌥ ⇧ Return** | Find Helium and Ardia tabs. macOS may request Automation access for each browser. |
 | **⌥ + backtick** | Toggle Agent Terminal. Hiding it keeps your shells running. |
-| **Hold ⌥ ⌘** | Show Window Deck. Select with arrows or Tab, then release either modifier. Escape cancels. |
+| **Hold ⌥ ⌘** | Open Window Deck on the current workspace and desk. |
+| **Hold ⌃ ⌥** | Open All Windows across workspaces and known desks. |
 
 **Center Focus** uses 60% of the usable width and height on large external displays, and 90% on a built-in display or one up to 1920 logical points wide. The original tile, floating frame or zoomed group remains available when you exit.
 
 ## Window Deck
 
-Hold **⌥ ⌘** to see windows in the focused workspace on the active desk. Press **A** or click **All Windows** to include other workspaces and known windows on other desks. Press **A** again to narrow the list. Each new invocation uses `switcher.scope`, which defaults to `'workspace'`. Use `'all'` to start with the expanded list.
+Hold **⌥ ⌘** for the focused workspace or **⌃ ⌥** for all workspaces and known windows on other desks. Press **A** to switch views. Select with arrows or Tab and release either modifier to switch. Escape cancels. A quick shortcut like **⌃ ⌥ Space** still runs its usual command.
+
+The primary hold opens `switcher.scope`, which defaults to `'workspace'`. The second hold always opens All Windows and uses the same `'hold-ms'` delay. Add `'all-windows-trigger': 'control-option'` to an older config to enable it. Set it to `'off'` or remove the key to keep Control–Option free.
 
 The deck reserves no screen space. Its default delay is 100 ms. Set `switcher.placement` to `'right'` for a temporary rail or enable `'all-displays'` to show it everywhere.
+
+**Dock badges** appear on the app icon in either view and in the quit review. Each window of an app shares its count, dot or text. Hover over the row to read a longer label. Airframe reads the app’s Dock label when the deck opens and once a second while visible. Apps without an accessible Dock label show no badge. No notification messages are read. Set `'show-badges': false` to turn this off.
 
 With `'include-running-apps'` enabled, selecting an app without a window asks macOS to reopen it. The app decides which window to create. **Quit Windowless Apps** opens a review list before requesting a normal quit. Airframe rechecks each candidate and skips apps with hidden or minimized windows, uncertain window state, or changed process identity. To exclude a background app from both lists, add its exact name or bundle ID to `'hide-windowless-apps'`. Its open windows still appear.
 
@@ -115,8 +120,12 @@ Airframe prefers `~/.config/airframe/airframe.json5` (or `$XDG_CONFIG_HOME/airfr
   'show-reload-hud': true,
   effects: { enabled: true, motion: 'spring', 'duration-ms': 220 },
   switcher: {
-    enabled: true, trigger: 'option-command', 'hold-ms': 100,
+    enabled: true,
+    trigger: 'option-command',
+    'all-windows-trigger': 'control-option',
+    'hold-ms': 100,
     scope: 'workspace',
+    'show-badges': true,
     'hide-windowless-apps': ['24 Hour Wallpaper'],
   },
   'agent-terminal': { 'width-percent': 64, 'height-percent': 65, 'duration-ms': 160 },
@@ -152,7 +161,4 @@ The [design study](DESIGN.md) and [interactive Group Zoom prototype](group-zoom.
 
 ## Next iteration
 
-Ideas to try after testing this build.
-
-- **Unread badges in Window Deck.** Show an app’s current Dock badge next to its icon, as in Contexts. Keep numeric counts, dots and text distinct. Clear the badge when the app clears it, and leave the icon alone when no badge is available.
-- **Option-drag between groups.** Hold ⌥ while dragging a window to another group. Highlight the destination and preview where the window will land. For example, drag one browser out of a vertical accordion and into a horizontal tile group with the editor. The browser joins the destination’s layout. The remaining windows keep their source layout. Dropping outside a valid group or pressing Escape leaves both groups unchanged.
+**Option-drag between groups.** Hold ⌥ while dragging a window to another group. Highlight the destination and preview where the window will land. For example, drag one browser out of a vertical accordion and into a horizontal tile group with the editor. The browser joins the destination’s layout. The remaining windows keep their source layout. Dropping outside a valid group or pressing Escape leaves both groups unchanged.
