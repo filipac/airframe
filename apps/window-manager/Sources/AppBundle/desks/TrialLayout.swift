@@ -49,6 +49,8 @@ struct TrialLayout: Codable, Sendable {
         var movingWindow: UInt64?
         var pinFocusOverride: Bool?
         var configuredPinFocus: Bool?
+        var options: ScrollingOptions?
+        var defaults: ScrollingOptions?
     }
 
     struct Node: Codable, Sendable {
@@ -160,7 +162,8 @@ extension TrialLayout.Desk {
                                                  pinOriginalWidth: view.pin?.branch.scrollingFraction,
                                                  movingWindow: view.focusedWindow?.windowId.rawId,
                                                  pinFocusOverride: workspace.pinFocusOverride,
-                                                 configuredPinFocus: workspace.configuredPinFocus)
+                                                 configuredPinFocus: workspace.configuredPinFocus,
+                                                 options: workspace.scrollingOverrides, defaults: config.desks.scrolling)
             }
             for window in workspace.allInhabitedLeafWindowsRecursive {
                 if window.noOuterGapsInFullscreen { fullscreenWithoutGaps.append(window.windowId.rawId) }

@@ -24,6 +24,13 @@ public struct ColumnCmdArgs: CmdArgs {
         case popLeft = "pop-left"
         case popRight = "pop-right"
         case center
+        case centerOnce = "center-once"
+        case centerOverflow = "center-overflow"
+        case fixedWidths = "fixed-widths"
+        case focusBorder = "focus-border"
+        case dimInactive = "dim-inactive"
+        case icons
+        case resetOptions = "reset-options"
         case fullWidth = "full-width"
         case cycleWidth = "cycle-width"
         case resetWidth = "reset-width"

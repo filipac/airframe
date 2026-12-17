@@ -112,6 +112,24 @@ open class TreeNode: Equatable, AeroAny {
         return BindingData(parent: _parent, adaptiveWeight: adaptiveWeight, index: index)
     }
 
+    /// Reorder a projection of siblings without disturbing hidden or pinned
+    /// slots. No node changes parent, weight, or its internal focus history.
+    @MainActor
+    func moveChild(in ordered: [TreeNode], from: Int, to: Int) -> Bool {
+        guard ordered.indices.contains(from), ordered.indices.contains(to) else { return false }
+        var slots: [Int] = []
+        for i in _children.indices where slots.count < ordered.count && _children[i] === ordered[slots.count] {
+            slots.append(i)
+        }
+        guard slots.count == ordered.count else { return false }
+        let step = from < to ? 1 : -1
+        for i in stride(from: from, to: to, by: step) {
+            _children[slots[i]] = ordered[i + step]
+        }
+        _children[slots[to]] = ordered[from]
+        return true
+    }
+
     func markAsMostRecentChild() {
         guard let _parent else { return }
         _parent._mruChildren.pushOrRaise(self)

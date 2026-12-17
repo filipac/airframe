@@ -76,7 +76,26 @@ struct ColumnCommand: Command {
                 if workspace.scrollingFullWidthColumn === column { workspace.scrollingFullWidthColumn = nil }
             case .unpin:
                 workspace.scrollingPin = nil
+            case .icons:
+                workspace.scrollingOverrides.icons = !workspace.showColumnIcons
+            case .focusBorder:
+                workspace.scrollingOverrides.focusBorder = !workspace.showFocusBorder
+            case .dimInactive:
+                let amount = config.desks.scrolling.dim ?? 0
+                workspace.scrollingOverrides.dim = workspace.dimPercent > 0 ? 0 : (amount > 0 ? amount : 22)
+            case .fixedWidths:
+                workspace.scrollingOverrides.fixedWidths = !workspace.fixedColumnWidths
+            case .resetOptions:
+                workspace.resetScrollingOptions()
+            case .centerOnce:
+                guard !isPinned else { return .fail(io.err("Choose a moving column to center.")) }
+                workspace.scrollingCenterOnce = column
+                if workspace.scrollingFullWidthColumn === column { workspace.scrollingFullWidthColumn = nil }
+            case .centerOverflow:
+                workspace.scrollingCenterOnce = nil
+                workspace.scrollingOverrides.center = workspace.columnCenter == .overflow ? .never : .overflow
             case .center:
+                workspace.scrollingCenterOnce = nil
                 workspace.scrollingCentered.toggle()
                 if workspace.scrollingFullWidthColumn === column { workspace.scrollingFullWidthColumn = nil }
             case .fullWidth:
@@ -85,9 +104,9 @@ struct ColumnCommand: Command {
                 workspace.scrollingFullWidthColumn = workspace.scrollingFullWidthColumn === column ? nil : column
             case .cycleWidth, .resetWidth:
                 if workspace.scrollingFullWidthColumn === column { workspace.scrollingFullWidthColumn = nil }
-                let steps = [1.0 / 3, 0.5, 2.0 / 3]
+                let steps = config.desks.widthPresets.map(ScrollingOptions.fraction).filter { !isPinned || $0 <= 2.0 / 3 }
                 func next(_ width: Double) -> Double? {
-                    action == .resetWidth ? nil : steps.first { $0 > width + 0.0001 } ?? steps[0]
+                    action == .resetWidth ? nil : steps.first { $0 > width + 0.0001 } ?? steps.first
                 }
                 if let index {
                     column.scrollingFraction = next(viewport.preferredWidths[index])

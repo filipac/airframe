@@ -4,6 +4,7 @@ import Common
 enum ScrollingIndicatorAction: Equatable, Sendable {
     case step(Int)
     case select(Int)
+    case reorder(from: Int, to: Int)
 }
 
 struct ScrollingIndicatorState: Equatable, Sendable {
@@ -11,6 +12,14 @@ struct ScrollingIndicatorState: Equatable, Sendable {
     let visible: Int
     let total: Int
     let focused: Int
+    // Even if the visible range stays unchanged, never apply a press to a new
+    // strip occupying this display or to a different arrangement of columns.
+    var owner: ObjectIdentifier?
+    var members: [UInt64] = []
+    var stacks: [[UInt64]] = []
+    var icons = false
+
+    var shouldShow: Bool { overflows || (icons && total > 1 && visible == total && first == 0 && (0..<total).contains(focused)) }
 
     var overflows: Bool {
         visible > 0 && total > visible && first >= 0 && first <= total - visible &&
@@ -21,12 +30,14 @@ struct ScrollingIndicatorState: Equatable, Sendable {
     var positions: String { visible == 1 ? "\(first + 1)" : "\(first + 1)–\(first + visible)" }
 
     func allows(_ action: ScrollingIndicatorAction) -> Bool {
-        guard overflows else { return false }
+        guard shouldShow else { return false }
         switch action {
             case .step(-1): return first > 0
             case .step(1): return first + visible < total
             case .step: return false
             case .select(let index): return (0..<total).contains(index)
+            case .reorder(let from, let to):
+                return from != to && (0..<total).contains(from) && (0..<total).contains(to)
         }
     }
 }
@@ -40,17 +51,20 @@ struct ScrollingIndicatorLayout: Equatable, Sendable {
     let state: ScrollingIndicatorState
     let frame: CGRect
     let marks: Range<Int>
+    private var pitch: CGFloat { state.icons ? 40 : Self.spacing }
 
     init?(_ state: ScrollingIndicatorState, in visible: CGRect) {
-        guard state.overflows, !visible.isEmpty, !visible.isInfinite, !visible.isNull,
+        let height: CGFloat = state.icons ? 44 : Self.height
+        guard state.shouldShow, !visible.isEmpty, !visible.isInfinite, !visible.isNull,
               visible.minX.isFinite, visible.minY.isFinite, visible.maxX.isFinite, visible.maxY.isFinite,
-              visible.height >= Self.height + 16 else { return nil }
+              visible.height >= height + 16 else { return nil }
         // Reserve a stable label width, so changing from 9 to 10 never
         // shifts an arrow out from under a pointer during repeated clicks.
         let digits = CGFloat(String(state.total).count)
         let controls = 122 + (digits - 1) * 22
-        let space = min(360, visible.width - 16) - controls
-        let count = min(Self.maxMarks, state.total, Int(space / Self.spacing))
+        let pitch: CGFloat = state.icons ? 40 : Self.spacing
+        let space = min(state.icons ? 660 : 360, visible.width - 16) - controls
+        let count = min(Self.maxMarks, state.total, Int(space / pitch))
         guard count >= min(3, state.total) else { return nil }
         let center = state.first + state.visible / 2
         var start = min(state.total - count, max(0, center - count / 2))
@@ -58,26 +72,43 @@ struct ScrollingIndicatorLayout: Equatable, Sendable {
             start = min(state.focused, max(start, state.focused - count + 1))
         }
         marks = start..<(start + count)
-        let width = controls + CGFloat(count) * Self.spacing
+        let width = controls + CGFloat(count) * pitch
         frame = CGRect(x: (visible.midX - width / 2).rounded(), y: (visible.minY + 8).rounded(),
-                       width: width, height: Self.height)
+                       width: width, height: height)
         self.state = state
     }
 
     var bounds: CGRect { CGRect(origin: .zero, size: frame.size) }
-    var dividerX: CGFloat { 36 + CGFloat(marks.count) * Self.spacing }
+    var dividerX: CGFloat { 36 + CGFloat(marks.count) * pitch }
     var label: CGRect {
-        CGRect(x: dividerX, y: 0, width: frame.width - dividerX - 30, height: Self.height)
+        CGRect(x: dividerX, y: 0, width: frame.width - dividerX - 30, height: frame.height)
     }
 
     func target(_ action: ScrollingIndicatorAction) -> CGRect {
         switch action {
             case .step(let direction):
-                return CGRect(x: direction < 0 ? 2 : frame.width - 30, y: 2, width: 28, height: Self.height - 4)
-            case .select(let index):
-                return CGRect(x: 30 + CGFloat(index - marks.lowerBound) * Self.spacing, y: 2,
-                              width: Self.spacing, height: Self.height - 4)
+                return CGRect(x: direction < 0 ? 2 : frame.width - 30, y: 2, width: 28, height: frame.height - 4)
+            case .select(let index), .reorder(_, let index):
+                return CGRect(x: 30 + CGFloat(index - marks.lowerBound) * pitch, y: 2,
+                              width: pitch, height: frame.height - 4)
         }
+    }
+}
+
+/// A short click focuses a column. Crossing the drag threshold can only
+/// reorder, and releasing off the bar cancels without changing focus.
+struct IndicatorPress {
+    let layout: ScrollingIndicatorLayout
+    let index: Int
+    let point: CGPoint
+    private(set) var moved = false
+
+    mutating func command(at location: CGPoint, in current: ScrollingIndicatorLayout?) -> ScrollingIndicatorAction? {
+        guard layout == current, layout.marks.contains(index) else { return nil }
+        if abs(location.x - point.x) >= 4 || abs(location.y - point.y) >= 4 { moved = true }
+        guard let to = layout.marks.first(where: { layout.target(.select($0)).contains(location) }) else { return nil }
+        if !moved { return to == index ? .select(index) : nil }
+        return to == index ? nil : .reorder(from: index, to: to)
     }
 }
 
@@ -152,7 +183,7 @@ final class ScrollingIndicator {
         var keeping = Set<Int>()
         if !DeskActions.restoringNativeSpace {
             for edge in viewport.geometry.edges {
-                guard let window = viewport.destination(.select(edge.index)) as? MacWindow,
+                guard let window = viewport.columns[edge.index].mostRecentLiveTilingWindow as? MacWindow,
                       window.isHiddenInCorner, DeskActions.canRestore(window) else { continue }
                 let rect = edge.frame.alignedForAccessibility.appKitFrame(primaryHeight: mainMonitorInfo.height)
                 let clipped = rect.intersection(visible)
@@ -160,7 +191,7 @@ final class ScrollingIndicator {
                 keeping.insert(edge.index)
                 let preview = previews[edge.index] ?? ScrollingEdgePreview()
                 previews[edge.index] = preview
-                let count = viewport.columns[edge.index].allInhabitedLeafWindowsRecursive.count
+                let count = max(1, state.stacks[edge.index].count)
                 preview.update(edge, in: workspace, window: window, frame: clipped, count: count) {
                     action(.select(edge.index))
                 }
@@ -173,8 +204,9 @@ final class ScrollingIndicator {
         let panel = panel ?? ScrollingIndicatorPanel(input: input)
         self.panel = panel
         if changed {
+            panel.contentView?.layer?.cornerRadius = layout.frame.height / 2
             if panel.frame != layout.frame { panel.setFrame(layout.frame, display: false) }
-            panel.bar.update(layout)
+            panel.bar.update(layout, viewport: viewport)
         }
         if !panel.isVisible || !panel.isOnActiveSpace { panel.orderFrontRegardless() }
     }
@@ -223,9 +255,12 @@ private final class ScrollingIndicatorPanel: NSPanel {
 }
 
 @MainActor
-private final class ScrollingIndicatorBar: NSView {
+final class ScrollingIndicatorBar: NSView {
     let input: ScrollingIndicatorInput
     private var buttons: [ColumnButton] = []
+    var destination: Int? {
+        didSet { if destination != oldValue { needsDisplay = true } }
+    }
 
     init(input: ScrollingIndicatorInput) {
         self.input = input
@@ -239,8 +274,10 @@ private final class ScrollingIndicatorBar: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    func update(_ layout: ScrollingIndicatorLayout) {
+    func update(_ layout: ScrollingIndicatorLayout, viewport: ScrollingViewport,
+                iconFor: (Window) -> NSImage? = { ($0 as? MacWindow)?.macApp.nsApp.icon }) {
         let state = layout.state
+        destination = nil
         frame = layout.bounds
         setAccessibilityLabel("Columns \(state.positions) of \(state.total)")
         let actions: [ScrollingIndicatorAction] = [.step(-1)] + layout.marks.map { .select($0) } + [.step(1)]
@@ -253,18 +290,30 @@ private final class ScrollingIndicatorBar: NSView {
             addSubview(button)
         }
         for (button, action) in zip(buttons, actions) {
+            button.cancelTracking()
             button.command = action
             button.isEnabled = state.allows(action)
             button.frame = layout.target(action)
+            button.images = []
             let label: String
             switch action {
                 case .step(let direction): label = direction < 0 ? "Scroll left one column" : "Scroll right one column"
-                case .select(let index):
+                case .select(let index), .reorder(_, let index):
                     let suffix = index == state.focused ? ", focused" : state.range.contains(index) ? ", visible" : ""
-                    label = "Column \(index + 1) of \(state.total)\(suffix)"
+                    let column = viewport.columns[index]
+                    let windows = column.allInhabitedLeafWindowsRecursive
+                    let apps = windows.compactMap { $0.app.name }
+                    let summary = apps.isEmpty ? "" : " · " + apps.joined(separator: ", ")
+                    label = "Column \(index + 1) of \(state.total)\(suffix)\(summary)"
+                    if state.icons {
+                        let recent = column.mostRecentLiveTilingWindow
+                        let others = windows.filter { $0 !== recent }.prefix(1)
+                        button.images = (Array(others) + [recent].compactMap { $0 }).compactMap(iconFor)
+                    }
             }
             button.setAccessibilityLabel(label)
-            button.toolTip = label
+            if case .select = action { button.toolTip = label + ". Drag onto another column to move it." }
+            else { button.toolTip = label }
         }
         needsDisplay = true
     }
@@ -282,7 +331,17 @@ private final class ScrollingIndicatorBar: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        input.layout?.draw(opaque: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
+        guard let layout = input.layout else { return }
+        layout.draw(opaque: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
+        if let destination {
+            let frame = layout.target(.select(destination)).insetBy(dx: 0.5, dy: 1.5)
+            let path = NSBezierPath(roundedRect: frame, xRadius: 7, yRadius: 7)
+            NSColor.white.withAlphaComponent(0.20).setFill()
+            path.fill()
+            NSColor.white.withAlphaComponent(0.88).setStroke()
+            path.lineWidth = 1.5
+            path.stroke()
+        }
     }
 }
 
@@ -291,6 +350,37 @@ private final class ScrollingIndicatorBar: NSView {
 private final class ColumnButton: NSButton {
     var command: ScrollingIndicatorAction = .step(1)
     private weak var bar: ScrollingIndicatorBar?
+    private var press: IndicatorPress?
+    var images: [NSImage] = [] { didSet { needsDisplay = true } }
+
+    func cancelTracking() {
+        press = nil
+        isHighlighted = false
+        bar?.destination = nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard case .select(let index) = command else { super.mouseDown(with: event); return }
+        guard isEnabled, let bar, let layout = bar.input.layout else { return }
+        press = IndicatorPress(layout: layout, index: index, point: bar.convert(event.locationInWindow, from: nil))
+        isHighlighted = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let bar, press != nil else { return }
+        let location = bar.convert(event.locationInWindow, from: nil)
+        if case .reorder(_, let to) = press?.command(at: location, in: bar.input.layout) {
+            bar.destination = to
+        } else { bar.destination = nil }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let bar, var press else { return }
+        cancelTracking()
+        let location = bar.convert(event.locationInWindow, from: nil)
+        if let action = press.command(at: location, in: bar.input.layout) { bar.input.perform(action) }
+    }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func scrollWheel(with event: NSEvent) { bar?.scrollWheel(with: event) }
 
@@ -312,6 +402,25 @@ private final class ColumnButton: NSButton {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        if case .select(let index) = command, let state = bar?.input.layout?.state, state.icons {
+            let opacity: CGFloat = state.range.contains(index) ? 1 : 0.53
+            if images.isEmpty {
+                let number = NSAttributedString(string: String(index + 1), attributes: [
+                    .foregroundColor: NSColor.white.withAlphaComponent(opacity),
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
+                ])
+                let size = number.size()
+                number.draw(at: CGPoint(x: floor(bounds.midX - size.width / 2), y: floor(bounds.midY - size.height / 2)))
+            }
+            for (i, image) in images.enumerated() {
+                let offset = images.count > 1 ? CGFloat(i == 0 ? -4 : 4) : 0
+                let side: CGFloat = images.count > 1 ? 24 : 28
+                let rect = CGRect(x: bounds.midX + offset - side / 2, y: bounds.midY + offset / 2 - side / 2,
+                                  width: side, height: side)
+                image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: opacity,
+                           respectFlipped: true, hints: nil)
+            }
+        }
         guard cell?.isHighlighted == true else { return }
         let side = min(bounds.width, bounds.height) - 2
         let highlight = CGRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
@@ -352,7 +461,14 @@ extension ScrollingIndicatorLayout {
             mint.withAlphaComponent(0.15).setFill()
             NSBezierPath(roundedRect: track, xRadius: 9, yRadius: 9).fill()
         }
-        for i in marks {
+        if state.icons, marks.contains(state.focused) {
+            let frame = target(.select(state.focused)).insetBy(dx: 2, dy: 2)
+            mint.withAlphaComponent(0.95).setStroke()
+            let active = NSBezierPath(roundedRect: frame, xRadius: 10, yRadius: 10)
+            active.lineWidth = 1.5
+            active.stroke()
+        }
+        for i in marks where !state.icons {
             let focused = i == state.focused
             let visible = state.range.contains(i)
             let cut = i == marks.first && i != 0 || i == marks.last && i != state.total - 1

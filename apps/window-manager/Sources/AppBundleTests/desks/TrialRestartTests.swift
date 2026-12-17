@@ -239,11 +239,13 @@ struct TrialRestartTests {
         let editor = TestWindow.new(id: 3, parent: root)
         group.scrollingTabs = true
         workspace.pinFocusOverride = true
+        workspace.scrollingOverrides = .init(center: .overflow, fixedWidths: true, icons: true, focusBorder: true, dim: 29)
         #expect(first.focusWindow() && editor.focusWindow())
         _ = workspace.prepareScrollingViewport()
         let saved = try capture().desks[0]
         reset()
         config.desks.focusPinned = false
+        config.desks.scrolling.dim = 42
         DeskActions.configure()
         let next = globalFocus.workspace.rootTilingContainer
         let a = TestWindow.new(id: 31, parent: next)
@@ -255,5 +257,7 @@ struct TrialRestartTests {
         let tabs = try #require(restored.scrollingViewport?.tabs.first)
         #expect(tabs.selected === a && tabs.windows == [a, b])
         #expect(!restored.focusPinned && restored.pinFocusOverride == nil)
+        #expect(restored.columnCenter == .overflow && restored.fixedColumnWidths && restored.showColumnIcons)
+        #expect(restored.showFocusBorder && restored.dimPercent == 42 && restored.scrollingOverrides.dim == nil)
     }
 }

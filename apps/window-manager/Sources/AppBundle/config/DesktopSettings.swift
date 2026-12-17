@@ -91,6 +91,8 @@ struct DesksConfig: Equatable, Sendable {
     var optionScroll = true
     var invertOptionScroll = false
     var focusPinned = true
+    var scrolling = ScrollingOptions()
+    var widthPresets = [25, 33, 50, 67, 75]
     var screenModes: [String: DeskScreenModes] = [:]
 }
 
@@ -177,6 +179,8 @@ func parseDesks(_ raw: OrderedJson, _ c: inout ConfigParserContext) -> DesksConf
             case "display":
                 if let display = value.asStringOrNil, !display.isEmpty { config.display = display }
                 else { c.errors.append(.init(field, "Use 'main' or a display name")) }
+            case "scrolling":
+                parseScrollingOptions(value, at: field, into: &config, context: &c)
             case "screen-modes":
                 config.screenModes = parseScreenModes(value, at: field, context: &c)
             case "focus-pinned":

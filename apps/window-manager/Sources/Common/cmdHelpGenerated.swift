@@ -18,7 +18,8 @@ let close_help_generated = """
     USAGE: close [-h|--help] [--quit-if-last-window] [--window-id <window-id>]
     """
 let column_help_generated = """
-    USAGE: column [-h|--help] (center|full-width|cycle-width|reset-width|pin-left|pin-right|unpin) [--window-id <window-id>]
+    USAGE: column [-h|--help] (center|center-once|center-overflow|full-width|cycle-width|reset-width|pin-left|pin-right|unpin) [--window-id <window-id>]
+       OR: column (icons|fixed-widths|focus-border|dim-inactive|reset-options) [--window-id <window-id>]
        OR: column focus-pinned (include|skip|config) [--window-id <window-id>]
        OR: column (focus|move) (first|last|left|right|<number>) [--window-id <window-id>]
        OR: column (stack-left|stack-right|tab-left|tab-right|tabs|pop-left|pop-right|balance) [--window-id <window-id>]

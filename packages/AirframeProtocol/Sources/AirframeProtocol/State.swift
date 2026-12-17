@@ -65,6 +65,22 @@ public struct DesktopSnapshot: Codable, Equatable, Sendable {
         }
     }
 
+    public struct ColumnStyle: Codable, Equatable, Sendable {
+        public let center: String
+        public let fixedWidths: Bool
+        public let icons: Bool
+        public let focusBorder: Bool
+        public let dim: Int
+
+        public init(center: String, fixedWidths: Bool, icons: Bool, focusBorder: Bool, dim: Int) {
+            self.center = center
+            self.fixedWidths = fixedWidths
+            self.icons = icons
+            self.focusBorder = focusBorder
+            self.dim = dim
+        }
+    }
+
     /// Optional so a newer Companion can still read older managers.
     public struct ColumnControls: Codable, Equatable, Sendable {
         public let focusPinned: Bool
@@ -72,8 +88,11 @@ public struct DesktopSnapshot: Codable, Equatable, Sendable {
         public let tabbed: Bool
         public let stackSize: Int
         public let canBalance: Bool
+        public let style: ColumnStyle?
 
-        public init(focusPinned: Bool, followsConfig: Bool, tabbed: Bool, stackSize: Int, canBalance: Bool) {
+        public init(focusPinned: Bool, followsConfig: Bool, tabbed: Bool, stackSize: Int, canBalance: Bool,
+                    style: ColumnStyle? = nil) {
+            self.style = style
             self.focusPinned = focusPinned
             self.followsConfig = followsConfig
             self.tabbed = tabbed

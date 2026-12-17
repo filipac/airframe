@@ -37,7 +37,7 @@ struct ScrollingPinnedFrame {
     init?(_ workspace: Workspace, root: TilingContainer, columns: [TreeNode], capacity: Int, bounds: Rect, gap: CGFloat) {
         guard let pin = workspace.scrollingPin, capacity > 1, columns.count > 1,
               let branch = pin.resolve(in: columns, root: root) else { return nil }
-        let auto = 1.0 / Double(min(columns.count, capacity))
+        let auto = 1.0 / Double(workspace.fixedColumnWidths ? capacity : min(columns.count, capacity))
         let scale = bounds.width + gap
         // Leave at least a third of the screen and 320 points for a moving
         // column. On a tiny display suspend the pin without losing its side.

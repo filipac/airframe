@@ -122,6 +122,19 @@
     // Include the pin when cycling with ⌥H/L or the wheel. False skips it.
     'focus-pinned':         true,
 
+    // ── Scrolling columns ────────────────────────────────────────────
+    // Open ⌥ Return → Up to … columns to try these on one workspace.
+    // The limit is a maximum. Two columns still split the screen in half.
+    scrolling: {
+      center:          'never',   // 'overflow' when two neighbors won’t fit, or 'always'
+      'fixed-widths':  false,     // Keep thirds with two apps and a maximum of three
+      'width-presets': [25, 33, 50, 67, 75],  // ⌥⇧, cycles through these percentages
+
+      icons:           false,     // Show app icons in place of dots, even when all fit
+      'focus-border':  false,     // Keep the focus outline after the animation
+      'dim-inactive':  0,         // 0–75% tint on other tiles. Try 22 for reading.
+    },
+
     // Optional · Give C a scrolling strip on Home. Work keeps its own layout.
     // Use ⌥H / ⌥L for columns and ⌥J / ⌥K within a column.
     // 'screen-modes': {

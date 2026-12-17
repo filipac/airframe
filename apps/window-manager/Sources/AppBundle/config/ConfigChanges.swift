@@ -55,7 +55,9 @@ enum ConfigChanges {
         }
         if old.desks != new.desks {
             if old.desks.enabled != new.desks.enabled { toggle("Desks", old.desks.enabled, new.desks.enabled) }
-            else if old.desks.focusPinned != new.desks.focusPinned {
+            else if old.desks.scrolling != new.desks.scrolling || old.desks.widthPresets != new.desks.widthPresets {
+                lines.append("Scrolling preferences updated")
+            } else if old.desks.focusPinned != new.desks.focusPinned {
                 lines.append(new.desks.focusPinned ? "Include pinned columns" : "Skip pinned columns")
             } else if old.desks.screenModes != new.desks.screenModes {
                 for desk in new.desks.names where new.desks.screenModes[desk] != old.desks.screenModes[desk] {

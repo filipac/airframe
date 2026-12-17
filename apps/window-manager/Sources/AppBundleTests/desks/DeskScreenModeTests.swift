@@ -311,4 +311,35 @@ struct DeskScreenModeTests {
         #expect(c.pinFocusOverride == true && z.pinFocusOverride == nil)
         #expect(c.scrollingEnabled && c.scrollingCapacity == 3)
     }
+
+    @Test func scrollingPreferencesValidateAndReloadOnlyTheEditedFields() async {
+        defer { DeskActions.reset() }
+        let parsed = parseConfig("""
+        {desks:{scrolling:{icons:true,'fixed-widths':true,'dim-inactive':20,center:'overflow',
+                           'focus-border':true,'width-presets':[25,33,50,67,75]}}}
+        """, json5: true)
+        #expect(parsed.errors.isEmpty)
+        let settings = parsed.config.desks
+        #expect(settings.scrolling == ScrollingOptions(center: .overflow, fixedWidths: true,
+                                                       icons: true, focusBorder: true, dim: 20))
+        #expect(settings.widthPresets.map(ScrollingOptions.fraction) == [0.25, 1.0 / 3, 0.5, 2.0 / 3, 0.75])
+        for bad in ["icons:'yes'", "'fixed-widths':1", "'dim-inactive':-1", "'dim-inactive':76", "center:'once'",
+                    "'width-presets':[]", "'width-presets':[50,33]", "'width-presets':[20,20]",
+                    "'width-presets':[15,80]", "'width-presets':[30,110]", "'width-presets':['50']", "typo:1"] {
+            #expect(!parseConfig("{desks:{scrolling:{\(bad)}}}", json5: true).errors.isEmpty)
+        }
+        let c = globalFocus.workspace
+        let z = Workspace.get(byName: "Z")
+        config.desks.scrolling = settings.scrolling
+        DeskActions.configure()
+        await run("desk mode scrolling --workspace C --columns 3")
+        c.scrollingOverrides = .init(center: .always, fixedWidths: false, icons: false, focusBorder: false, dim: 50)
+        #expect(!c.fixedColumnWidths && !c.showColumnIcons && c.showFocusBorder == false)
+        #expect(z.fixedColumnWidths && z.showColumnIcons && z.showFocusBorder)
+        config.desks.scrolling.dim = 15
+        DeskActions.configure()
+        #expect(c.columnCenter == .always && c.dimPercent == 15 && !c.showColumnIcons && !c.fixedColumnWidths)
+        #expect(z.columnCenter == .overflow && z.dimPercent == 15)
+        #expect(c.scrollingCapacity == 3)
+    }
 }

@@ -459,4 +459,31 @@ final class DeskScreenModeTests: XCTestCase {
         XCTAssertNil(older.columnCommand(.skipPin))
         XCTAssertNil(older.columnCommand(.tabLeft))
     }
+
+    @MainActor
+    func testScrollingPreferencesAreGuardedAndReflectTheFocusedWorkspace() throws {
+        var source = Fixtures.airframeClient(Self.tourDesktop(capacity: 3)).fetch()
+        source.capabilities.insert("column-tools")
+        let actions: [ColumnAction] = [.centerOnce, .centerOverflow, .fixedWidths, .icons, .focusBorder,
+                                       .dimInactive, .resetOptions]
+        source.workspaces[0].columnControls = .init(focusPinned: false, followsConfig: false,
+                                                    tabbed: true, stackSize: 2, canBalance: false)
+        let legacy = try XCTUnwrap(DeskScreenModeState(source))
+        for action in actions { XCTAssertNil(legacy.columnCommand(action)) }
+        source.workspaces[0].columnControls = .init(focusPinned: false, followsConfig: false, tabbed: true,
+                                                    stackSize: 2, canBalance: false,
+                                                    style: .init(center: "overflow", fixedWidths: true,
+                                                                 icons: true, focusBorder: true, dim: 23))
+        let state = try XCTUnwrap(DeskScreenModeState(source))
+        let columns = try XCTUnwrap(state.columns)
+        for action in actions {
+            XCTAssertEqual(state.columnCommand(action), ["column", action.rawValue, "--window-id", "23"])
+            XCTAssertEqual(columns.isSelected(action), action != .centerOnce && action != .resetOptions)
+        }
+        XCTAssertFalse(columns.isSelected(.center))
+        source.workspaces[0].scrollingPinFocused = true
+        let pinned = try XCTUnwrap(DeskScreenModeState(source))
+        XCTAssertNil(pinned.columnCommand(.centerOnce))
+        XCTAssertNotNil(pinned.columnCommand(.centerOverflow))
+    }
 }

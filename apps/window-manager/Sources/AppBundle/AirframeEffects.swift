@@ -94,6 +94,7 @@ final class AirframeEffects: ObservableObject {
         didSet {
             if !isEnabled || config.effects.motion == .none {
                 dismiss()
+                dimmer.reset()
                 for app in MacApp.allAppsMap.values { app.finishTransitions() }
             }
         }
@@ -107,6 +108,8 @@ final class AirframeEffects: ObservableObject {
     private var projections: [String: Projection] = [:]
     private var visibleWorkspaces: [Int: String] = [:]
     private var panel: NSPanel?
+    private var persistent: EffectsConfig?
+    private let dimmer = ScrollingDimmer()
     private let outline = CAShapeLayer()
     private var last: (id: OpaqueWindowId, rect: CGRect, monitor: Int, zoom: Bool, center: Bool)?
     private var dismissal: Task<Void, Never>?
@@ -156,6 +159,7 @@ final class AirframeEffects: ObservableObject {
         projections.removeAll()
         visibleWorkspaces.removeAll()
         last = nil
+        dimmer.reset()
         dismiss()
     }
 
@@ -168,9 +172,11 @@ final class AirframeEffects: ObservableObject {
               let rect = window.lastAppliedLayoutPhysicalRect ?? window.lastFloatingFrame, rect.width > 8, rect.height > 8
         else {
             last = nil
+            dimmer.reset()
             if panel?.isVisible == true { dismiss() }
             return
         }
+        dimmer.update(focus.workspace, focused: window, animated: motionAllowed)
         let id = window.windowId
         let monitor = focus.workspace.workspaceMonitorInfo.monitorAppKitNsScreenScreensId
         let zoom = focus.workspace.isGroupZoomed
@@ -178,13 +184,16 @@ final class AirframeEffects: ObservableObject {
         let previous = last
         let center = focus.workspace.centerFocusedWindow != nil
         last = (id, frame, monitor, zoom, center)
+        let keep = focus.workspace.showFocusBorder && focus.workspace.scrollingEnabled &&
+            !window.isFloating && !center && !zoom
+        if !keep, persistent != nil { dismiss() }
         // Record the incoming focus without flashing the outline over a native slide.
-        guard !isStartup, !DeskActions.restoringNativeSpace,
-              previous?.id != id || previous?.zoom != zoom || previous?.center != center ||
-                (previous?.rect != frame && motionAllowed) else { return }
+        guard !isStartup, !DeskActions.restoringNativeSpace else { dismiss(); return }
+        guard previous?.id != id || previous?.zoom != zoom || previous?.center != center ||
+              (keep && persistent != config.effects) || (previous?.rect != frame && (motionAllowed || keep)) else { return }
         let animated = motionAllowed
         let from = previous?.monitor == monitor && animated ? previous?.rect ?? frame : frame
-        show(from: from, to: frame, animated: animated, settings: config.effects)
+        show(from: from, to: frame, animated: animated, settings: config.effects, keep: keep)
     }
 
     private func makePanel() -> NSPanel {
@@ -208,13 +217,14 @@ final class AirframeEffects: ObservableObject {
     }
 
     private func dismiss() {
+        persistent = nil
         dismissal?.cancel()
         dismissal = nil
         outline.removeAllAnimations()
         panel?.orderOut(nil)
     }
 
-    private func show(from: CGRect, to: CGRect, animated: Bool, settings: EffectsConfig) {
+    private func show(from: CGRect, to: CGRect, animated: Bool, settings: EffectsConfig, keep: Bool) {
         dismiss()
         let panel = panel ?? makePanel()
         self.panel = panel
@@ -249,6 +259,8 @@ final class AirframeEffects: ObservableObject {
                 ? CAMediaTimingFunction(controlPoints: 0.2, 0.21, 0.15, 1)
                 : CAMediaTimingFunction(name: .easeOut)
             outline.add(slide, forKey: "move")
+        }
+        if animated && !keep {
             let fade = CAKeyframeAnimation(keyPath: "opacity")
             fade.values = [0.35, 1.0, 0.9, 0.0]
             fade.keyTimes = [0, 0.17, 0.56, 1]
@@ -259,6 +271,7 @@ final class AirframeEffects: ObservableObject {
         }
         CATransaction.commit()
         panel.orderFrontRegardless()
+        if keep { persistent = settings; return }
         dismissal = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(animated ? settings.durationMS + 390 : 300))
             guard !Task.isCancelled else { return }

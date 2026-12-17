@@ -86,7 +86,7 @@ extension DeskActions {
         if let workspace {
             guard display == nil, !workspace.isEmpty else { return false }
             changes.workspaces[workspace] = mode
-            if mode == nil { trees[desk]?.workspaces[workspace]?.pinFocusOverride = nil }
+            if mode == nil { trees[desk]?.workspaces[workspace]?.resetScrollingOptions() }
             if columns != nil || (mode == nil && changes.columns?[workspace] != nil) {
                 var sizes = changes.columns ?? [:]
                 sizes[workspace] = columns
@@ -99,7 +99,7 @@ extension DeskActions {
         } else {
             if mode == nil {
                 for name in (changes.columns ?? [:]).keys { trees[desk]?.workspaces[name]?.clearScrollingWidths() }
-                if let tree = trees[desk] { for workspace in tree.workspaces.values { workspace.pinFocusOverride = nil } }
+                if let tree = trees[desk] { for workspace in tree.workspaces.values { workspace.resetScrollingOptions() } }
                 changes = ScreenModeOverrides()
             } else {
                 changes.all = mode

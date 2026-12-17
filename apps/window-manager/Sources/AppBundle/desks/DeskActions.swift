@@ -14,6 +14,7 @@ enum DeskActions {
     static var modeOverrides: [String: ScreenModeOverrides] = [:]
     private static var configuredModes: [String: DeskScreenModes] = [:]
     private static var previousPinFocus = true
+    private static var previousScrolling = ScrollingOptions()
     private static var memberships: [UInt32: Set<UInt64>] = [:]
     private(set) static var savedLinks: [String: String] = [:]
     private static var links: DeskLinks?
@@ -137,9 +138,11 @@ enum DeskActions {
         }
         trees = trees.filter { config.desks.names.contains($0.key) }
         for (desk, tree) in trees where configuredModes[desk] != config.desks.screenModes[desk] ||
-            previousPinFocus != config.desks.focusPinned {
+            previousPinFocus != config.desks.focusPinned || previousScrolling != config.desks.scrolling {
             let layoutChanged = !(configuredModes[desk] ?? .init()).sameLayout(as: config.desks.screenModes[desk])
             for (name, workspace) in tree.workspaces {
+                workspace.scrollingOverrides.followNewDefaults(from: previousScrolling, to: config.desks.scrolling)
+                if previousScrolling.center != config.desks.scrolling.center { workspace.scrollingCenterOnce = nil }
                 let priorPreference = configuredModes[desk]?.focusPinned?[name] ?? previousPinFocus
                 if priorPreference != workspace.configuredPinFocus { workspace.pinFocusOverride = nil }
                 guard layoutChanged else { continue }
@@ -151,6 +154,7 @@ enum DeskActions {
             config.desks.names.contains($0.key) && (configuredModes[$0.key] ?? .init()).sameLayout(as: config.desks.screenModes[$0.key])
         }
         previousPinFocus = config.desks.focusPinned
+        previousScrolling = config.desks.scrolling
         configuredModes = config.desks.screenModes
         if following && !isUnitTest { rememberMemberships() }
         if !following { memberships = [:] }

@@ -200,7 +200,7 @@ struct ScrollingNavigationTests {
         try await run("column full-width")
         #expect(a.lastAppliedLayoutPhysicalRect?.width == 711 && b.lastAppliedLayoutPhysicalRect?.width == 711)
         #expect(!other.isHiddenInCorner && workspace.scrollingFullWidthColumn == nil)
-        for width in [960, 1280, 640] {
+        for width in [960, 1280, 1440, 480, 640] {
             try await run("column cycle-width")
             #expect(a.lastAppliedLayoutPhysicalRect?.width == CGFloat(width))
         }
@@ -492,5 +492,170 @@ struct ScrollingNavigationTests {
         #expect(!a.isHiddenInCorner && b.isHiddenInCorner)
         try await run("column pop-right")
         #expect(ws.scrollingViewport?.columns == [b, a] && b.isHiddenInCorner == false)
+    }
+
+    @Test func draggingFromAParkedTabMovesItsWholeColumnAroundThePin() async throws {
+        defer { DeskActions.reset() }
+        let ws = globalFocus.workspace
+        let root = ws.rootTilingContainer
+        let group = TilingContainer(parent: root, adaptiveWeight: 720, .v, .tiles, index: INDEX_BIND_LAST)
+        let a = TestWindow.new(id: 1, parent: group)
+        let b = TestWindow.new(id: 2, parent: group)
+        let pin = TestWindow.new(id: 3, parent: root)
+        let c = TestWindow.new(id: 4, parent: root)
+        let d = TestWindow.new(id: 5, parent: root)
+        #expect(b.focusWindow())
+        try await run("column tabs")
+        #expect(pin.focusWindow())
+        try await run("column pin-right")
+        #expect(c.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        let state = try #require(ws.scrollingViewport?.indicator)
+        #expect(state.first == 1 && state.visible == 1 && state.total == 3 && b.isHiddenInCorner)
+        let move = ScrollingIndicatorAction.reorder(from: 0, to: 2)
+        #expect(!ws.navigateScrolling(move, from: state, target: a.windowId))
+        #expect(ws.navigateScrolling(move, from: state, target: b.windowId))
+        try await layoutWorkspaces(enabled: true)
+        #expect(globalFocus.windowOrNil === b && !b.isHiddenInCorner && !pin.isHiddenInCorner)
+        #expect(root.children == [c, pin, d, group] && group.children == [a, b])
+        #expect(ws.scrollingViewport?.tabs.first?.selected === b)
+        #expect(!ws.navigateScrolling(move, from: state, target: b.windowId))
+        let reverse = try #require(ws.scrollingViewport?.indicator)
+        #expect(ws.navigateScrolling(.reorder(from: 2, to: 0), from: reverse, target: b.windowId))
+        try await run("column unpin")
+        #expect(root.children == [group, pin, c, d])
+    }
+
+    @Test func dragRejectsAClosedMemberAndAWorkspaceChangeEvenAtTheSameIndex() async throws {
+        defer { DeskActions.reset() }
+        let ws = globalFocus.workspace
+        let root = ws.rootTilingContainer
+        let group = TilingContainer(parent: root, adaptiveWeight: 500, .v, .tiles, index: INDEX_BIND_LAST)
+        let a = TestWindow.new(id: 1, parent: group)
+        let b = TestWindow.new(id: 2, parent: group)
+        let c = TestWindow.new(id: 3, parent: root)
+        let d = TestWindow.new(id: 4, parent: root)
+        #expect(b.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        let state = try #require(ws.scrollingViewport?.indicator)
+        let move = ScrollingIndicatorAction.reorder(from: 1, to: 0)
+        a.closeAxWindow()
+        TestWindow.new(id: 5, parent: group)
+        #expect(b.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        #expect(ws.scrollingViewport?.indicator?.stacks != state.stacks)
+        #expect(!ws.navigateScrolling(move, from: state, target: c.windowId))
+        #expect(root.children == [group, c, d] && globalFocus.windowOrNil === b)
+        let current = try #require(ws.scrollingViewport?.indicator)
+        #expect(Workspace.get(byName: "Z").focusWorkspace())
+        #expect(!ws.navigateScrolling(move, from: current, target: c.windowId))
+        #expect(globalFocus.workspace.name == "Z")
+    }
+
+    @Test func optionalFixedWidthsAndIconsDoNotChangeTheDefaultMaximum() async throws {
+        defer { DeskActions.reset() }
+        let ws = globalFocus.workspace
+        let root = ws.rootTilingContainer
+        let a = TestWindow.new(id: 1, parent: root)
+        let b = TestWindow.new(id: 2, parent: root)
+        #expect(a.focusWindow())
+        try await run("desk mode scrolling --workspace C --columns 3")
+        #expect(ws.scrollingViewport?.geometry.widths == [960, 960] && ws.scrollingViewport?.indicator == nil)
+        try await run("column fixed-widths")
+        try await run("column icons")
+        #expect(ws.scrollingViewport?.geometry.widths == [640, 640])
+        #expect(ws.scrollingViewport?.indicator?.icons == true)
+        try await run("column focus-border")
+        try await run("column dim-inactive")
+        try await run("column focus-pinned skip")
+        #expect(ws.showFocusBorder && ws.dimPercent == 22 && !ws.focusPinned)
+        #expect(ScrollingDimmer.inactiveTiles(ws, focused: a) == [b])
+        try await run("column reset-options")
+        #expect(ws.scrollingViewport?.geometry.widths == [960, 960])
+        #expect(!ws.showColumnIcons && !ws.showFocusBorder && ws.scrollingOverrides == .init())
+        #expect(ws.focusPinned && ScrollingDimmer.inactiveTiles(ws, focused: a).isEmpty)
+    }
+
+    @Test func centeringOnceClearsOnNavigationAndOverflowOnlyCentersWhenNeeded() async throws {
+        defer { DeskActions.reset() }
+        let ws = globalFocus.workspace
+        let root = ws.rootTilingContainer
+        let a = TestWindow.new(id: 1, parent: root)
+        let b = TestWindow.new(id: 2, parent: root)
+        let c = TestWindow.new(id: 3, parent: root)
+        #expect(b.focusWindow())
+        try await run("column center-once")
+        #expect(ws.scrollingViewport?.geometry.centered == true && ws.columnCenter == .never)
+        #expect(b.lastAppliedLayoutPhysicalRect?.minX == 480)
+        try await run("focus right")
+        #expect(globalFocus.windowOrNil === c && ws.scrollingCenterOnce == nil)
+        try await run("focus left")
+        try await run("column center-overflow")
+        #expect(ws.columnCenter == .overflow && ws.scrollingViewport?.geometry.centered == false)
+        try await run("resize width 1200")
+        #expect(ws.scrollingViewport?.geometry.centered == true && b.lastAppliedLayoutPhysicalRect?.minX == 360)
+        try await run("column dim-inactive")
+        #expect(a.isHiddenInCorner && c.isHiddenInCorner && ScrollingDimmer.inactiveTiles(ws, focused: b).isEmpty)
+        try await run("column reset-width")
+        #expect(ws.scrollingViewport?.geometry.centered == false)
+        #expect(ScrollingDimmer.inactiveTiles(ws, focused: b) == [c])
+        ws.zoomedGroupContainer = root
+        #expect(ScrollingDimmer.inactiveTiles(ws, focused: b).isEmpty)
+        ws.zoomedGroupContainer = nil
+    }
+
+    @Test func barTracksAppKitClicksDragsAndLayoutChangesWithoutActivatingAWindow() async throws {
+        defer { DeskActions.reset() }
+        _ = NSApplication.shared
+        let ws = globalFocus.workspace
+        let root = ws.rootTilingContainer
+        let a = TestWindow.new(id: 1, parent: root)
+        let b = TestWindow.new(id: 2, parent: root)
+        TestWindow.new(id: 3, parent: root)
+        #expect(a.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        let display = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        var actions: [ScrollingIndicatorAction] = []
+        let input = ScrollingIndicatorInput()
+        let bar = ScrollingIndicatorBar(input: input)
+        let panel = NSPanel(contentRect: display, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: true)
+        panel.contentView = bar
+        func refresh() throws -> ScrollingIndicatorLayout {
+            let view = try #require(ws.scrollingViewport)
+            let state = try #require(view.indicator)
+            let layout = try #require(ScrollingIndicatorLayout(state, in: display))
+            #expect(input.update(layout) { actions.append($0) })
+            bar.update(layout, viewport: view)
+            return layout
+        }
+        let layout = try refresh()
+        func event(_ type: NSEvent.EventType, _ index: Int, in layout: ScrollingIndicatorLayout) throws -> NSEvent {
+            let frame = layout.target(.select(index))
+            let point = bar.convert(CGPoint(x: frame.midX, y: frame.midY), to: nil)
+            return try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                                  timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+                                                  eventNumber: 1, clickCount: 1, pressure: 1))
+        }
+        let button = try #require(bar.subviews.compactMap { $0 as? NSButton }.first { $0.frame == layout.target(.select(0)) })
+        let down = try event(.leftMouseDown, 0, in: layout)
+        let up = try event(.leftMouseUp, 2, in: layout)
+        button.mouseDown(with: down)
+        button.mouseUp(with: try event(.leftMouseUp, 0, in: layout))
+        button.mouseDown(with: down)
+        button.mouseDragged(with: try event(.leftMouseDragged, 2, in: layout))
+        #expect(bar.destination == 2 && button.isHighlighted)
+        button.mouseUp(with: up)
+        #expect(bar.destination == nil && !button.isHighlighted)
+        #expect(actions == [.select(0), .reorder(from: 0, to: 2)])
+        button.mouseDown(with: down)
+        #expect(b.focusWindow())
+        try await run("column icons")
+        let updated = try refresh()
+        button.mouseUp(with: up)
+        #expect(actions.count == 2 && !panel.isVisible)
+        button.mouseDown(with: try event(.leftMouseDown, 0, in: updated))
+        button.mouseUp(with: try event(.leftMouseUp, 1, in: updated))
+        #expect(actions.last == .reorder(from: 0, to: 1))
     }
 }

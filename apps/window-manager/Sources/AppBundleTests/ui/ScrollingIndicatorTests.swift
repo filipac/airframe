@@ -180,4 +180,51 @@ struct ScrollingIndicatorTests {
         buttons.last?.performClick(nil)
         #expect(presses == [4, 6, 11])
     }
+
+    @Test func clickingDraggingAndCancellingAMarkAreDistinctGestures() throws {
+        for icons in [false, true] {
+            var strip = state
+            strip.icons = icons
+            let layout = try #require(ScrollingIndicatorLayout(strip, in: display))
+            let marks = layout.marks.map { layout.target(.select($0)) }
+            #expect(layout.frame.height == (icons ? 44 : 32))
+            #expect(marks.allSatisfy { layout.bounds.contains($0) })
+            #expect(zip(marks, marks.dropFirst()).allSatisfy { $0.maxX <= $1.minX })
+            let start = CGPoint(x: marks[0].midX, y: marks[0].midY)
+            let end = CGPoint(x: marks[3].midX, y: marks[3].midY)
+            var press = IndicatorPress(layout: layout, index: 0, point: start)
+            #expect(press.command(at: start, in: layout) == .select(0))
+            #expect(press.command(at: CGPoint(x: start.x + 3, y: start.y), in: layout) == .select(0))
+            #expect(press.command(at: end, in: layout) == .reorder(from: 0, to: 3))
+            #expect(press.command(at: start, in: layout) == nil)
+            #expect(press.command(at: CGPoint(x: end.x, y: -3), in: layout) == nil)
+            #expect(press.command(at: .zero, in: nil) == nil)
+            strip.members = [1, 2, 3, 4, 5]
+            #expect(press.command(at: end, in: ScrollingIndicatorLayout(strip, in: display)) == nil)
+            #expect(!strip.allows(.reorder(from: -1, to: 0)))
+            #expect(!strip.allows(.reorder(from: 1, to: 5)))
+            #expect(!strip.allows(.reorder(from: 2, to: 2)))
+        }
+    }
+
+    @Test func iconsCanReorderAllVisibleColumnsButNeverShowPhantomPages() throws {
+        var strip = ScrollingIndicatorState(first: 0, visible: 2, total: 2, focused: 1)
+        #expect(ScrollingIndicatorLayout(strip, in: display) == nil)
+        strip.icons = true
+        let layout = try #require(ScrollingIndicatorLayout(strip, in: display))
+        #expect(strip.allows(.reorder(from: 1, to: 0)) && strip.allows(.select(0)))
+        #expect(!strip.overflows && !strip.allows(.step(-1)) && !strip.allows(.step(1)))
+        #expect(layout.marks == 0..<2 && layout.target(.select(0)).width == 40)
+        let long = ScrollingIndicatorState(first: 30, visible: 2, total: 50, focused: 31, icons: true)
+        let small = try #require(ScrollingIndicatorLayout(long, in: CGRect(x: 0, y: 0, width: 340, height: 600)))
+        #expect(small.marks.contains(31) && small.frame.width <= 324)
+    }
+
+    @MainActor @Test func tintPanelsCannotInterceptAPressOrBecomeKey() {
+        _ = NSApplication.shared
+        let panel = ScrollingDimmer.makePanel()
+        #expect(panel.ignoresMouseEvents && !panel.isVisible)
+        #expect(panel.styleMask.contains(.nonactivatingPanel))
+        #expect(!panel.canBecomeKey && !panel.canBecomeMain && panel.level == .normal)
+    }
 }

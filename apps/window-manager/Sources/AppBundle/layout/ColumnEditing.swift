@@ -11,7 +11,9 @@ extension ScrollingViewport {
         let tabbed = members > 1 && group?.scrollingTabs == true
         return .init(focusPinned: workspace.focusPinned, followsConfig: workspace.pinFocusOverride == nil,
                      tabbed: tabbed, stackSize: members, canBalance: members > 1 && !tabbed &&
-                        group?.orientation == .v && group?.layout == .tiles)
+                        group?.orientation == .v && group?.layout == .tiles,
+                     style: .init(center: workspace.columnCenter.rawValue, fixedWidths: workspace.fixedColumnWidths,
+                                  icons: workspace.showColumnIcons, focusBorder: workspace.showFocusBorder, dim: workspace.dimPercent))
     }
 
     func position(_ value: String, from current: Int?) -> Int? {
@@ -34,12 +36,8 @@ extension ScrollingViewport {
     func moveColumn(from: Int, to: Int) -> Bool {
         guard isSplit, columns.indices.contains(from), columns.indices.contains(to),
               let workspace = root.nodeWorkspace, let active = columns[from].mostRecentLiveTilingWindow,
-              columns[from].parent === root, columns[to].parent === root,
-              let slot = columns[to].ownIndex(in: .all) else { return false }
+              root.moveChild(in: columns, from: from, to: to) else { return false }
         if from != to {
-            let branch = columns[from]
-            let previous = branch.unbindFromParent()
-            branch.bind(to: root, adaptiveWeight: previous.adaptiveWeight, index: slot)
             workspace.keepScrollPositionAfterSwap()
         }
         active.markAsMostRecentChild()

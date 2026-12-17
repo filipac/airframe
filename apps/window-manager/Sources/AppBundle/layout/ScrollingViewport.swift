@@ -167,6 +167,7 @@ struct ScrollingViewport {
     let root: TilingContainer
     let columns: [TreeNode]
     let capacity: Int
+    let fixedWidths: Bool
     let pin: ScrollingPinnedFrame?
     let available: Rect
     var movingCapacity: Int { capacity - (pin == nil ? 0 : 1) }
@@ -180,8 +181,8 @@ struct ScrollingViewport {
     var visibleCount: Int { geometry.range.count }
     /// Recompute automatic widths from the number of live columns on every
     /// change. A stack is a single column. Never write these widths to a node.
-    static func resolvedWidths(_ custom: [Double?], capacity: Int) -> [Double] {
-        let share = 1.0 / Double(max(1, min(custom.count, capacity)))
+    static func resolvedWidths(_ custom: [Double?], capacity: Int, fixed: Bool = false) -> [Double] {
+        let share = 1.0 / Double(max(1, fixed ? capacity : min(custom.count, capacity)))
         return custom.map { $0 ?? share }
     }
 
@@ -203,6 +204,7 @@ struct ScrollingViewport {
         let gap = max(0, min(CGFloat(gaps.inner.horizontal), bounds.width / 8))
         let capacity = workspace.scrollingCapacity
         self.capacity = capacity
+        fixedWidths = workspace.fixedColumnWidths
         let pin = ScrollingPinnedFrame(workspace, root: root, columns: allColumns, capacity: capacity, bounds: bounds, gap: gap)
         self.pin = pin
         let columns = pin.map { fixed in allColumns.filter { $0 !== fixed.branch } } ?? allColumns
@@ -216,11 +218,13 @@ struct ScrollingViewport {
         let active = selected?.childBelow(root).flatMap { columns.firstIndex(of: $0) } ?? 0
         let first = anchor?.first.flatMap { columns.firstIndex(of: $0) } ?? anchor?.index ?? 0
         fullWidthIndex = workspace.scrollingFullWidthColumn.flatMap { columns.firstIndex(of: $0) }
-        preferredWidths = Self.resolvedWidths(columns.map(\.scrollingFraction), capacity: slots)
+        preferredWidths = Self.resolvedWidths(columns.map(\.scrollingFraction), capacity: slots, fixed: fixedWidths)
         var widths = preferredWidths
         if let fullWidthIndex { widths[fullWidthIndex] = 1 }
+        let centered = workspace.scrollingCenterOnce === columns[active] ||
+            ScrollingOptions.shouldCenter(workspace.columnCenter, widths: widths, active: active)
         let geometry = ScrollingGeometry(bounds: pin?.remaining ?? bounds, gap: gap, fractions: widths,
-                                     first: first, focus: active, maximum: slots, centered: workspace.scrollingCentered)
+                                         first: first, focus: active, maximum: slots, centered: centered)
         self.geometry = geometry
         var tabs: [ScrollingTabs] = []
         if let pin, let bar = ScrollingTabs(pin.branch, frame: pin.frame) { tabs.append(bar) }
@@ -234,7 +238,7 @@ struct ScrollingViewport {
     }
 
     func projectedGeometry(_ branches: [TreeNode], focus: Int) -> ScrollingGeometry {
-        var widths = Self.resolvedWidths(branches.map(\.scrollingFraction), capacity: movingCapacity)
+        var widths = Self.resolvedWidths(branches.map(\.scrollingFraction), capacity: movingCapacity, fixed: fixedWidths)
         if let fullWidthIndex, let index = branches.firstIndex(of: columns[fullWidthIndex]) { widths[index] = 1 }
         return ScrollingGeometry(bounds: geometry.bounds, gap: geometry.gap, fractions: widths,
                                  first: firstIndex, focus: focus, maximum: movingCapacity, centered: geometry.centered)
@@ -272,6 +276,8 @@ extension Workspace {
 
     @MainActor func prepareScrollingViewport() -> ScrollingViewport? {
         guard scrollingEnabled, let view = ScrollingViewport(self, focused: globalFocus.windowOrNil) else { return nil }
+        if let once = scrollingCenterOnce, let focus = view.focusedWindow,
+           let i = view.columnIndex(of: focus), view.columns[i] !== once { scrollingCenterOnce = nil }
         let key = scrollingDisplayKey
         let first = view.columns[view.firstIndex]
         if scrollingAnchors[key]?.first !== first || scrollingAnchors[key]?.index != view.firstIndex ||

@@ -63,6 +63,13 @@ enum ColumnAction: String, CaseIterable {
     case pinLeft = "pin-left"
     case pinRight = "pin-right"
     case unpin
+    case centerOnce = "center-once"
+    case centerOverflow = "center-overflow"
+    case fixedWidths = "fixed-widths"
+    case icons
+    case focusBorder = "focus-border"
+    case dimInactive = "dim-inactive"
+    case resetOptions = "reset-options"
 
     var title: String {
         switch self {
@@ -87,6 +94,13 @@ enum ColumnAction: String, CaseIterable {
         case .pinRight: "Pin right"
         case .unpin: "Unpin column"
         case .center: "Center on focus"
+        case .centerOnce: "Center once"
+        case .centerOverflow: "Center on overflow"
+        case .fixedWidths: "Keep widths when windows close"
+        case .icons: "Show app icons in the bar"
+        case .focusBorder: "Keep focus border visible"
+        case .dimInactive: "Dim inactive windows"
+        case .resetOptions: "Use configured preferences"
         case .fullWidth: "Full width"
         case .cycleWidth: "Cycle width"
         case .resetWidth: "Automatic width"
@@ -108,7 +122,13 @@ enum ColumnAction: String, CaseIterable {
         case .pinLeft: "sidebar.left"
         case .pinRight: "sidebar.right"
         case .unpin: "pin.slash"
-        case .center: "align.horizontal.center"
+        case .center, .centerOnce: "align.horizontal.center"
+        case .centerOverflow: "arrow.left.and.right.square"
+        case .fixedWidths: "rectangle.split.3x1"
+        case .icons: "square.grid.2x2"
+        case .focusBorder: "rectangle.dashed"
+        case .dimInactive: "circle.lefthalf.filled"
+        case .resetOptions: "arrow.counterclockwise"
         case .fullWidth: "arrow.left.and.right"
         case .cycleWidth: "rectangle.3.group"
         case .resetWidth: "arrow.counterclockwise"
@@ -158,13 +178,22 @@ struct ScrollingColumns: Equatable {
         (action == .includePin && controls?.focusPinned == true) ||
         (action == .skipPin && controls?.focusPinned == false) ||
         (action == .configuredPin && controls?.followsConfig == true) ||
-        (action == .center && centered) || (action == .fullWidth && fullWidth) ||
+        (action == .center && (controls?.style.map { $0.center == "always" } ?? centered)) ||
+        (action == .centerOverflow && controls?.style?.center == "overflow") ||
+        (action == .icons && controls?.style?.icons == true) ||
+        (action == .focusBorder && controls?.style?.focusBorder == true) ||
+        (action == .dimInactive && (controls?.style?.dim ?? 0) > 0) ||
+        (action == .fixedWidths && controls?.style?.fixedWidths == true) ||
+        (action == .fullWidth && fullWidth) ||
         (pinFocused && ((action == .pinLeft && pinSide == "left") || (action == .pinRight && pinSide == "right")))
     }
 
     func allows(_ action: ColumnAction) -> Bool {
         switch action {
         case .includePin, .skipPin, .configuredPin: return controls != nil
+        case .centerOnce: return controls?.style != nil && !pinFocused
+        case .centerOverflow, .fixedWidths, .icons, .focusBorder, .dimInactive, .resetOptions:
+            return controls?.style != nil
         case .tabs: return (controls?.stackSize ?? 0) > 1
         case .balance: return controls?.canBalance == true
         case .popLeft, .popRight: return !pinFocused && (controls?.stackSize ?? 0) > 1
@@ -334,7 +363,17 @@ struct DeskScreenModeMenu: View {
             }
             if columns.focusedWindow != nil {
                 Section("Focused column") {
-                    actions([.center, .fullWidth, .cycleWidth, .resetWidth, .tabs], columns)
+                    if columns.controls?.style != nil {
+                        Menu("Centering") { actions([.centerOnce, .center, .centerOverflow], columns) }
+                        actions([.fullWidth, .cycleWidth, .resetWidth, .tabs], columns)
+                        Menu("Scrolling preferences") {
+                            actions([.fixedWidths, .icons, .focusBorder, .dimInactive], columns)
+                            Divider()
+                            actions([.resetOptions], columns)
+                        }
+                    } else {
+                        actions([.center, .fullWidth, .cycleWidth, .resetWidth, .tabs], columns)
+                    }
                     let arrange: [ColumnAction] = [.tabLeft, .tabRight, .stackLeft, .stackRight, .popLeft, .popRight, .balance]
                     if arrange.contains(where: columns.allows) {
                         Menu("Stacks and tabs") { actions(arrange, columns) }

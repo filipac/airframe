@@ -8,7 +8,8 @@ include::util/man-attributes.adoc[]
 == Synopsis
 [verse]
 // tag::synopsis[]
-aerospace column [-h|--help] (center|full-width|cycle-width|reset-width|pin-left|pin-right|unpin) [--window-id <window-id>]
+aerospace column [-h|--help] (center|center-once|center-overflow|full-width|cycle-width|reset-width|pin-left|pin-right|unpin) [--window-id <window-id>]
+aerospace column (icons|fixed-widths|focus-border|dim-inactive|reset-options) [--window-id <window-id>]
 aerospace column focus-pinned (include|skip|config) [--window-id <window-id>]
 aerospace column (focus|move) (first|last|left|right|<number>) [--window-id <window-id>]
 aerospace column (stack-left|stack-right|tab-left|tab-right|tabs|pop-left|pop-right|balance) [--window-id <window-id>]
@@ -31,6 +32,13 @@ include::./util/conditional-options-header.adoc[]
 include::./util/conditional-arguments-header.adoc[]
 
 center:: Toggle centering on this workspace. Follow focus and preview clipped neighbors where space permits.
+center-once:: Center the current moving column until focus moves to another column.
+center-overflow:: Toggle automatic centering when this column and its left neighbor cannot fit together.
+icons:: Toggle app icons in the bottom bar. Drag an icon or a dot onto another to move a whole column.
+fixed-widths:: Toggle sizing automatic columns by the selected limit even when fewer windows are open.
+focus-border:: Toggle a persistent focus outline.
+dim-inactive:: Toggle a tint on the other visible tiles. Uses the configured percentage or 22 percent.
+reset-options:: Follow the configured centering, automatic sizing, appearance and pin navigation defaults.
 pin-left:: Keep this column at the left edge while other columns scroll. Repeat to release it.
 pin-right:: Keep this column at the right edge instead. A pin occupies one of the maximum columns.
 unpin:: Release the pinned column and return it to its original position.
@@ -43,7 +51,7 @@ tabs:: Switch a stack between tabs and its previous layout. Focus up or down to 
 pop-left, pop-right:: Detach one window from its stack as a neighboring moving column.
 balance:: Give the tiles in a vertical stack equal heights.
 full-width:: Expand the focused column to the usable width. Repeat to restore its preferred width.
-cycle-width:: Step through one third, one half and two thirds of the usable width.
+cycle-width:: Cycle through the configured widths. The defaults are 25, 33, 50, 67 and 75 percent. Pins stop at two thirds.
 reset-width:: Return this column to its automatic share of the screen.
 
 // end::body[]

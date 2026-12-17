@@ -14,7 +14,8 @@ final class Workspace: TreeNode, NonLeafTreeNodeObject, Hashable, Comparable {
     @MainActor var scaleWeightsOnNextLayout = false
     @MainActor var scrollingPin: ScrollingPin?
     @MainActor var pinFocusOverride: Bool?
-    @MainActor var scrollingCentered = false
+    @MainActor var scrollingOverrides = ScrollingOptions()
+    @MainActor weak var scrollingCenterOnce: TreeNode?
     @MainActor weak var scrollingFullWidthColumn: TreeNode?
     @MainActor var scrollingAnchors: [String: ScrollingAnchor] = [:]
     nonisolated private let nameLogicalSegments: StringLogicalSegments

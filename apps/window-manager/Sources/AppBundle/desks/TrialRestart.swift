@@ -157,6 +157,12 @@ extension TrialLayout.Desk {
                 }
                 workspace.restoreScrolling(firstIndex: view.first, preferredWidths: view.widths, manual: view.manual,
                                            centered: view.centered == true, fullWidth: view.fullWidth)
+                if var options = view.options {
+                    options.followNewDefaults(from: view.defaults ?? .init(), to: config.desks.scrolling)
+                    workspace.scrollingOverrides = options
+                } else if view.centered != true {
+                    workspace.scrollingOverrides.center = nil
+                }
                 if let id = view.movingWindow, let window = matched[id], window.nodeWorkspace === workspace {
                     workspace.scrollingAnchors[workspace.scrollingDisplayKey]?.focused = window
                 }
