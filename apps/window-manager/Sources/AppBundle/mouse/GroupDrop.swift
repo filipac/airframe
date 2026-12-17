@@ -45,8 +45,10 @@ struct GroupDropPreview: Equatable {
     let index: Int
     let count: Int
     var createsGroup = false
+    var joinsTabs = false
 
     var caption: String {
+        if joinsTabs { return "Join tabs" }
         if createsGroup { return axis == .h ? "New column" : "New row" }
         return layout == .accordion ? "Accordion" : axis == .h ? "Horizontal tiles" : "Vertical tiles"
     }
@@ -95,7 +97,10 @@ struct GroupDrop {
         let children = container?.inhabitedChildren ?? [target]
         guard !children.isEmpty else { return nil }
         let slot: Int
-        if let container, layout == .accordion {
+        let joinsTabs = origin.scrolling && container?.scrollingTabs == true && ScrollingTabs.members(of: target) != nil
+        if joinsTabs {
+            slot = children.count
+        } else if let container, layout == .accordion {
             guard let active = container.mostRecentInhabitedChild, let index = children.firstIndex(of: active) else { return nil }
             slot = index + (point.getProjection(axis) < bounds.center.getProjection(axis) ? 0 : 1)
         } else {
@@ -109,12 +114,16 @@ struct GroupDrop {
         guard let projected = Self.projectedBounds(origin, scope: scope, target: target, bounds: bounds, gaps: gaps) else { return nil }
         let count = children.count + 1
         let frame: Rect
-        switch layout {
+        if joinsTabs, let tabs = ScrollingTabs(target, frame: projected) {
+            frame = tabs.content
+        } else {
+            switch layout {
             case .tiles:
                 guard let tile = Self.insertionTile(in: projected, axis: axis, children: children, at: slot, gaps: gaps) else { return nil }
                 frame = tile
             case .accordion:
                 frame = projected.accordion(axis, index: slot, count: count, active: slot, padding: CGFloat(config.accordionPadding))
+            }
         }
         guard frame.width > 0, frame.height > 0 else { return nil }
         // Hidden native tabs take up a real child index but no visual slot.
@@ -123,7 +132,7 @@ struct GroupDrop {
         preview = GroupDropPreview(
             group: CGRect(origin: bounds.topLeftCorner.asCGPoint, size: bounds.size),
             slot: CGRect(origin: frame.topLeftCorner.asCGPoint, size: frame.size),
-            layout: layout, axis: axis, index: slot, count: count
+            layout: layout, axis: axis, index: slot, count: count, joinsTabs: joinsTabs
         )
     }
 

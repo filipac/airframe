@@ -122,7 +122,12 @@ extension Point {
                 return window
             }
         }
-        if tree.isRootContainer, let strip = tree.nodeWorkspace?.scrollingViewport, strip.isSplit {
+        if tree.isRootContainer, let strip = tree.nodeWorkspace?.scrollingViewport {
+            for tab in strip.tabs {
+                if tab.bar.contains(self) { return nil }
+                if tab.content.contains(self) { return tab.selected }
+            }
+            guard strip.isSplit else { return _findWindowRecursively(in: tree, virtual: virtual) }
             // A parked column retains its previous frame for restoration.
             // Only hit-test the projected branches under the pointer.
             let visible = Array(strip.columns[strip.geometry.range]) + (strip.pin.map { [$0.branch] } ?? [])

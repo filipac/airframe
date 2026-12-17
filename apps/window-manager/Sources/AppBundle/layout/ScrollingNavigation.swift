@@ -44,6 +44,7 @@ enum ScrollingIndicators {
 
     static func reset() {
         ScrollingWheelInput.reset()
+        ScrollingTabPanels.reset()
         for panel in visible.values { panel.hide() }
         visible.removeAll()
     }
@@ -54,6 +55,7 @@ enum ScrollingIndicators {
         guard !isUnitTest, !serverArgs.isReadOnly, LocalClient.fixtureID == nil else { return }
         guard !DeskActions.suspended, TrayMenuModel.shared.isEnabled else { reset(); return }
         ScrollingWheelInput.update(projections)
+        ScrollingTabPanels.update(projections)
         var keep = Set<Int>()
         for (workspace, projection) in projections {
             guard let view = projection.scrolling, let state = view.indicator,

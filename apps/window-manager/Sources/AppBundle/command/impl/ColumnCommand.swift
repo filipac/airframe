@@ -2,7 +2,9 @@ import Common
 
 struct ColumnCommand: Command {
     let args: ColumnCmdArgs
-    let shouldResetClosedWindowsCache = false
+    var shouldResetClosedWindowsCache: Bool {
+        [.move, .stackLeft, .stackRight, .tabLeft, .tabRight, .popLeft, .popRight].contains(args.action.val)
+    }
 
     func run(_ env: CmdEnv, _ io: CmdIo) -> BinaryExitCode {
         guard let target = args.resolveTargetOrReportError(env, io) else { return .fail }
@@ -25,6 +27,37 @@ struct ColumnCommand: Command {
         let column = index.map { viewport.columns[$0] } ?? viewport.pin?.branch
         guard let column else { return .fail }
         switch action {
+            case .focusPinned:
+                workspace.pinFocusOverride = args.position == "config" ? nil : args.position == "include"
+            case .tabs:
+                guard let group = column as? TilingContainer, ScrollingTabs.members(of: group) != nil else {
+                    return .fail(io.err("Stack two windows first or choose Tab with left or right."))
+                }
+                group.scrollingTabs.toggle()
+            case .stackLeft, .stackRight, .tabLeft, .tabRight:
+                let right = action == .stackRight || action == .tabRight
+                guard let index, viewport.stack(window, at: index + (right ? 1 : -1),
+                                                asTabs: action == .tabLeft || action == .tabRight) else {
+                    return .fail(io.err("Choose an adjacent unpinned column with a simple stack."))
+                }
+            case .popLeft, .popRight:
+                guard viewport.pop(window, right: action == .popRight) else {
+                    return .fail(io.err("Choose a window in an unpinned stack."))
+                }
+            case .balance:
+                guard viewport.balanceStack(column) else { return .fail(io.err("Choose a vertical tile stack first.")) }
+            case .focus, .move:
+                guard let destination = viewport.position(args.position, from: index) else {
+                    return .fail(io.err("No moving column at this position."))
+                }
+                if action == .focus {
+                    guard let next = viewport.columns[destination].mostRecentLiveTilingWindow, DeskActions.canRestore(next)
+                    else { return .fail(io.err("This column is unavailable.")) }
+                    return .from(bool: next.focusWindow())
+                }
+                guard let index, viewport.moveColumn(from: index, to: destination) else {
+                    return .fail(io.err("Choose an unpinned column to move."))
+                }
             case .pinLeft, .pinRight:
                 let edge: ScrollingPin.Edge = action == .pinLeft ? .left : .right
                 if isPinned, viewport.pin?.edge == edge {

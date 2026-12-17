@@ -119,11 +119,15 @@
     'option-scroll':        true,
     'invert-option-scroll': false,  // Reverse just this shortcut.
 
+    // Include the pin when cycling with ⌥H/L or the wheel. False skips it.
+    'focus-pinned':         true,
+
     // Optional · Give C a scrolling strip on Home. Work keeps its own layout.
     // Use ⌥H / ⌥L for columns and ⌥J / ⌥K within a column.
     // 'screen-modes': {
     //   Home: {
     //     workspaces: { C: 'scrolling' },
+    //     'focus-pinned': { C: false },  // Override just Home · C.
     //     columns:    { C: 3 },  // Maximum 1–5. Fewer columns share the screen. A stack counts once.
     //   },
     // },
@@ -153,6 +157,11 @@
         'alt-shift-comma':          'column cycle-width',
         'alt-shift-period':         'column center',
         'alt-shift-slash':          'column full-width',
+
+        // Tabs  ·  join the stack to the left or right, or switch it back to tiles
+        'alt-shift-leftSquareBracket':  'column tab-left',
+        'alt-shift-rightSquareBracket': 'column tab-right',
+        'alt-shift-quote':              'column tabs',
 
         // Focus with Option. Add Shift to move a window.
         'alt-h':                   'focus left',

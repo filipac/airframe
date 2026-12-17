@@ -38,6 +38,8 @@ struct AWorkspace: Identifiable, Equatable {
     var scrollingFullWidthFocused = false
     var scrollingPinSide: String?
     var scrollingPinFocused = false
+    var scrollingIndex: Int?
+    var columnControls: DesktopSnapshot.ColumnControls?
     var id: String { name }
 }
 
@@ -239,7 +241,9 @@ final class ManagerClient: Sendable {
                               scrollingFullWidthFocused: mode == .scrolling && $0.scrollingFocusedColumn != nil &&
                                  $0.scrollingFullWidthColumn == $0.scrollingFocusedColumn && $0.scrollingPinFocused != true,
                               scrollingPinSide: mode == .scrolling ? $0.scrollingPinSide : nil,
-                              scrollingPinFocused: mode == .scrolling && $0.scrollingPinFocused == true)
+                              scrollingPinFocused: mode == .scrolling && $0.scrollingPinFocused == true,
+                              scrollingIndex: mode == .scrolling ? $0.scrollingFocusedColumn : nil,
+                              columnControls: mode == .scrolling ? $0.columnControls : nil)
         }
         // A parked sibling must remain selectable. Never filter Airframe by CGWindow on-screen state.
         snap.windows = try state.windows.map { window in

@@ -21,8 +21,16 @@ struct MoveCommand: Command {
         switch currentWindow.windowParentCases {
             case nil: return .fail
             case .tilingContainer(let parent):
-                if direction.orientation == .h, let view = target.workspace.scrollingViewport, view.isPinned(currentWindow) {
-                    return .fail(io.err("Unpin this column before moving it."))
+                if direction.orientation == .h, let view = target.workspace.scrollingViewport,
+                   target.workspace.zoomedGroupScope == nil, target.workspace.centerFocusedWindow == nil {
+                    if view.isPinned(currentWindow) { return .fail(io.err("Unpin this column before moving it.")) }
+                    if let origin = view.columnIndex(of: currentWindow) {
+                        let destination = origin + (direction.isPositive ? 1 : -1)
+                        if view.columns.indices.contains(destination) {
+                            return .from(bool: view.moveColumn(from: origin, to: destination))
+                        }
+                        return hitWorkspaceBoundaries(currentWindow, target.workspace, io, args, direction, env)
+                    }
                 }
                 guard let indexOfCurrent = currentWindow.ownIndex(in: .all) else { return .fail(io.err(bugPrompt())) }
                 if parent.orientation == direction.orientation,

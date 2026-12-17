@@ -280,4 +280,35 @@ struct DeskScreenModeTests {
         #expect(space.scrollingFocusedColumn == 1 && space.scrollingVisibleCount == 1)
         #expect(space.scrollingCapacity == 2 && space.scrollingWidths == [0.5, 0.5, 0.5])
     }
+
+    @Test func pinTraversalCanFollowTheConfigOrOverrideItOnJustOneWorkspace() async {
+        defer { DeskActions.reset() }
+        #expect(parseConfig("{}", json5: true).config.desks.focusPinned)
+        let parsed = parseConfig("{desks:{'focus-pinned':false,'screen-modes':{Home:{'focus-pinned':{C:true}}}}}", json5: true)
+        #expect(parsed.errors.isEmpty)
+        #expect(!parsed.config.desks.focusPinned && parsed.config.desks.screenModes["Home"]?.focusPinned?["C"] == true)
+        #expect(!parseConfig("{desks:{'focus-pinned':'sometimes'}}", json5: true).errors.isEmpty)
+        #expect(!parseConfig("{desks:{'screen-modes':{Home:{'focus-pinned':{C:1}}}}}", json5: true).errors.isEmpty)
+        config.desks.focusPinned = false
+        config.desks.screenModes = parsed.config.desks.screenModes
+        DeskActions.configure()
+        let c = globalFocus.workspace
+        let z = Workspace.get(byName: "Z")
+        #expect(c.focusPinned && !z.focusPinned)
+        await run("desk mode scrolling --workspace C --columns 3")
+        c.pinFocusOverride = false
+        z.pinFocusOverride = true
+        config.desks.invertOptionScroll = true
+        DeskActions.configure()
+        #expect(!c.focusPinned && z.focusPinned)
+        config.desks.screenModes["Home"]?.focusPinned = ["C": false]
+        DeskActions.configure()
+        #expect(c.pinFocusOverride == nil && !c.focusPinned && z.pinFocusOverride == true)
+        #expect(c.scrollingEnabled && c.scrollingCapacity == 3)
+        c.pinFocusOverride = true
+        config.desks.focusPinned = true
+        DeskActions.configure()
+        #expect(c.pinFocusOverride == true && z.pinFocusOverride == nil)
+        #expect(c.scrollingEnabled && c.scrollingCapacity == 3)
+    }
 }

@@ -145,6 +145,12 @@ extension TreeNode {
             case .tilingContainer(let container):
                 lastAppliedLayoutPhysicalRect = physicalRect
                 lastAppliedLayoutVirtualRect = virtual
+                if let bar = context.scrolling?.tabs.first(where: { $0.group === container }) {
+                    let frame = bar.content
+                    try await bar.selected.layoutRecursive(frame.topLeftCorner, width: frame.width, height: frame.height,
+                                                           virtual: frame, context)
+                    return
+                }
                 switch container.layout {
                     case .tiles:
                         try await container.layoutTiles(point, width: width, height: height, virtual: virtual, context)

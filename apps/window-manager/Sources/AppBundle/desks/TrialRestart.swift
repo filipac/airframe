@@ -83,7 +83,7 @@ extension TrialLayout.Desk {
         let matched = matched.filter { $0.value.isConventionalWindow && $0.value.lifeStatus.isInhabited }
         let displays = globalSortedMonitorInfos
         let connected = Set(snapshot.monitors.compactMap { monitor(for: $0.id, among: displays) == nil ? nil : $0.id })
-        if let overrides, config.desks.screenModes[name] == configured {
+        if let overrides, (configured ?? .init()).sameLayout(as: config.desks.screenModes[name]) {
             DeskActions.modeOverrides[name] = overrides
         }
         var measured: [UInt64: CGRect] = [:]
@@ -147,7 +147,8 @@ extension TrialLayout.Desk {
                 window.markAsMostRecentChild()
             }
             if space.zoomed { workspace.zoomedGroupContainer = workspace.groupScope(focused: nil)?.container }
-            if let view = viewport?[space.name], config.desks.screenModes[name] == configured {
+            if let view = viewport?[space.name], (configured ?? .init()).sameLayout(as: config.desks.screenModes[name]) {
+                if view.configuredPinFocus == workspace.configuredPinFocus { workspace.pinFocusOverride = view.pinFocusOverride }
                 if let id = view.pinWindow, let window = matched[id], window.nodeWorkspace === workspace,
                    let branch = window.childBelow(workspace.rootTilingContainer),
                    let edge = view.pinSide.flatMap(ScrollingPin.Edge.init(rawValue:)) {
@@ -194,6 +195,7 @@ private extension TrialLayout.Node {
         let orientation: Orientation = layout?.hasPrefix("v_") == true ? .v : .h
         let kind: Layout = layout?.hasSuffix("_accordion") == true ? .accordion : .tiles
         let group = TilingContainer(parent: parent, adaptiveWeight: CGFloat(weight), orientation, kind, index: index)
+        group.scrollingTabs = tabs == true && children.count >= 2
         for child in children {
             if let id = child.window {
                 matches[id]?.bind(to: group, adaptiveWeight: CGFloat(child.weight), index: INDEX_BIND_LAST)

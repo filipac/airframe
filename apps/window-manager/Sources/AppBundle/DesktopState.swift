@@ -174,7 +174,8 @@ final class DesktopState {
                 scrollingPinnedWindow: viewport?.pin?.branch.mostRecentLiveTilingWindow?.windowId.rawId,
                 scrollingPinFocused: viewport?.pin.map { pin in
                     focused?.childBelow(workspace.rootTilingContainer) === pin.branch
-                }
+                },
+                columnControls: viewport.map { $0.controls(in: workspace, focused: focused) }
             ))
             for window in workspace.allInhabitedLeafWindowsRecursive {
                 let id = window.windowId

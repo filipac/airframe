@@ -205,6 +205,7 @@ struct TrialRestartTests {
         let third = TestWindow.new(id: 3, parent: c.rootTilingContainer)
         #expect(DeskActions.setScreenMode(.scrolling, display: nil, workspace: "C", columns: 2))
         second.scrollingFraction = 0.42
+        c.pinFocusOverride = false
         c.scrollingPin = ScrollingPin(branch: second, edge: .right, fraction: 0.31)
         #expect(third.focusWindow())
         _ = c.prepareScrollingViewport()
@@ -224,5 +225,35 @@ struct TrialRestartTests {
         #expect(view.pin?.branch === b && view.pin?.edge == .right && current.scrollingPin?.fraction == 0.31)
         #expect(view.focusedWindow === d && view.columns == [a, d] && view.firstIndex == 1)
         #expect(b.scrollingFraction == 0.42)
+        #expect(current.pinFocusOverride == false && !current.focusPinned)
+    }
+
+    @Test func trialRestoresSelectedTabInsideAnUnfocusedColumnAndHonorsNewPinPolicy() throws {
+        defer { DeskActions.reset() }
+        let workspace = globalFocus.workspace
+        #expect(DeskActions.setScreenMode(.scrolling, display: nil, workspace: "C", columns: 2))
+        let root = workspace.rootTilingContainer
+        let group = TilingContainer(parent: root, adaptiveWeight: 700, .v, .tiles, index: INDEX_BIND_LAST)
+        let first = TestWindow.new(id: 1, parent: group)
+        TestWindow.new(id: 2, parent: group)
+        let editor = TestWindow.new(id: 3, parent: root)
+        group.scrollingTabs = true
+        workspace.pinFocusOverride = true
+        #expect(first.focusWindow() && editor.focusWindow())
+        _ = workspace.prepareScrollingViewport()
+        let saved = try capture().desks[0]
+        reset()
+        config.desks.focusPinned = false
+        DeskActions.configure()
+        let next = globalFocus.workspace.rootTilingContainer
+        let a = TestWindow.new(id: 31, parent: next)
+        let b = TestWindow.new(id: 32, parent: next)
+        let c = TestWindow.new(id: 33, parent: next)
+        saved.restore([1: a, 2: b, 3: c], frames: [:], active: true)
+        let restored = globalFocus.workspace
+        #expect(globalFocus.windowOrNil === c)
+        let tabs = try #require(restored.scrollingViewport?.tabs.first)
+        #expect(tabs.selected === a && tabs.windows == [a, b])
+        #expect(!restored.focusPinned && restored.pinFocusOverride == nil)
     }
 }

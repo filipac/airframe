@@ -2,13 +2,16 @@
 include::util/man-attributes.adoc[]
 :manname: aerospace-column
 // tag::purpose[]
-:manpurpose: Center, pin or resize the focused scrolling column
+:manpurpose: Manage scrolling columns, stacks and tabs
 // end::purpose[]
 
 == Synopsis
 [verse]
 // tag::synopsis[]
 aerospace column [-h|--help] (center|full-width|cycle-width|reset-width|pin-left|pin-right|unpin) [--window-id <window-id>]
+aerospace column focus-pinned (include|skip|config) [--window-id <window-id>]
+aerospace column (focus|move) (first|last|left|right|<number>) [--window-id <window-id>]
+aerospace column (stack-left|stack-right|tab-left|tab-right|tabs|pop-left|pop-right|balance) [--window-id <window-id>]
 
 // end::synopsis[]
 
@@ -17,8 +20,8 @@ aerospace column [-h|--help] (center|full-width|cycle-width|reset-width|pin-left
 // tag::body[]
 {manpurpose}
 
-A column can contain a vertical stack or an accordion. These actions keep the stack together.
-They apply only to a focused tile in a scrolling workspace. Leave zoom and full screen first.
+A column can hold one window, a vertical stack, an accordion or tabs.
+Commands apply only to a focused tile in a scrolling workspace. Leave zoom and full screen first.
 
 include::./util/conditional-options-header.adoc[]
 
@@ -31,6 +34,14 @@ center:: Toggle centering on this workspace. Follow focus and preview clipped ne
 pin-left:: Keep this column at the left edge while other columns scroll. Repeat to release it.
 pin-right:: Keep this column at the right edge instead. A pin occupies one of the maximum columns.
 unpin:: Release the pinned column and return it to its original position.
+focus-pinned:: Choose whether horizontal focus and the Option wheel include or skip the pin on this desk and workspace. Use config to follow the JSON5 preference. Clicking the pin always works.
+focus:: Focus the most recent window in the specified moving column. Positions count from 1, excluding the pin.
+move:: Reorder the whole moving column, keeping its stack, tabs and widths together.
+stack-left, stack-right:: Add the current window to the neighboring moving column.
+tab-left, tab-right:: Add the current window to the neighboring column as a tab.
+tabs:: Switch a stack between tabs and its previous layout. Focus up or down to switch tabs.
+pop-left, pop-right:: Detach one window from its stack as a neighboring moving column.
+balance:: Give the tiles in a vertical stack equal heights.
 full-width:: Expand the focused column to the usable width. Repeat to restore its preferred width.
 cycle-width:: Step through one third, one half and two thirds of the usable width.
 reset-width:: Return this column to its automatic share of the screen.

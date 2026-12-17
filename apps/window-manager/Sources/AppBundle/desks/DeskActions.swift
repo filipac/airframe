@@ -13,6 +13,7 @@ enum DeskActions {
     private(set) static var trees: [String: DeskTree] = [:]
     static var modeOverrides: [String: ScreenModeOverrides] = [:]
     private static var configuredModes: [String: DeskScreenModes] = [:]
+    private static var previousPinFocus = true
     private static var memberships: [UInt32: Set<UInt64>] = [:]
     private(set) static var savedLinks: [String: String] = [:]
     private static var links: DeskLinks?
@@ -135,15 +136,21 @@ enum DeskActions {
             activate(target)
         }
         trees = trees.filter { config.desks.names.contains($0.key) }
-        for (desk, tree) in trees where configuredModes[desk] != config.desks.screenModes[desk] {
+        for (desk, tree) in trees where configuredModes[desk] != config.desks.screenModes[desk] ||
+            previousPinFocus != config.desks.focusPinned {
+            let layoutChanged = !(configuredModes[desk] ?? .init()).sameLayout(as: config.desks.screenModes[desk])
             for (name, workspace) in tree.workspaces {
+                let priorPreference = configuredModes[desk]?.focusPinned?[name] ?? previousPinFocus
+                if priorPreference != workspace.configuredPinFocus { workspace.pinFocusOverride = nil }
+                guard layoutChanged else { continue }
                 let prior = modeOverrides[desk]?.columns?[name] ?? configuredModes[desk]?.columns?[name]
                 if prior != config.desks.screenModes[desk]?.columns?[name] { workspace.clearScrollingWidths() }
             }
         }
         modeOverrides = modeOverrides.filter {
-            config.desks.names.contains($0.key) && config.desks.screenModes[$0.key] == configuredModes[$0.key]
+            config.desks.names.contains($0.key) && (configuredModes[$0.key] ?? .init()).sameLayout(as: config.desks.screenModes[$0.key])
         }
+        previousPinFocus = config.desks.focusPinned
         configuredModes = config.desks.screenModes
         if following && !isUnitTest { rememberMemberships() }
         if !following { memberships = [:] }

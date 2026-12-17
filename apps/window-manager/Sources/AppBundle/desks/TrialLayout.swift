@@ -47,6 +47,8 @@ struct TrialLayout: Codable, Sendable {
         var pinWidth: Double?
         var pinOriginalWidth: Double?
         var movingWindow: UInt64?
+        var pinFocusOverride: Bool?
+        var configuredPinFocus: Bool?
     }
 
     struct Node: Codable, Sendable {
@@ -55,6 +57,7 @@ struct TrialLayout: Codable, Sendable {
         var weight: Double = 1
         var recent: UInt64?
         var children: [Node] = []
+        var tabs: Bool?
 
         @MainActor static func capture(_ node: TreeNode) -> Node? {
             let weight = (node.parent as? TilingContainer).map { Double(node.getWeight($0.orientation)) } ?? 1
@@ -65,7 +68,8 @@ struct TrialLayout: Codable, Sendable {
             let children = branch.children.compactMap { capture($0) }
             guard !children.isEmpty else { return nil }
             return Node(layout: toLayoutString(tc: branch), weight: max(1, weight),
-                        recent: branch.mostRecentLiveTilingWindow?.windowId.rawId, children: children)
+                        recent: branch.mostRecentLiveTilingWindow?.windowId.rawId, children: children,
+                        tabs: branch.scrollingTabs ? true : nil)
         }
 
         func isValid(_ allowed: Set<UInt64>, used: inout Set<UInt64>, depth: Int = 0) -> Bool {
@@ -154,7 +158,9 @@ extension TrialLayout.Desk {
                                                  pinWindow: view.pin?.branch.mostRecentLiveTilingWindow?.windowId.rawId,
                                                  pinSide: view.pin?.edge.rawValue, pinWidth: workspace.scrollingPin?.fraction,
                                                  pinOriginalWidth: view.pin?.branch.scrollingFraction,
-                                                 movingWindow: view.focusedWindow?.windowId.rawId)
+                                                 movingWindow: view.focusedWindow?.windowId.rawId,
+                                                 pinFocusOverride: workspace.pinFocusOverride,
+                                                 configuredPinFocus: workspace.configuredPinFocus)
             }
             for window in workspace.allInhabitedLeafWindowsRecursive {
                 if window.noOuterGapsInFullscreen { fullscreenWithoutGaps.append(window.windowId.rawId) }

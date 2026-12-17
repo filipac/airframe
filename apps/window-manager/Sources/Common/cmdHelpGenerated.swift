@@ -19,6 +19,9 @@ let close_help_generated = """
     """
 let column_help_generated = """
     USAGE: column [-h|--help] (center|full-width|cycle-width|reset-width|pin-left|pin-right|unpin) [--window-id <window-id>]
+       OR: column focus-pinned (include|skip|config) [--window-id <window-id>]
+       OR: column (focus|move) (first|last|left|right|<number>) [--window-id <window-id>]
+       OR: column (stack-left|stack-right|tab-left|tab-right|tabs|pop-left|pop-right|balance) [--window-id <window-id>]
     """
 let config_help_generated = """
     USAGE: config [-h|--help] --get <name> [--json] [--keys]

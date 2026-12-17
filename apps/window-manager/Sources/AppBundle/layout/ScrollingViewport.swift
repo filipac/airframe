@@ -173,6 +173,7 @@ struct ScrollingViewport {
     let fullWidthIndex: Int?
     let preferredWidths: [Double]
     let geometry: ScrollingGeometry
+    let tabs: [ScrollingTabs]
     let focusedWindow: Window?
     let movingForward: Bool
     var firstIndex: Int { geometry.range.lowerBound }
@@ -218,8 +219,17 @@ struct ScrollingViewport {
         preferredWidths = Self.resolvedWidths(columns.map(\.scrollingFraction), capacity: slots)
         var widths = preferredWidths
         if let fullWidthIndex { widths[fullWidthIndex] = 1 }
-        geometry = ScrollingGeometry(bounds: pin?.remaining ?? bounds, gap: gap, fractions: widths,
+        let geometry = ScrollingGeometry(bounds: pin?.remaining ?? bounds, gap: gap, fractions: widths,
                                      first: first, focus: active, maximum: slots, centered: workspace.scrollingCentered)
+        self.geometry = geometry
+        var tabs: [ScrollingTabs] = []
+        if let pin, let bar = ScrollingTabs(pin.branch, frame: pin.frame) { tabs.append(bar) }
+        for i in geometry.range where columns[i] is TilingContainer {
+            if let frame = geometry.frame(at: i), let bar = ScrollingTabs(columns[i], frame: frame) {
+                tabs.append(bar)
+            }
+        }
+        self.tabs = tabs
         movingForward = geometry.range.lowerBound >= (anchor?.index ?? 0)
     }
 
@@ -236,6 +246,7 @@ struct ScrollingViewport {
     }
 
     func isSuppressed(_ window: Window) -> Bool {
+        if let bar = tabs.first(where: { $0.group === window.parent }) { return bar.selected !== window }
         guard isSplit, let branch = window.childBelow(root) else { return false }
         return branch !== pin?.branch && !columns[geometry.range].contains(branch)
     }

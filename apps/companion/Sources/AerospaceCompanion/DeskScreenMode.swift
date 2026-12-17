@@ -40,6 +40,22 @@ struct ScrollingViewport: Equatable {
 }
 
 enum ColumnAction: String, CaseIterable {
+    case includePin = "focus-pinned include"
+    case skipPin = "focus-pinned skip"
+    case configuredPin = "focus-pinned config"
+    case tabs, balance
+    case stackLeft = "stack-left"
+    case stackRight = "stack-right"
+    case tabLeft = "tab-left"
+    case tabRight = "tab-right"
+    case popLeft = "pop-left"
+    case popRight = "pop-right"
+    case moveLeft = "move left"
+    case moveRight = "move right"
+    case moveFirst = "move first"
+    case moveLast = "move last"
+    case first = "focus first"
+    case last = "focus last"
     case center
     case fullWidth = "full-width"
     case cycleWidth = "cycle-width"
@@ -50,6 +66,23 @@ enum ColumnAction: String, CaseIterable {
 
     var title: String {
         switch self {
+        case .includePin: "Include pinned column"
+        case .skipPin: "Skip pinned column"
+        case .configuredPin: "Use configuration"
+        case .tabs: "Show as tabs"
+        case .balance: "Equal heights"
+        case .stackLeft: "Stack with left"
+        case .stackRight: "Stack with right"
+        case .tabLeft: "Tab with left"
+        case .tabRight: "Tab with right"
+        case .popLeft: "Pop out to left"
+        case .popRight: "Pop out to right"
+        case .moveLeft: "Move column left"
+        case .moveRight: "Move column right"
+        case .moveFirst: "Move column to start"
+        case .moveLast: "Move column to end"
+        case .first: "Focus first column"
+        case .last: "Focus last column"
         case .pinLeft: "Pin left"
         case .pinRight: "Pin right"
         case .unpin: "Unpin column"
@@ -62,6 +95,16 @@ enum ColumnAction: String, CaseIterable {
 
     var icon: String {
         switch self {
+        case .includePin: "pin"
+        case .skipPin: "pin.slash"
+        case .configuredPin: "arrow.counterclockwise"
+        case .tabs, .tabLeft, .tabRight: "rectangle.on.rectangle"
+        case .balance: "equal"
+        case .stackLeft, .stackRight: "rectangle.split.1x2"
+        case .popLeft, .moveLeft: "arrow.left"
+        case .popRight, .moveRight: "arrow.right"
+        case .first, .moveFirst: "arrow.left.to.line"
+        case .last, .moveLast: "arrow.right.to.line"
         case .pinLeft: "sidebar.left"
         case .pinRight: "sidebar.right"
         case .unpin: "pin.slash"
@@ -86,6 +129,8 @@ struct ScrollingColumns: Equatable {
     let allowsPins: Bool
     let pinSide: String?
     let pinFocused: Bool
+    let controls: DesktopSnapshot.ColumnControls?
+    let index: Int?
 
     init?(_ workspace: AWorkspace, in snapshot: Snapshot) {
         guard workspace.screenMode == .scrolling, snapshot.capabilities.contains("scrolling-columns") else { return nil }
@@ -97,6 +142,8 @@ struct ScrollingColumns: Equatable {
         allowsPins = snapshot.capabilities.contains("column-pinning")
         pinSide = workspace.scrollingPinSide
         pinFocused = workspace.scrollingPinFocused
+        controls = snapshot.capabilities.contains("column-tools") ? workspace.columnControls : nil
+        index = workspace.scrollingIndex
         if snapshot.capabilities.contains("column-actions"), !workspace.zoomed,
            let window = snapshot.focusedWindow, window.session == workspace.session,
            window.workspace == workspace.name, !window.fullscreen, !window.isFloating, !window.suppressedByZoom {
@@ -107,12 +154,25 @@ struct ScrollingColumns: Equatable {
     }
 
     func isSelected(_ action: ColumnAction) -> Bool {
+        (action == .tabs && controls?.tabbed == true) ||
+        (action == .includePin && controls?.focusPinned == true) ||
+        (action == .skipPin && controls?.focusPinned == false) ||
+        (action == .configuredPin && controls?.followsConfig == true) ||
         (action == .center && centered) || (action == .fullWidth && fullWidth) ||
         (pinFocused && ((action == .pinLeft && pinSide == "left") || (action == .pinRight && pinSide == "right")))
     }
 
     func allows(_ action: ColumnAction) -> Bool {
         switch action {
+        case .includePin, .skipPin, .configuredPin: return controls != nil
+        case .tabs: return (controls?.stackSize ?? 0) > 1
+        case .balance: return controls?.canBalance == true
+        case .popLeft, .popRight: return !pinFocused && (controls?.stackSize ?? 0) > 1
+        case .moveLeft, .moveFirst, .tabLeft, .stackLeft:
+            return controls != nil && !pinFocused && (index ?? 0) > 0
+        case .moveRight, .moveLast, .tabRight, .stackRight:
+            return controls != nil && !pinFocused && index != nil && (index ?? 0) < (viewport?.total ?? 0) - 1
+        case .first, .last: return controls != nil && (viewport?.total ?? 0) > 1
         case .pinLeft, .pinRight:
             return allowsPins && (capacity ?? 0) > 1 && ((viewport?.total ?? 0) > 1 || pinSide != nil)
         case .unpin: return allowsPins && pinSide != nil
@@ -196,7 +256,7 @@ struct DeskScreenModeState: Equatable {
 
     func columnCommand(_ action: ColumnAction) -> [String]? {
         guard !picker.desks.suspended, let columns, columns.allows(action), let id = columns.focusedWindow else { return nil }
-        return ["column", action.rawValue, "--window-id", String(id)]
+        return ["column"] + action.rawValue.components(separatedBy: " ") + ["--window-id", String(id)]
     }
 
     func command(_ mode: DeskScreenMode, scope: Scope, columns count: Int? = nil) -> [String]? {
@@ -244,6 +304,17 @@ struct DeskScreenModeMenu: View {
         .disabled(state.picker.desks.suspended || store.busyDesk != nil || store.awaitingSnapshot)
     }
 
+    @ViewBuilder private func actions(_ items: [ColumnAction], _ columns: ScrollingColumns) -> some View {
+        ForEach(items.filter(columns.allows), id: \.self) { action in
+            Button {
+                store.changeColumn(action, from: state)
+            } label: {
+                Label(action.title, systemImage: columns.isSelected(action) ? "checkmark" : action.icon)
+            }
+            .accessibilityAddTraits(columns.isSelected(action) ? .isSelected : [])
+        }
+    }
+
     private func columnMenu(_ columns: ScrollingColumns, target: String) -> some View {
         Menu {
             Section("Maximum columns · \(target)") {
@@ -263,13 +334,27 @@ struct DeskScreenModeMenu: View {
             }
             if columns.focusedWindow != nil {
                 Section("Focused column") {
-                    ForEach(ColumnAction.allCases.filter(columns.allows), id: \.self) { action in
-                        Button {
-                            store.changeColumn(action, from: state)
-                        } label: {
-                            Label(action.title, systemImage: columns.isSelected(action) ? "checkmark" : action.icon)
+                    actions([.center, .fullWidth, .cycleWidth, .resetWidth, .tabs], columns)
+                    let arrange: [ColumnAction] = [.tabLeft, .tabRight, .stackLeft, .stackRight, .popLeft, .popRight, .balance]
+                    if arrange.contains(where: columns.allows) {
+                        Menu("Stacks and tabs") { actions(arrange, columns) }
+                    }
+                    if columns.allows(.first) {
+                        Menu("Move and focus") {
+                            actions([.moveLeft, .moveRight, .moveFirst, .moveLast, .first, .last], columns)
                         }
-                        .accessibilityAddTraits(columns.isSelected(action) ? .isSelected : [])
+                    }
+                }
+                if columns.allowsPins {
+                    Section("Pinning") {
+                        actions([.pinLeft, .pinRight, .unpin], columns)
+                        if let controls = columns.controls {
+                            Menu("⌥H/L and wheel · \(controls.focusPinned ? "Include pin" : "Skip pin")") {
+                                actions([.includePin, .skipPin], columns)
+                                Divider()
+                                actions([.configuredPin], columns)
+                            }
+                        }
                     }
                 }
             }

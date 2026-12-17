@@ -28,13 +28,32 @@ struct FocusCommand: Command {
         switch args.target {
             case .direction(let direction):
                 let window = target.windowOrNil
-                if direction.orientation == .h, zoom == nil, let window, !window.isFloating,
-                   let view = target.workspace.scrollingViewport, view.pin != nil {
-                    if let neighbor = view.horizontalDestination(from: window, right: direction.isPositive,
-                                                                 wrap: args.boundariesAction == .wrapAroundTheWorkspace) {
-                        return .from(bool: neighbor.focusWindow())
+                if zoom == nil, let window, !window.isFloating, let view = target.workspace.scrollingViewport {
+                    let wrap = args.boundariesAction == .wrapAroundTheWorkspace
+                    if direction.orientation == .h, view.pin != nil {
+                        if let neighbor = view.horizontalDestination(from: window, right: direction.isPositive, wrap: wrap) {
+                            return .from(bool: neighbor.focusWindow())
+                        }
+                        return hitWorkspaceBoundaries(target, io, args, direction)
                     }
-                    return hitWorkspaceBoundaries(target, io, args, direction)
+                    // A tabbed accordion may be horizontal underneath. Expose
+                    // the same H/L columns and J/K tabs for either orientation.
+                    if let tabs = view.tabs.first(where: { $0.group === window.parent }) {
+                        let step = direction.isPositive ? 1 : -1
+                        if direction.orientation == .v, let i = tabs.windows.firstIndex(of: window) {
+                            let n = tabs.windows.count
+                            if wrap || tabs.windows.indices.contains(i + step) {
+                                return .from(bool: tabs.windows[(i + step + n) % n].focusWindow())
+                            }
+                        } else if let i = view.columnIndex(of: window) {
+                            let n = view.columns.count
+                            if wrap || view.columns.indices.contains(i + step),
+                               let next = view.columns[(i + step + n) % n].mostRecentLiveTilingWindow {
+                                return .from(bool: next.focusWindow())
+                            }
+                        }
+                        return hitWorkspaceBoundaries(target, io, args, direction)
+                    }
                 }
                 if let (parent, _, neighborIndex) = window?.closestParent(hasInhabitedChildrenInDirection: direction, withLayout: nil) {
                     let neighbor = parent.children[neighborIndex]

@@ -386,4 +386,111 @@ struct ScrollingNavigationTests {
         #expect(!target.navigate(1))
         #expect(globalFocus.workspace.name == "X")
     }
+
+    @Test func skipPinWrapsOnlyMovingColumnsAndClickingThePinReturnsToTheLastOne() async throws {
+        defer { DeskActions.reset() }
+        let ws = globalFocus.workspace
+        let a = TestWindow.new(id: 1, parent: ws.rootTilingContainer)
+        let pin = TestWindow.new(id: 2, parent: ws.rootTilingContainer)
+        let c = TestWindow.new(id: 3, parent: ws.rootTilingContainer)
+        for side in ["left", "right"] {
+            #expect(pin.focusWindow())
+            try await run("column pin-\(side)")
+            try await run("column focus-pinned skip --window-id 1", ok: false)
+            #expect(ws.focusPinned)
+            try await run("column focus-pinned skip --window-id 2")
+            #expect(!ws.focusPinned && pin.isHiddenInCorner == false)
+            #expect(a.focusWindow())
+            try await layoutWorkspaces(enabled: true)
+            let fixed = pin.lastAppliedLayoutPhysicalRect
+            for direction in ["right", "left"] {
+                let step = direction == "right" ? 1 : -1
+                for expected in [c, a, c] {
+                    let view = try #require(ws.scrollingViewport)
+                    #expect(view.wrappedColumn(from: globalFocus.windowOrNil, step: step) === expected)
+                    try await run("focus --boundaries-action wrap-around-the-workspace \(direction)")
+                    #expect(globalFocus.windowOrNil === expected)
+                    #expect(!expected.isHiddenInCorner && !pin.isHiddenInCorner && pin.lastAppliedLayoutPhysicalRect?.minX == fixed?.minX)
+                }
+                #expect(pin.focusWindow())
+                try await layoutWorkspaces(enabled: true)
+                #expect(ws.scrollingViewport?.wrappedColumn(from: pin, step: step) === c)
+                try await run("focus --boundaries-action wrap-around-the-workspace \(direction)")
+                #expect(globalFocus.windowOrNil === c)
+                #expect(a.focusWindow())
+                try await layoutWorkspaces(enabled: true)
+            }
+            try await run("column focus-pinned include")
+            #expect(ws.focusPinned && ws.pinFocusOverride == true)
+            try await run("focus --boundaries-action wrap-around-the-workspace left")
+            #expect(globalFocus.windowOrNil === pin)
+            try await run("column focus-pinned config")
+            #expect(ws.focusPinned && ws.pinFocusOverride == nil)
+        }
+    }
+
+    @Test func tabbedStackKeepsWeightsAndItsLastSelectionAsColumnsMove() async throws {
+        defer { DeskActions.reset() }
+        let ws = globalFocus.workspace
+        let root = ws.rootTilingContainer
+        let group = TilingContainer(parent: root, adaptiveWeight: 960, .v, .tiles, index: INDEX_BIND_LAST)
+        let a = TestWindow.new(id: 1, parent: group)
+        let b = TestWindow.new(id: 2, parent: group)
+        let c = TestWindow.new(id: 3, parent: root)
+        a.setWeight(.v, 700)
+        b.setWeight(.v, 300)
+        #expect(b.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        let original = a.lastAppliedLayoutPhysicalRect
+        try await run("column tabs")
+        let tabs = try #require(ws.scrollingViewport?.tabs.first)
+        #expect(tabs.selected === b && tabs.windows == [a, b])
+        #expect(a.isHiddenInCorner && !b.isHiddenInCorner && !c.isHiddenInCorner)
+        #expect(tabs.content.minY == tabs.bar.minY + 34 && b.lastAppliedLayoutPhysicalRect?.height == tabs.content.height)
+        let display = ws.workspaceMonitorInfo.monitorAppKitNsScreenScreensId
+        #expect(!tabs.select(c, in: ws, display: display))
+        #expect(!tabs.select(a, in: ws, display: display + 1))
+        #expect(tabs.select(a, in: ws, display: display))
+        try await layoutWorkspaces(enabled: true)
+        #expect(!a.isHiddenInCorner && b.isHiddenInCorner)
+        try await run("column move last")
+        #expect(root.children == [c, group] && globalFocus.windowOrNil === a)
+        try await run("column focus first")
+        #expect(globalFocus.windowOrNil === c)
+        try await run("focus right")
+        #expect(globalFocus.windowOrNil === a)
+        try await run("focus --boundaries-action wrap-around-the-workspace up")
+        #expect(globalFocus.windowOrNil === b)
+        try await run("column move 1")
+        try await run("column tabs")
+        #expect(!a.isHiddenInCorner && !b.isHiddenInCorner && a.lastAppliedLayoutPhysicalRect?.height == original?.height)
+        #expect(!tabs.select(a, in: ws, display: display))
+        try await run("column balance")
+        #expect(a.getWeight(.v) == b.getWeight(.v))
+    }
+
+    @Test func tabJoinAndPopWorkWhenTheLastTwoColumnsNormalizeIntoOne() async throws {
+        config.enableNormalizationFlattenContainers = true
+        defer { DeskActions.reset() }
+        let ws = globalFocus.workspace
+        let a = TestWindow.new(id: 1, parent: ws.rootTilingContainer)
+        let b = TestWindow.new(id: 2, parent: ws.rootTilingContainer)
+        #expect(b.focusWindow())
+        try await run("column tab-left")
+        let view = try #require(ws.scrollingViewport)
+        #expect(view.tabs.count == 1 && view.tabs.first?.selected === b)
+        #expect(a.isHiddenInCorner && !b.isHiddenInCorner)
+        try await run("focus up")
+        #expect(!a.isHiddenInCorner && b.isHiddenInCorner && globalFocus.windowOrNil === a)
+        try await run("column pop-left")
+        #expect(ws.scrollingViewport?.columns == [a, b] && ws.scrollingViewport?.tabs.isEmpty == true)
+        #expect(!a.isHiddenInCorner && !b.isHiddenInCorner)
+        try await run("column stack-right")
+        #expect(ws.scrollingViewport?.tabs.isEmpty == true)
+        #expect(!a.isHiddenInCorner && !b.isHiddenInCorner)
+        try await run("column tabs")
+        #expect(!a.isHiddenInCorner && b.isHiddenInCorner)
+        try await run("column pop-right")
+        #expect(ws.scrollingViewport?.columns == [b, a] && b.isHiddenInCorner == false)
+    }
 }

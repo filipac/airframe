@@ -13,7 +13,7 @@ public struct ManagerStatus: Codable, Equatable, Sendable {
         self.role = role
         capabilities = ["snapshot", "state-changed", "group-zoom", "focus-group", "center-focus",
                         "desk", "desk-send-window", "move-workspace", "expected-revision", "config-reload-hud", "animated-layout"]
-            + (role == .managing ? ["desk-preview", "desk-screen-mode", "trial-layout", "scrolling-columns", "column-actions", "column-pinning"] : [])
+            + (role == .managing ? ["desk-preview", "desk-screen-mode", "trial-layout", "scrolling-columns", "column-actions", "column-pinning", "column-tools"] : [])
     }
 }
 
@@ -65,6 +65,23 @@ public struct DesktopSnapshot: Codable, Equatable, Sendable {
         }
     }
 
+    /// Optional so a newer Companion can still read older managers.
+    public struct ColumnControls: Codable, Equatable, Sendable {
+        public let focusPinned: Bool
+        public let followsConfig: Bool
+        public let tabbed: Bool
+        public let stackSize: Int
+        public let canBalance: Bool
+
+        public init(focusPinned: Bool, followsConfig: Bool, tabbed: Bool, stackSize: Int, canBalance: Bool) {
+            self.focusPinned = focusPinned
+            self.followsConfig = followsConfig
+            self.tabbed = tabbed
+            self.stackSize = stackSize
+            self.canBalance = canBalance
+        }
+    }
+
     public struct Space: Codable, Equatable, Sendable {
         public let name: String
         public let monitor: Int
@@ -92,6 +109,7 @@ public struct DesktopSnapshot: Codable, Equatable, Sendable {
         public let scrollingPinSide: String?
         public let scrollingPinnedWindow: UInt64?
         public let scrollingPinFocused: Bool?
+        public let columnControls: ColumnControls?
         public init(name: String, monitor: Int, focused: Bool, visible: Bool, layout: String,
                     groups: [Group], activeGroup: Int?, zoomed: Bool, centerFocusedWindow: UInt64? = nil,
                     screenMode: String? = nil, scrollingFirst: Int? = nil,
@@ -99,7 +117,8 @@ public struct DesktopSnapshot: Codable, Equatable, Sendable {
                     scrollingCapacity: Int? = nil, scrollingCentered: Bool? = nil,
                     scrollingFocusedColumn: Int? = nil, scrollingFullWidthColumn: Int? = nil,
                     scrollingPreviewColumns: [Int]? = nil, scrollingPinSide: String? = nil,
-                    scrollingPinnedWindow: UInt64? = nil, scrollingPinFocused: Bool? = nil) {
+                    scrollingPinnedWindow: UInt64? = nil, scrollingPinFocused: Bool? = nil,
+                    columnControls: ColumnControls? = nil) {
             self.name = name
             self.monitor = monitor
             self.focused = focused
@@ -122,6 +141,7 @@ public struct DesktopSnapshot: Codable, Equatable, Sendable {
             self.scrollingPinSide = scrollingPinSide
             self.scrollingPinnedWindow = scrollingPinnedWindow
             self.scrollingPinFocused = scrollingPinFocused
+            self.columnControls = columnControls
         }
     }
 

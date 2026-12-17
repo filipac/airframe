@@ -159,4 +159,25 @@ struct ScrollingIndicatorTests {
         #expect(!preview.isVisible)
         preview.hidePreview()
     }
+
+    @MainActor @Test func tabTargetsFollowSelectionInCompactAndWideColumns() throws {
+        _ = NSApplication.shared
+        let view = ScrollingTabBar(frame: CGRect(x: 0, y: 0, width: 290, height: 30))
+        let items = (0..<8).map { ScrollingTabBar.Item(title: "Window \($0)", icon: nil) }
+        var presses: [Int] = []
+        view.update(items, selected: 5) { presses.append($0) }
+        var buttons = view.subviews.compactMap { $0 as? NSButton }
+        #expect(buttons.count == 4 && buttons.allSatisfy { view.bounds.contains($0.frame) })
+        #expect(buttons.first?.accessibilityLabel() == "Previous tab")
+        #expect(buttons.last?.accessibilityLabel() == "Next tab")
+        buttons.first?.performClick(nil)
+        buttons.last?.performClick(nil)
+        #expect(presses == [4, 6])
+        view.setFrameSize(CGSize(width: 720, height: 30))
+        view.update(Array(items.prefix(2)), selected: 0) { presses.append(10 + $0) }
+        buttons = view.subviews.compactMap { $0 as? NSButton }
+        #expect(buttons.count == 2 && buttons.last?.accessibilityLabel() == "Tab 2, Window 1")
+        buttons.last?.performClick(nil)
+        #expect(presses == [4, 6, 11])
+    }
 }

@@ -1,0 +1,101 @@
+import AirframeProtocol
+import AppKit
+import Common
+
+extension ScrollingViewport {
+    func controls(in workspace: Workspace, focused: Window?) -> DesktopSnapshot.ColumnControls {
+        let leaf = focused?.nodeWorkspace === workspace ? focused : root.mostRecentLiveTilingWindow
+        let column = isSplit ? leaf?.childBelow(root) : root
+        let group = column as? TilingContainer
+        let members = column.flatMap { ScrollingTabs.members(of: $0) }?.count ?? 1
+        let tabbed = members > 1 && group?.scrollingTabs == true
+        return .init(focusPinned: workspace.focusPinned, followsConfig: workspace.pinFocusOverride == nil,
+                     tabbed: tabbed, stackSize: members, canBalance: members > 1 && !tabbed &&
+                        group?.orientation == .v && group?.layout == .tiles)
+    }
+
+    func position(_ value: String, from current: Int?) -> Int? {
+        let target: Int
+        switch value {
+            case "first": target = 0
+            case "last": target = columns.count - 1
+            case "left": target = (current ?? 0) - 1
+            case "right": target = (current ?? columns.count) + 1
+            default:
+                guard let number = Int(value), number > 0 else { return nil }
+                target = number - 1
+        }
+        return columns.indices.contains(target) ? target : nil
+    }
+
+    /// Move the entire branch, including its proportions, tab state and MRU.
+    /// Slots count live moving columns, not floating, pinned or dormant windows.
+    @discardableResult
+    func moveColumn(from: Int, to: Int) -> Bool {
+        guard isSplit, columns.indices.contains(from), columns.indices.contains(to),
+              let workspace = root.nodeWorkspace, let active = columns[from].mostRecentLiveTilingWindow,
+              columns[from].parent === root, columns[to].parent === root,
+              let slot = columns[to].ownIndex(in: .all) else { return false }
+        if from != to {
+            let branch = columns[from]
+            let previous = branch.unbindFromParent()
+            branch.bind(to: root, adaptiveWeight: previous.adaptiveWeight, index: slot)
+            workspace.keepScrollPositionAfterSwap()
+        }
+        active.markAsMostRecentChild()
+        return active.focusWindow()
+    }
+
+    func stack(_ window: Window, at index: Int, asTabs: Bool) -> Bool {
+        guard isSplit, let workspace = root.nodeWorkspace,
+              let origin = columnIndex(of: window), abs(origin - index) == 1, columns.indices.contains(index),
+              columns[index].parent === root else { return false }
+        let target = columns[index]
+        let width = target.scrollingFraction
+        let full = workspace.scrollingFullWidthColumn === target
+        let group: TilingContainer
+        if let existing = target as? TilingContainer {
+            guard existing.lifeStatus == .alive, existing.orientation == .v || existing.layout == .accordion,
+                  existing.inhabitedChildren.allSatisfy({ $0 is Window }) else { return false }
+            group = existing
+        } else {
+            guard target is Window else { return false }
+            let old = target.unbindFromParent()
+            group = TilingContainer.newVTiles(parent: root, adaptiveWeight: old.adaptiveWeight, index: old.index)
+            target.bind(to: group, adaptiveWeight: WEIGHT_AUTO, index: 0)
+        }
+        window.bind(to: group, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+        group.scrollingFraction = width
+        if asTabs { group.scrollingTabs = true }
+        workspace.scaleWeightsOnNextLayout = true
+        workspace.normalizeContainers()
+        if full { workspace.scrollingFullWidthColumn = group.isBound ? group : workspace.rootTilingContainer }
+        window.markAsMostRecentChild()
+        return window.focusWindow()
+    }
+
+    func pop(_ window: Window, right: Bool) -> Bool {
+        guard let workspace = root.nodeWorkspace, let index = columnIndex(of: window),
+              let group = columns[index] as? TilingContainer,
+              window.parent === group, let members = ScrollingTabs.members(of: group) else { return false }
+        let width = group.scrollingFraction
+        let parent = workspace.tilingContainerForNewColumn()
+        guard let slot = group.ownIndex(in: .all), group.parent === parent else { return false }
+        if members.count == 2 { group.scrollingTabs = false }
+        window.bind(to: parent, adaptiveWeight: WEIGHT_AUTO, index: slot + (right ? 1 : 0))
+        window.scrollingFraction = width
+        workspace.scaleWeightsOnNextLayout = true
+        workspace.normalizeContainers()
+        window.markAsMostRecentChild()
+        return window.focusWindow()
+    }
+
+    func balanceStack(_ column: TreeNode) -> Bool {
+        guard let group = column as? TilingContainer, group.orientation == .v,
+              group.layout == .tiles, !group.scrollingTabs, let leaves = ScrollingTabs.members(of: column) else { return false }
+        let share = leaves.map { $0.getWeight(.v) }.reduce(0, +) / CGFloat(leaves.count)
+        guard share.isFinite, share > 0 else { return false }
+        for leaf in leaves { leaf.setWeight(.v, share) }
+        return true
+    }
+}

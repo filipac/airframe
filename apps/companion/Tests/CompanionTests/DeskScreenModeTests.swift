@@ -120,7 +120,7 @@ final class DeskScreenModeTests: XCTestCase {
         var source = Fixtures.airframeClient(Self.tourDesktop(capacity: 3)).fetch()
         let current = try XCTUnwrap(DeskScreenModeState(source))
         XCTAssertNil(current.columnCommand(.unpin))
-        for action in ColumnAction.allCases where action != .unpin {
+        for action in [ColumnAction.center, .cycleWidth, .resetWidth, .fullWidth, .pinLeft, .pinRight] {
             XCTAssertEqual(current.columnCommand(action), ["column", action.rawValue, "--window-id", "23"])
         }
         var pinned = source
@@ -425,5 +425,38 @@ final class DeskScreenModeTests: XCTestCase {
             renderOverlay(to: url.path, size: NSSize(width: width, height: height), store: store)
             XCTAssertGreaterThan(try Data(contentsOf: url).count, 1_000)
         }
+    }
+
+    @MainActor
+    func testPinTraversalAndStackCommandsStayScopedToTheSelectedColumn() throws {
+        var source = Fixtures.airframeClient(Self.tourDesktop(capacity: 3)).fetch()
+        source.capabilities.insert("column-tools")
+        source.workspaces[0].columnControls = .init(focusPinned: false, followsConfig: false, tabbed: true,
+                                                    stackSize: 2, canBalance: false)
+        source.workspaces[0].scrollingIndex = 1
+        let state = try XCTUnwrap(DeskScreenModeState(source))
+        let columns = try XCTUnwrap(state.columns)
+        XCTAssertTrue(columns.isSelected(.skipPin))
+        XCTAssertFalse(columns.isSelected(.includePin))
+        XCTAssertFalse(columns.isSelected(.configuredPin))
+        XCTAssertTrue(columns.isSelected(.tabs))
+        XCTAssertNil(state.columnCommand(.balance))
+        for (action, option) in [(ColumnAction.includePin, "include"), (.skipPin, "skip"), (.configuredPin, "config")] {
+            XCTAssertEqual(state.columnCommand(action), ["column", "focus-pinned", option, "--window-id", "23"])
+        }
+        XCTAssertEqual(state.columnCommand(.tabs), ["column", "tabs", "--window-id", "23"])
+        XCTAssertEqual(state.columnCommand(.tabLeft), ["column", "tab-left", "--window-id", "23"])
+        XCTAssertEqual(state.columnCommand(.moveFirst), ["column", "move", "first", "--window-id", "23"])
+        source.workspaces[0].columnControls = .init(focusPinned: true, followsConfig: true, tabbed: false,
+                                                    stackSize: 1, canBalance: false)
+        let updated = try XCTUnwrap(DeskScreenModeState(source))
+        XCTAssertTrue(updated.columns?.isSelected(.configuredPin) == true)
+        XCTAssertTrue(updated.columns?.isSelected(.includePin) == true)
+        XCTAssertNil(updated.columnCommand(.tabs))
+        XCTAssertNil(updated.columnCommand(.popRight))
+        source.capabilities.remove("column-tools")
+        let older = try XCTUnwrap(DeskScreenModeState(source))
+        XCTAssertNil(older.columnCommand(.skipPin))
+        XCTAssertNil(older.columnCommand(.tabLeft))
     }
 }

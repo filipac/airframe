@@ -10,6 +10,13 @@ struct DeskScreenModes: Equatable, Codable, Sendable {
     var displays: [String: ScreenMode] = [:]
     var workspaces: [String: ScreenMode] = [:]
     var columns: [String: Int]?
+    var focusPinned: [String: Bool]?
+
+    func sameLayout(as other: DeskScreenModes?) -> Bool {
+        let other = other ?? .init()
+        return defaultMode == other.defaultMode && displays == other.displays &&
+            workspaces == other.workspaces && columns == other.columns
+    }
 }
 
 struct ScreenModeOverrides: Equatable, Codable, Sendable {
@@ -32,6 +39,15 @@ extension MonitorInfo {
 
 extension Workspace {
     @MainActor var scrollingDisplayKey: String { workspaceMonitorInfo.screenModeKey }
+
+    @MainActor var configuredPinFocus: Bool {
+        guard let desk = DeskActions.trees.first(where: { $0.value.workspaces[name] === self })?.key else {
+            return config.desks.focusPinned
+        }
+        return config.desks.screenModes[desk]?.focusPinned?[name] ?? config.desks.focusPinned
+    }
+
+    @MainActor var focusPinned: Bool { pinFocusOverride ?? configuredPinFocus }
 
     @MainActor var scrollingCapacity: Int {
         guard let desk = DeskActions.trees.first(where: { $0.value.workspaces[name] === self })?.key else { return 2 }
@@ -70,6 +86,7 @@ extension DeskActions {
         if let workspace {
             guard display == nil, !workspace.isEmpty else { return false }
             changes.workspaces[workspace] = mode
+            if mode == nil { trees[desk]?.workspaces[workspace]?.pinFocusOverride = nil }
             if columns != nil || (mode == nil && changes.columns?[workspace] != nil) {
                 var sizes = changes.columns ?? [:]
                 sizes[workspace] = columns
@@ -82,6 +99,7 @@ extension DeskActions {
         } else {
             if mode == nil {
                 for name in (changes.columns ?? [:]).keys { trees[desk]?.workspaces[name]?.clearScrollingWidths() }
+                if let tree = trees[desk] { for workspace in tree.workspaces.values { workspace.pinFocusOverride = nil } }
                 changes = ScreenModeOverrides()
             } else {
                 changes.all = mode
@@ -114,6 +132,20 @@ func parseScreenModes(
                 case "default":
                     if let mode = entry.asStringOrNil.flatMap(ScreenMode.init(rawValue:)) { settings.defaultMode = mode }
                     else { c.errors.append(.init(item, "Use 'tiling' or 'scrolling'")) }
+                case "focus-pinned":
+                    guard let values = entry.asDictOrNil else {
+                        c.errors.append(.init(item, "Expected true or false keyed by workspace"))
+                        continue
+                    }
+                    var preferences: [String: Bool] = [:]
+                    for (space, value) in values {
+                        guard !space.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                            c.errors.append(.init(item, "Choose a workspace name"))
+                            continue
+                        }
+                        preferences[space] = parseBool(value, item + .key(space)).getOrNil(appendErrorTo: &c.errors)
+                    }
+                    if !preferences.isEmpty { settings.focusPinned = preferences }
                 case "columns":
                     guard let counts = entry.asDictOrNil else {
                         c.errors.append(.init(item, "Expected column counts keyed by workspace"))

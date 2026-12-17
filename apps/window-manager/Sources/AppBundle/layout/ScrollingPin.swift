@@ -81,6 +81,15 @@ extension ScrollingViewport {
     /// Without wrap, return to the visible neighbor when leaving the pin.
     func horizontalDestination(from window: Window, right: Bool, wrap: Bool) -> Window? {
         guard let pin else { return nil }
+        if root.nodeWorkspace?.focusPinned == false {
+            // A direct click can still enter the pin. Either arrow returns to
+            // the previous moving column without advancing it by an extra step.
+            if isPinned(window) { return focusedWindow ?? columns.first?.mostRecentLiveTilingWindow }
+            guard let index = columnIndex(of: window) else { return nil }
+            let next = index + (right ? 1 : -1)
+            guard wrap || columns.indices.contains(next) else { return nil }
+            return columns[(next + columns.count) % columns.count].mostRecentLiveTilingWindow
+        }
         let towardPin = right == (pin.edge == .right)
         if isPinned(window) {
             guard !towardPin || wrap else { return nil }

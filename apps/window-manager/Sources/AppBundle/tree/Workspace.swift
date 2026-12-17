@@ -13,6 +13,7 @@ final class Workspace: TreeNode, NonLeafTreeNodeObject, Hashable, Comparable {
     @MainActor weak var centerFocusTarget: Window?
     @MainActor var scaleWeightsOnNextLayout = false
     @MainActor var scrollingPin: ScrollingPin?
+    @MainActor var pinFocusOverride: Bool?
     @MainActor var scrollingCentered = false
     @MainActor weak var scrollingFullWidthColumn: TreeNode?
     @MainActor var scrollingAnchors: [String: ScrollingAnchor] = [:]
