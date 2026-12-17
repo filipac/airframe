@@ -108,13 +108,20 @@ public struct DesktopSnapshot: Codable, Equatable, Sendable {
         public let canToggle: Bool
         public let canJoinLeft: Bool
         public let canJoinRight: Bool
+        // Build 13 exposes join and pop only. A missing move flag keeps the
+        // new control hidden when connected to that manager.
+        public let canMoveLeft: Bool?
+        public let canMoveRight: Bool?
 
-        public init(window: UInt64, tabbed: Bool, canToggle: Bool, canJoinLeft: Bool, canJoinRight: Bool) {
+        public init(window: UInt64, tabbed: Bool, canToggle: Bool, canJoinLeft: Bool, canJoinRight: Bool,
+                    canMoveLeft: Bool? = nil, canMoveRight: Bool? = nil) {
             self.window = window
             self.tabbed = tabbed
             self.canToggle = canToggle
             self.canJoinLeft = canJoinLeft
             self.canJoinRight = canJoinRight
+            self.canMoveLeft = canMoveLeft
+            self.canMoveRight = canMoveRight
         }
     }
 

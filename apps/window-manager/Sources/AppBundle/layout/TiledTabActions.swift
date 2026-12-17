@@ -2,7 +2,7 @@ import AirframeProtocol
 import Common
 
 /// A tabbed group is one tile for horizontal navigation. Toggling tabs only
-/// changes presentation. Only an explicit join or pop edits the tree.
+/// changes presentation. A horizontal move keeps every tab in the group.
 @MainActor
 struct TiledTabActions {
     let workspace: Workspace
@@ -24,8 +24,11 @@ struct TiledTabActions {
         let left = neighbor(right: false) != nil
         let right = neighbor(right: true) != nil
         guard toggle || left || right else { return nil }
-        return .init(window: window.windowId.rawId, tabbed: toggle && group.isTabbed, canToggle: toggle,
-                     canJoinLeft: left, canJoinRight: right)
+        let tabbed = toggle && group.isTabbed
+        return .init(window: window.windowId.rawId, tabbed: tabbed, canToggle: toggle,
+                     canJoinLeft: left, canJoinRight: right,
+                     canMoveLeft: tabbed && moveTarget(.left) != nil,
+                     canMoveRight: tabbed && moveTarget(.right) != nil)
     }
 
     /// The nearest horizontal split may be outside a vertical stack. Never
@@ -41,6 +44,40 @@ struct TiledTabActions {
             guard stack.lifeStatus == .alive, stack.inhabitedChildren.allSatisfy({ $0 is Window }) else { return nil }
         } else if !(target is Window) { return nil }
         return (parent, target)
+    }
+
+    /// Moving does not merge the neighboring branch, so it may be a complex
+    /// subtree. Resolve the split from the group, never from a hidden member.
+    private func moveTarget(_ direction: CardinalDirection) -> (parent: TilingContainer, own: Int, neighbor: Int)? {
+        guard direction.orientation == .h, group.isTabGroup,
+              let (parent, own, next) = group.closestParent(
+                  hasInhabitedChildrenInDirection: direction, withLayout: .tiles
+              ), parent.lifeStatus == .alive,
+              let recent = parent.children[next].mostRecentLiveTilingWindow,
+              !recent.isFullscreen, DeskActions.canRestore(recent) else { return nil }
+        return (parent, own, next)
+    }
+
+    /// Keep a stack's own widths, split ratios and selection on a reorder.
+    /// If it lives inside a row, extract only that stack past its neighbor.
+    func moveGroup(_ direction: CardinalDirection) -> Bool {
+        guard DeskActions.canMoveLayout, !DeskActions.restoringNativeSpace,
+              currentlyManipulatedWithMouseWindowId == nil, !GroupDrag.shared.hasPendingPress,
+              window === globalFocus.windowOrNil, DeskActions.canRestore(window),
+              let target = moveTarget(direction) else { return false }
+        let parent = target.parent
+        let branch = parent.children[target.own]
+        if branch === group || branch.allInhabitedLeafWindowsRecursive == group.allInhabitedLeafWindowsRecursive {
+            let other = parent.children[target.neighbor]
+            let pair = direction.isPositive ? [branch, other] : [other, branch]
+            guard parent.moveChild(in: pair, from: 0, to: 1) else { return false }
+        } else {
+            group.bind(to: parent, adaptiveWeight: WEIGHT_AUTO, index: target.neighbor + (direction.isPositive ? 1 : 0))
+            workspace.scaleWeightsOnNextLayout = true
+            workspace.normalizeContainers()
+        }
+        window.markAsMostRecentChild()
+        return true
     }
 
     func perform(_ action: ColumnCmdArgs.Action) -> Bool {

@@ -174,10 +174,15 @@
         'alt-shift-period':         'column center',
         'alt-shift-slash':          'column full-width',
 
-        // Tabs  ·  join the stack to the left or right, or switch it back to tiles
+        // Tabs  ·  works in tiling and scrolling
+        // Join a neighbor or toggle the current group. Option + J/K changes tabs.
         'alt-shift-leftSquareBracket':  'column tab-left',
         'alt-shift-rightSquareBracket': 'column tab-right',
         'alt-shift-quote':              'column tabs',
+
+        // Hyper + [ or ]  ·  give the selected tab its own tile
+        'alt-ctrl-cmd-shift-leftSquareBracket':  'column pop-left',
+        'alt-ctrl-cmd-shift-rightSquareBracket': 'column pop-right',
 
         // Focus with Option. Add Shift to move a window.
         'alt-h':                   'focus left',

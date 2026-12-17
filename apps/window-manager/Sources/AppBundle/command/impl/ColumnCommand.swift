@@ -18,6 +18,12 @@ struct ColumnCommand: Command {
         }
         let action = args.action.val
         if !workspace.scrollingEnabled {
+            if action == .move, ["left", "right"].contains(args.position) {
+                guard let group = TiledTabActions(window), group.moveGroup(args.position == "left" ? .left : .right) else {
+                    return .fail(io.err("Focus a tab group with a neighboring tile in that direction."))
+                }
+                return .succ
+            }
             guard [.tabs, .tabLeft, .tabRight, .popLeft, .popRight].contains(action) else {
                 return .fail(io.err("Choose Scrolling for this workspace first."))
             }

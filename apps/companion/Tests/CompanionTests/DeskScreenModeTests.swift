@@ -505,6 +505,21 @@ final class DeskScreenModeTests: XCTestCase {
         for action in [ColumnAction.tabLeft, .focusBorder, .icons, .center, .includePin, .pinRight, .balance] {
             XCTAssertNil(state.columnCommand(action))
         }
+        // Older managers have no move fields. They can still show join and pop.
+        XCTAssertNil(state.columnCommand(.moveLeft))
+        XCTAssertNil(state.columnCommand(.moveRight))
+        for right in [true, false] {
+            source.workspaces[0].tiledTabs = .init(window: 23, tabbed: true, canToggle: true,
+                canJoinLeft: false, canJoinRight: false, canMoveLeft: !right, canMoveRight: right)
+            let withMove = try XCTUnwrap(DeskScreenModeState(source))
+            let action: ColumnAction = right ? .moveRight : .moveLeft
+            let direction = right ? "right" : "left"
+            XCTAssertEqual(withMove.columnCommand(action), ["column", "move", direction, "--window-id", "23"])
+            XCTAssertEqual(action.tiledTitle(tabbed: true), "Move group " + direction)
+            XCTAssertNil(withMove.columnCommand(right ? .moveLeft : .moveRight))
+            XCTAssertNil(withMove.columnCommand(.tabLeft))
+            XCTAssertNil(withMove.columnCommand(.moveFirst))
+        }
         source.workspaces[0].tiledTabs = .init(window: 24, tabbed: true, canToggle: true,
                                                canJoinLeft: true, canJoinRight: true)
         XCTAssertNil(DeskScreenModeState(source)?.columnCommand(.tabs))

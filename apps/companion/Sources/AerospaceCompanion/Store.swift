@@ -550,7 +550,8 @@ final class Store: ObservableObject {
             status = Status(command: "Column", error: "The focused window changed. Choose a column again.")
             return
         }
-        execMany([command], label: "\(action.title) · \(name)", undoable: false, screenMode: state)
+        let title = state.tiledTabs.map { action.tiledTitle(tabbed: $0.tabbed) } ?? action.title
+        execMany([command], label: "\(title) · \(name)", undoable: false, screenMode: state)
     }
 
     func setScreenMode(_ mode: DeskScreenMode, scope: DeskScreenModeState.Scope,

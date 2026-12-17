@@ -107,6 +107,15 @@ enum ColumnAction: String, CaseIterable {
         }
     }
 
+    func tiledTitle(tabbed: Bool) -> String {
+        switch self {
+        case .tabs where tabbed: "Restore split"
+        case .moveLeft: "Move group left"
+        case .moveRight: "Move group right"
+        default: title
+        }
+    }
+
     var icon: String {
         switch self {
         case .includePin: "pin"
@@ -299,10 +308,13 @@ struct DeskScreenModeState: Equatable {
                 case .tabs: tabs.canToggle
                 case .tabLeft: tabs.canJoinLeft
                 case .tabRight: tabs.canJoinRight
+                case .moveLeft: tabs.tabbed && tabs.canMoveLeft == true
+                case .moveRight: tabs.tabbed && tabs.canMoveRight == true
                 case .popLeft, .popRight: tabs.tabbed
                 default: false
             }
-            return allowed ? ["column", action.rawValue, "--window-id", String(tabs.window)] : nil
+            guard allowed else { return nil }
+            return ["column"] + action.rawValue.components(separatedBy: " ") + ["--window-id", String(tabs.window)]
         }
         guard let columns, columns.allows(action), let id = columns.focusedWindow else { return nil }
         return ["column"] + action.rawValue.components(separatedBy: " ") + ["--window-id", String(id)]
@@ -350,12 +362,12 @@ struct DeskScreenModeMenu: View {
                 columnMenu(columns, target: "\(workspace) on \(shown.picker.desks.active)")
             } else if let shown, let tabs = shown.tiledTabs {
                 Menu {
-                    ForEach([ColumnAction.tabs, .tabLeft, .tabRight, .popLeft, .popRight], id: \.self) { action in
+                    ForEach([ColumnAction.tabs, .moveLeft, .moveRight, .tabLeft, .tabRight, .popLeft, .popRight], id: \.self) { action in
                         if shown.columnCommand(action) != nil {
                             Button {
                                 store.changeColumn(action, from: state)
                             } label: {
-                                Label(action == .tabs && tabs.tabbed ? "Restore split" : action.title,
+                                Label(action.tiledTitle(tabbed: tabs.tabbed),
                                       systemImage: action == .tabs && tabs.tabbed ? "rectangle.split.2x1" : action.icon)
                             }
                         }

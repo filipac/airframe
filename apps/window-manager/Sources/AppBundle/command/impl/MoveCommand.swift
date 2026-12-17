@@ -21,6 +21,16 @@ struct MoveCommand: Command {
         switch currentWindow.windowParentCases {
             case nil: return .fail
             case .tilingContainer(let parent):
+                if direction.orientation == .h, parent.isTabGroup, !target.workspace.scrollingEnabled {
+                    guard let tabs = TiledTabActions(currentWindow), currentWindow === globalFocus.windowOrNil else {
+                        return .fail(io.err("Focus a tab and leave zoom or full screen first."))
+                    }
+                    // A boundary action for a single window must never detach a tab.
+                    guard parent.closestParent(hasInhabitedChildrenInDirection: direction, withLayout: .tiles) != nil else {
+                        return args.boundariesAction == .fail ? .fail : .succ
+                    }
+                    return .from(bool: tabs.moveGroup(direction))
+                }
                 if direction.orientation == .h, let view = target.workspace.scrollingViewport,
                    target.workspace.zoomedGroupScope == nil, target.workspace.centerFocusedWindow == nil {
                     if view.isPinned(currentWindow) { return .fail(io.err("Unpin this column before moving it.")) }
@@ -29,8 +39,12 @@ struct MoveCommand: Command {
                         if view.columns.indices.contains(destination) {
                             return .from(bool: view.moveColumn(from: origin, to: destination))
                         }
+                        if parent.isTabGroup { return args.boundariesAction == .fail ? .fail : .succ }
                         return hitWorkspaceBoundaries(currentWindow, target.workspace, io, args, direction, env)
                     }
+                }
+                if direction.orientation == .h, parent.isTabGroup {
+                    return .fail(io.err("Leave zoom or full screen before moving a tab group."))
                 }
                 guard let indexOfCurrent = currentWindow.ownIndex(in: .all) else { return .fail(io.err(bugPrompt())) }
                 if parent.orientation == direction.orientation,

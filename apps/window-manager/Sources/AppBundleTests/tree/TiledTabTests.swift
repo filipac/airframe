@@ -249,4 +249,108 @@ struct TiledTabTests {
         try await run("column tabs --window-id 2", ok: false)
         #expect(!b.isHiddenInCorner && a.isHiddenInCorner && globalFocus.windowOrNil === editor)
     }
+
+    @Test(arguments: [false, true])
+    func horizontalMovesCarryBothTabsWhileHyperBracketsDetachOnlyOne(scrolling: Bool) async throws {
+        defer { DeskActions.reset() }
+        let workspace = globalFocus.workspace
+        let root = workspace.rootTilingContainer
+        let group = TilingContainer.newVTiles(parent: root, adaptiveWeight: 1100, index: INDEX_BIND_LAST)
+        let a = TestWindow.new(id: 1, parent: group, adaptiveWeight: 700)
+        let b = TestWindow.new(id: 2, parent: group, adaptiveWeight: 380)
+        let editor = TestWindow.new(id: 3, parent: root, adaptiveWeight: 820)
+        #expect(b.focusWindow())
+        if scrolling { try await run("desk mode scrolling --workspace C --columns 3") }
+        try await run("column tabs")
+        let start = [b, editor].map(frame)
+        let weights = [a.getWeight(.v), b.getWeight(.v)]
+        try await run("move right")
+        #expect(root.children == [editor, group] && group.children == [a, b])
+        #expect(group.visibleTabs?.selected === b && globalFocus.windowOrNil === b)
+        #expect(frame(editor)?.minX == 0 && frame(b)?.maxX == 1920 && frame(b)?.width == start[0]?.width)
+        #expect(a.isHiddenInCorner && !b.isHiddenInCorner)
+        try await run("move right")
+        try await run("move --boundaries-action fail right", ok: false)
+        try await run("column move right", ok: false)
+        #expect(root.children == [editor, group] && group.children == [a, b])
+        try await run("column move left --window-id 2")
+        #expect(root.children == [group, editor] && group.visibleTabs?.selected === b)
+        #expect([b, editor].map(frame) == start && weights == [a.getWeight(.v), b.getWeight(.v)])
+        try await run("move --boundaries-action stop left")
+        try await run("move left")
+        #expect(root.children == [group, editor] && group.children == [a, b])
+        try await run("column move right --window-id 1", ok: false)
+        try await run("column move right --window-id 2")
+        try await run("move left")
+        #expect(root.children == [group, editor] && group.visibleTabs?.selected === b)
+
+        let template = parseConfig(airframeConfigTemplate, json5: true)
+        #expect(template.errors.isEmpty)
+        let bindings = try #require(template.config.modes[mainModeId]?.bindings)
+        func pop(_ bracket: String) async throws {
+            let binding = try #require(bindings["alt-ctrl-cmd-shift-\(bracket)SquareBracket"])
+            #expect(binding.modifiers == [.option, .control, .command, .shift])
+            let result = await binding.commands.run(.defaultEnv, .emptyStdin)
+            #expect(result.exitCode.rawValue == 0)
+            try await layoutWorkspaces(enabled: true)
+            #expect(globalFocus.windowOrNil === b)
+            #expect(!a.isHiddenInCorner && !b.isHiddenInCorner && !editor.isHiddenInCorner)
+        }
+        try await pop("right")
+        #expect(root.children == [a, b, editor])
+        try await run("column tab-left")
+        try await pop("left")
+        #expect(root.children == [b, a, editor])
+    }
+
+    @Test func movingTabsPastASubtreeKeepsItsSplitAndOtherGroupsIntact() async throws {
+        defer { DeskActions.reset() }
+        let root = globalFocus.workspace.rootTilingContainer
+        let group = TilingContainer.newVTiles(parent: root, adaptiveWeight: 700, index: INDEX_BIND_LAST)
+        let a = TestWindow.new(id: 1, parent: group)
+        let b = TestWindow.new(id: 2, parent: group)
+        let right = TilingContainer.newVTiles(parent: root, adaptiveWeight: 900, index: INDEX_BIND_LAST)
+        let upper = TilingContainer.newHTiles(parent: right, adaptiveWeight: 400, index: INDEX_BIND_LAST)
+        let c = TestWindow.new(id: 3, parent: upper)
+        let d = TestWindow.new(id: 4, parent: upper)
+        let lower = TestWindow.new(id: 5, parent: right)
+        let last = TestWindow.new(id: 6, parent: root, adaptiveWeight: 320)
+        #expect(a.focusWindow())
+        try await run("column tabs")
+        let menu = try #require(TiledTabActions(a)?.controls)
+        #expect(!menu.canJoinRight && menu.canMoveRight == true && menu.canMoveLeft == false)
+        try await run("move right")
+        #expect(root.children == [right, group, last] && group.children == [a, b])
+        #expect(right.children == [upper, lower] && upper.children == [c, d])
+        #expect(group.visibleTabs?.selected === a && b.isHiddenInCorner)
+        try await run("move right")
+        #expect(root.children == [right, last, group])
+        try await run("move left")
+        try await run("move left")
+        #expect(root.children == [group, right, last])
+        #expect(c.focusWindow())
+        try await run("column tabs")
+        try await run("move left")
+        #expect(root.children == [upper, group, lower, last])
+        #expect(upper.children == [c, d] && upper.visibleTabs?.selected === c)
+        #expect(group.visibleTabs?.selected === a && globalFocus.windowOrNil === c)
+    }
+
+    @Test func horizontalMoveNeverTearsATabOutOfASingleGroup() async throws {
+        defer { DeskActions.reset() }
+        let root = globalFocus.workspace.rootTilingContainer
+        let a = TestWindow.new(id: 1, parent: root)
+        let b = TestWindow.new(id: 2, parent: root)
+        #expect(a.focusWindow())
+        try await run("column tabs")
+        try await run("move right")
+        try await run("move left")
+        try await run("column move right", ok: false)
+        try await run("column move first", ok: false)
+        #expect(root.children == [a, b] && root.visibleTabs?.selected === a)
+        try await run("desk mode scrolling --workspace C")
+        try await run("move right")
+        try await run("move left")
+        #expect(root.children == [a, b] && root.visibleTabs?.selected === a)
+    }
 }
