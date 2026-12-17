@@ -34,9 +34,9 @@ struct WindowDeckPeekRequest: Equatable, Sendable {
     }
 
     /// Avoid capturing a full 6K surface for a much smaller overlay.
-    static func pixels(for size: CGSize, scale: CGFloat) -> CGSize? {
+    static func pixels(for size: CGSize, scale: CGFloat, maxPixels: CGFloat = 2560) -> CGSize? {
         guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return nil }
-        let ratio = min(2560 / max(size.width, size.height), max(1, scale))
+        let ratio = min(maxPixels / max(size.width, size.height), max(1, scale))
         return CGSize(width: max(1, (size.width * ratio).rounded()), height: max(1, (size.height * ratio).rounded()))
     }
 
@@ -46,7 +46,7 @@ struct WindowDeckPeekRequest: Equatable, Sendable {
 
     /// One in-memory frame of the selected window only. No stream, desktop
     /// screenshot, permission request or fallback to another window of an app.
-    @concurrent nonisolated func capture() async -> Result {
+    @concurrent nonisolated func capture(maxPixels: CGFloat = 2560) async -> Result {
         guard !entry.isApp, native != nil, !Task.isCancelled else { return .unavailable }
         guard CGPreflightScreenCaptureAccess() else { return .needsAccess }
         guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false),
@@ -55,7 +55,8 @@ struct WindowDeckPeekRequest: Equatable, Sendable {
               let app = selected.owningApplication,
               matches(id: selected.windowID, pid: app.processID, bundle: app.bundleIdentifier) else { return .unavailable }
         let filter = SCContentFilter(desktopIndependentWindow: selected)
-        guard let size = Self.pixels(for: selected.frame.size, scale: CGFloat(filter.pointPixelScale)) else { return .unavailable }
+        guard let size = Self.pixels(for: selected.frame.size, scale: CGFloat(filter.pointPixelScale),
+                                     maxPixels: maxPixels) else { return .unavailable }
         let configuration = SCStreamConfiguration()
         configuration.width = Int(size.width)
         configuration.height = Int(size.height)

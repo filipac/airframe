@@ -109,7 +109,7 @@ struct WindowDeckView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    entries(columns: columns)
+                    entries(columns: columns, compact: compact)
                 }
                 shortcuts(compact: compact, columns: columns).frame(height: metrics.footer(compact: compact))
             }
@@ -134,6 +134,7 @@ struct WindowDeckView: View {
             .overlay { shape.strokeBorder(.primary.opacity(0.15), lineWidth: 0.8).allowsHitTesting(false) }
             .clipShape(shape)
             .animation(motion, value: model.selection)
+            .animation(motion, value: model.hover?.entry.id)
         }
     }
 
@@ -306,38 +307,65 @@ struct WindowDeckView: View {
         }
     }
 
-    private func entries(columns: Int) -> some View {
-        ScrollViewReader { reader in
+    private func entries(columns: Int, compact: Bool) -> some View {
+        let hovered = model.hover.flatMap { value in
+            model.entries.firstIndex { $0.id == model.selection && $0.representsSameTarget(as: value.entry) }
+        }
+        return ScrollViewReader { reader in
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns),
                           spacing: metrics.spacing) {
-                    ForEach(model.entries) { entry in
-                        let selected = entry.id == model.selection
-                        let badge = model.badges[entry.pid, entry.bundleID]
-                        Button {
-                            model.activate(id: entry.id)
-                        } label: {
-                            DeckRow(entry: entry, icon: icons.icon(pid: entry.pid, bundleID: entry.bundleID), selected: selected,
-                                    display: model.displayName, rail: model.isRail, showDesk: model.scope == .all, badge: badge)
-                                .frame(height: metrics.row)
-                                .contentShape(Rectangle())
+                    ForEach(Array(model.entries.enumerated()), id: \.element.id) { index, entry in
+                        GeometryReader { slot in
+                            let cell = WindowDeckHoverCell(
+                                index: index, hovered: hovered, count: model.entries.count, columns: columns,
+                                row: metrics.row, rail: model.isRail,
+                                viewport: hovered == index ? slot.bounds(of: .scrollView) : nil
+                            )
+                            row(entry, image: hovered == index ? model.hover?.image : nil, cell: cell, compact: compact)
                         }
-                        .buttonStyle(.plain)
-                        .onContinuousHover { phase in
-                            if case .active = phase, !selected { model.select(id: entry.id) }
-                        }
-                        .help([entry.title.isEmpty ? entry.applicationName : entry.title, badge?.accessibilityLabel]
-                            .compactMap { $0 }.joined(separator: " · "))
-                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .frame(height: metrics.row)
                         .id(entry.id)
                     }
                 }
             }
+            .scrollClipDisabled(model.entries.count == 1)
             .scrollBounceBehavior(.basedOnSize)
             .onChange(of: model.selection, initial: true) { _, selected in
                 if let selected { reader.scrollTo(selected) }
             }
+            .onChange(of: model.hover?.entry.id) { _, id in
+                // A manual scroll can leave the selected row partly visible.
+                if let id { reader.scrollTo(id) }
+            }
         }
+    }
+
+    private func row(_ entry: WindowDeckEntry, image: CGImage?, cell: WindowDeckHoverCell, compact: Bool) -> some View {
+        let selected = entry.id == model.selection
+        let badge = model.badges[entry.pid, entry.bundleID]
+        return Button {
+            model.activate(id: entry.id)
+        } label: {
+            DeckRow(entry: entry, icon: icons.icon(pid: entry.pid, bundleID: entry.bundleID), selected: selected,
+                    display: model.displayName, rail: compact, showDesk: model.scope == .all, badge: badge,
+                    thumbnail: image)
+                .frame(height: cell.height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onContinuousHover { phase in
+            switch phase {
+                case .active: model.select(id: entry.id)
+                case .ended: model.onLeave(entry.id)
+            }
+        }
+        .onDisappear { model.onLeave(entry.id) }
+        .help(image == nil ? [entry.title.isEmpty ? entry.applicationName : entry.title, badge?.accessibilityLabel]
+            .compactMap { $0 }.joined(separator: " · ") : "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .offset(y: cell.offset)
+        .frame(height: metrics.row)
     }
 
     private func shortcuts(compact: Bool, columns: Int) -> some View {
@@ -473,23 +501,29 @@ private struct DeckRow: View {
     let rail: Bool
     let showDesk: Bool
     let badge: WindowDeckBadge?
+    let thumbnail: CGImage?
 
     private var title: String { entry.title.isEmpty || entry.isApp ? entry.applicationName : entry.title }
     private var detail: String {
         if entry.isApp { return entry.windowless ? "Reopen window" : "Open app" }
         var parts = [entry.applicationName == title ? "Window" : entry.applicationName]
         if showDesk, let desk = entry.desk { parts.insert(desk, at: 0) }
-        if rail, let group = entry.group { parts.append(group) }
+        if rail || thumbnail != nil, let group = entry.group { parts.append(group) }
         if let other = entry.displayName, !other.isEmpty, other != display { parts.append(other) }
         return parts.joined(separator: "  ·  ")
     }
 
     var body: some View {
         HStack(spacing: rail ? 9 : 12) {
-            applicationIcon
+            if let thumbnail {
+                preview(thumbnail).transition(AsymmetricTransition(insertion: OpacityTransition(), removal: IdentityTransition()))
+            } else {
+                applicationIcon
+            }
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.system(size: rail ? 13 : 14, weight: .medium))
+                    .lineLimit(thumbnail == nil ? 1 : 2)
                     .foregroundStyle(selected ? .white : Color.primary)
                 Text(detail)
                     .font(.system(size: 11))
@@ -518,8 +552,25 @@ private struct DeckRow: View {
         }
     }
 
+    private func preview(_ image: CGImage) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        return Image(decorative: image, scale: 1)
+            .resizable().interpolation(.high).scaledToFit()
+            .frame(width: rail ? 99 : 134)
+            .frame(maxHeight: .infinity)
+            .background(.black.opacity(0.26))
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(.white.opacity(0.24), lineWidth: 0.8) }
+            .overlay(alignment: .bottomTrailing) {
+                applicationIcon.shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+                    .offset(x: 7, y: 3)
+            }
+            .padding(.vertical, 7)
+            .padding(.trailing, 5)
+    }
+
     private var applicationIcon: some View {
-        let size: CGFloat = rail ? 35 : 40
+        let size: CGFloat = thumbnail == nil ? (rail ? 35 : 40) : (rail ? 24 : 28)
         return Group {
             if let icon {
                 Image(nsImage: icon).resizable().interpolation(.high)
@@ -531,7 +582,7 @@ private struct DeckRow: View {
         .frame(width: size, height: size)
         .scaleEffect(selected ? 1 : 0.94)
         .overlay(alignment: .topTrailing) {
-            if let badge { DeckBadgeView(badge: badge, compact: rail) }
+            if let badge { DeckBadgeView(badge: badge, compact: rail || thumbnail != nil) }
         }
         .overlay(alignment: .bottomTrailing) {
             if entry.isFocused {
@@ -549,7 +600,7 @@ private struct DeckRow: View {
                 Image(systemName: "eye.slash").font(.caption2)
                     .accessibilityLabel("Hidden by the active layout")
             }
-            if !rail, let group = entry.group {
+            if thumbnail == nil, !rail, let group = entry.group {
                 Text(group).font(.system(size: 11, weight: .medium)).lineLimit(1)
             }
             if let workspace = entry.workspace {

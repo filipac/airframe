@@ -37,6 +37,8 @@ final class WindowDeckModel: ObservableObject {
     @Published var badges = WindowDeckBadges()
     @Published var entries: [WindowDeckEntry]
     @Published var selection: String?
+    @Published var hover: WindowDeckThumbnail?
+    var onLeave: (String) -> Void = { _ in }
     var onSelect: (String) -> Void = { _ in }
     var onActivate: (String) -> Void = { _ in }
 

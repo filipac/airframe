@@ -11,6 +11,7 @@ final class WindowDeck: NSObject {
     private override init() {}
 
     private let peek = WindowDeckPeek()
+    private let hover = WindowDeckHover()
     private var settings = WindowDeckConfig()
     private var trigger = WindowDeckTrigger()
     private var inventory = WindowDeckInventory()
@@ -153,6 +154,7 @@ final class WindowDeck: NSObject {
             case .toggleScope: selectScope(scope == .all ? .workspace : .all)
             case .setScope(let next): selectScope(next)
             case .move(let key):
+                hover.cancel()
                 pointer.anchor = NSEvent.mouseLocation
                 if selection.move(key, in: entries, columns: keyboardPanel?.columns ?? 1) { selectionChanged() }
             case .dismiss, .choose:
@@ -203,6 +205,7 @@ final class WindowDeck: NSObject {
 
     private func selectScope(_ next: WindowDeckConfig.Scope) {
         guard isVisible, quit?.blocksSwitching != true else { return }
+        hover.cancel()
         trigger.navigated(false)
         pointer.anchor = NSEvent.mouseLocation
         guard next != scope else { return }
@@ -222,8 +225,13 @@ final class WindowDeck: NSObject {
         let mouse: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         // An event delivered to another application is never a deck selection.
         let global = NSEvent.addGlobalMonitorForEvents(matching: mouse.union(.keyDown)) { [weak self] _ in self?.dismiss() }
-        let local = NSEvent.addLocalMonitorForEvents(matching: mouse.union([.keyDown, .keyUp])) { [weak self] event in
+        let local = NSEvent.addLocalMonitorForEvents(matching: mouse.union([.keyDown, .keyUp, .scrollWheel])) { [weak self] event in
             guard let self, self.isVisible else { return event }
+            if event.type == .scrollWheel {
+                self.hover.cancel()
+                self.pointer.anchor = NSEvent.mouseLocation
+                return event
+            }
             if event.type == .keyUp {
                 return event.keyCode == kVK_Space && self.peek.release() ? nil : event
             }
@@ -252,7 +260,10 @@ final class WindowDeck: NSObject {
     }
 
     private func refreshEntries() {
-        defer { peek.refresh() }
+        defer {
+            hover.validate()
+            peek.refresh()
+        }
         // Keep the review and its confirmation button still while other apps launch or quit.
         guard quit?.blocksSwitching != true else { return }
         let apps = running.values.compactMap { app -> WindowDeckApplication? in
@@ -272,6 +283,7 @@ final class WindowDeck: NSObject {
         }
         if selection.reconcile(next) { trigger.navigated(false) }
         guard entries != next else { return }
+        if !entries.elementsEqual(next, by: { $0.id == $1.id }) { hover.cancel() }
         entries = next
         // New rows appearing beneath a stationary pointer must never count as user navigation.
         pointer.anchor = NSEvent.mouseLocation
@@ -302,6 +314,7 @@ final class WindowDeck: NSObject {
                 send: { await WindowlessApps.quit($0) },
                 interact: { [weak self] in
                     guard let self, self.isVisible, self.presentationID == token else { return false }
+                    self.hover.cancel()
                     self.trigger.navigated(false)
                     self.pointer.anchor = NSEvent.mouseLocation
                     return self.available && self.trigger.mode.matches(NSEvent.modifierFlags)
@@ -329,6 +342,17 @@ final class WindowDeck: NSObject {
                 guard self.pointer.moved(to: NSEvent.mouseLocation, in: panel.frame) else { return }
                 self.keyboardPanel = panel
                 if self.selection.select(id, in: self.entries) { self.selectionChanged() }
+                guard !self.peek.isHeld, self.settings.hoverPreviewMS > 0 else { return }
+                self.hover.enter(id, on: panel.model, delayMS: self.settings.hoverPreviewMS) { [weak self, weak panel] in
+                    guard let self, let panel, self.presentationID == token, self.available, self.isVisible,
+                          !self.peek.isHeld, self.keyboardPanel === panel, panel.isVisible,
+                          self.trigger.mode.matches(NSEvent.modifierFlags.subtracting(.shift)) else { return false }
+                    return panel.frame.contains(NSEvent.mouseLocation)
+                }
+            }
+            panel.model.onLeave = { [weak self, weak panel] id in
+                guard let panel else { return }
+                self?.hover.leave(id, on: panel.model)
             }
             panel.model.onActivate = { [weak self] id in
                 guard let self, self.presentationID == token, self.isVisible, self.quit?.blocksSwitching != true,
@@ -346,6 +370,7 @@ final class WindowDeck: NSObject {
         peek.install { [weak self] in
             guard let self, self.available, self.isVisible, self.quit?.blocksSwitching != true,
                   self.trigger.mode.matches(NSEvent.modifierFlags.subtracting(.shift)) else { return nil }
+            self.hover.cancel()
             return self.keyboardPanel
         }
         quit?.refresh()
@@ -368,6 +393,7 @@ final class WindowDeck: NSObject {
 
     private func finish(activate: Bool) {
         let shouldActivate = activate && quit?.blocksSwitching != true && !peek.isHeld
+        hover.cancel()
         peek.uninstall()
         badgeRefresh?.cancel()
         badgeRefresh = nil
