@@ -65,6 +65,27 @@ func renderOverlay(to path: String, size: NSSize, store: Store) {
 final class OverlayPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    convenience init() {
+        self.init(
+            contentRect: .zero,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        // AppKit resets the level to .floating when isFloatingPanel becomes true.
+        // Sit above the terminal tabs and rename panel, below menus and Window Deck.
+        isFloatingPanel = true
+        level = .modalPanel
+        hidesOnDeactivate = false
+        becomesKeyOnlyIfNeeded = false
+        animationBehavior = .none
+        isReleasedWhenClosed = false
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
+    }
 }
 
 @MainActor
@@ -82,23 +103,8 @@ final class OverlayController: NSObject, NSWindowDelegate {
     var isVisible: Bool { panel.isVisible }
 
     init(warmUp: Bool) {
-        panel = OverlayPanel(
-            contentRect: .zero,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
+        panel = OverlayPanel()
         super.init()
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.level = .screenSaver
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = false
-        panel.becomesKeyOnlyIfNeeded = false
-        panel.animationBehavior = .none
-        panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
         panel.delegate = self
         panel.contentView = NSHostingView(rootView: OverlayView(store: store))
         store.close = { [weak self] in self?.hide() }
