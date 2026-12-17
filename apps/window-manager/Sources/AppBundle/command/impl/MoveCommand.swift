@@ -21,6 +21,9 @@ struct MoveCommand: Command {
         switch currentWindow.windowParentCases {
             case nil: return .fail
             case .tilingContainer(let parent):
+                if direction.orientation == .h, let view = target.workspace.scrollingViewport, view.isPinned(currentWindow) {
+                    return .fail(io.err("Unpin this column before moving it."))
+                }
                 guard let indexOfCurrent = currentWindow.ownIndex(in: .all) else { return .fail(io.err(bugPrompt())) }
                 if parent.orientation == direction.orientation,
                    let siblingIndex = parent.inhabitedSiblingIndex(of: indexOfCurrent, in: direction)

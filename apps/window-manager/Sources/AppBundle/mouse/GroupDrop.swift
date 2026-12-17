@@ -18,6 +18,7 @@ struct GroupDragOrigin {
               workspace.zoomedGroupScope == nil, workspace.centerFocusedWindow == nil,
               let parent = window.parent as? TilingContainer, window.lifeStatus.isInhabited,
               !window.isHiddenInCorner, !window.isFullscreen, DeskActions.canMoveLayout,
+              workspace.scrollingViewport?.isPinned(window) != true,
               let scope = workspace.groupScope, scope.container.lifeStatus == .alive,
               scope.branches.count > 1, let index = scope.branchIndex(of: window),
               workspace.rootTilingContainer.mostRecentLiveTilingWindow?.isFullscreen != true else { return nil }
@@ -84,7 +85,7 @@ struct GroupDrop {
               }),
               let bounds = target.lastAppliedLayoutPhysicalRect,
               let targetWindow = target.mostRecentLiveTilingWindow, !targetWindow.isHiddenInCorner,
-              !targetWindow.isFullscreen else { return nil }
+              !targetWindow.isFullscreen, origin.workspace.scrollingViewport?.isPinned(targetWindow) != true else { return nil }
 
         // A single editor is a group too. Wrap it in a perpendicular split
         // without changing its share of the outer split or its neighbor order.
@@ -245,7 +246,8 @@ struct GroupDrop {
         // Moving the last leaf out of a group gives its space back to the
         // remaining branches. The outline stays on the current drop target.
         if origin.branch.allInhabitedLeafWindowsRecursive.count > 1 { return bounds }
-        let branches = scope.branches.filter { $0 !== origin.branch }
+        let pinned = origin.workspace.scrollingViewport?.pin?.branch
+        let branches = scope.branches.filter { $0 !== origin.branch && $0 !== pinned }
         guard let splitFrame = origin.split.lastAppliedLayoutPhysicalRect,
               let index = branches.firstIndex(of: target) else { return nil }
         if let view = origin.workspace.scrollingViewport, view.isSplit, view.root === origin.split {

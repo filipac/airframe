@@ -125,7 +125,8 @@ extension Point {
         if tree.isRootContainer, let strip = tree.nodeWorkspace?.scrollingViewport, strip.isSplit {
             // A parked column retains its previous frame for restoration.
             // Only hit-test the projected branches under the pointer.
-            guard let target = strip.columns[strip.geometry.range].first(where: {
+            let visible = Array(strip.columns[strip.geometry.range]) + (strip.pin.map { [$0.branch] } ?? [])
+            guard let target = visible.first(where: {
                 (virtual ? $0.lastAppliedLayoutVirtualRect : $0.lastAppliedLayoutPhysicalRect)?.contains(self) == true
             }) else { return nil }
             return switch target.tilingTreeNodeCasesOrDie() {

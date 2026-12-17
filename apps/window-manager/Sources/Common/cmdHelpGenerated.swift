@@ -18,7 +18,7 @@ let close_help_generated = """
     USAGE: close [-h|--help] [--quit-if-last-window] [--window-id <window-id>]
     """
 let column_help_generated = """
-    USAGE: column [-h|--help] (center|full-width|cycle-width|reset-width) [--window-id <window-id>]
+    USAGE: column [-h|--help] (center|full-width|cycle-width|reset-width|pin-left|pin-right|unpin) [--window-id <window-id>]
     """
 let config_help_generated = """
     USAGE: config [-h|--help] --get <name> [--json] [--keys]

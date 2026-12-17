@@ -7,7 +7,7 @@ let subcommandDescriptions = [
     ["  center-focus", "Center one window and temporarily hide the other windows on its display"],
     ["  close-all-windows-but-current", "On the focused workspace, close all windows but current"],
     ["  close", "Close the focused window"],
-    ["  column", "Center or resize the focused scrolling column"],
+    ["  column", "Center, pin or resize the focused scrolling column"],
     ["  config", "Query AeroSpace config options"],
     ["  debug-windows", "Interactive command to record Accessibility API debug information to create bug reports"],
     ["  desk", "Switch the workspace layout across all displays"],

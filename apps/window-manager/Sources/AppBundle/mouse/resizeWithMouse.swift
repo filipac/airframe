@@ -69,15 +69,15 @@ func resizeWithMouse(_ window: Window) async throws {
             let zoom = window.nodeWorkspace?.zoomedGroupScope
             let viewport = zoom == nil ? window.nodeWorkspace?.scrollingViewport : nil
             let projected = zoom != nil || viewport != nil
-            if let viewport, let index = viewport.columnIndex(of: window),
+            if let viewport, let width = viewport.width(of: window),
                abs(rect.width - lastAppliedLayoutRect.width) >= 1 {
                 // One point can decide whether a neighboring column fits.
                 let left = abs(rect.minX - lastAppliedLayoutRect.minX) >= 1
                 let divider = left ? lParent : rParent
                 if divider == nil || divider === viewport.root && viewport.isSplit {
                     let initial = window.getUserData(key: scrollingWidthBeforeResizeKey)
-                        ?? viewport.geometry.widths[index].also { window.putUserData(key: scrollingWidthBeforeResizeKey, data: $0) }
-                    viewport.setWidth(initial + rect.width - lastAppliedLayoutRect.width, at: index)
+                        ?? width.also { window.putUserData(key: scrollingWidthBeforeResizeKey, data: $0) }
+                    viewport.setWidth(initial + rect.width - lastAppliedLayoutRect.width, of: window)
                 }
             }
             for (diff, parent, startIndex, untilIndex) in table {

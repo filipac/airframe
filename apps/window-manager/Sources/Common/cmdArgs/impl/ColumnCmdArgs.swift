@@ -9,6 +9,9 @@ public struct ColumnCmdArgs: CmdArgs {
     )
 
     public enum Action: String, CaseIterable, Sendable {
+        case pinLeft = "pin-left"
+        case pinRight = "pin-right"
+        case unpin
         case center
         case fullWidth = "full-width"
         case cycleWidth = "cycle-width"

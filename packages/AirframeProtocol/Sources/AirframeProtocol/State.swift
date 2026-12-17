@@ -13,7 +13,7 @@ public struct ManagerStatus: Codable, Equatable, Sendable {
         self.role = role
         capabilities = ["snapshot", "state-changed", "group-zoom", "focus-group", "center-focus",
                         "desk", "desk-send-window", "move-workspace", "expected-revision", "config-reload-hud", "animated-layout"]
-            + (role == .managing ? ["desk-preview", "desk-screen-mode", "trial-layout", "scrolling-columns", "column-actions"] : [])
+            + (role == .managing ? ["desk-preview", "desk-screen-mode", "trial-layout", "scrolling-columns", "column-actions", "column-pinning"] : [])
     }
 }
 
@@ -86,12 +86,20 @@ public struct DesktopSnapshot: Codable, Equatable, Sendable {
         public let scrollingCentered: Bool?
         public let scrollingFocusedColumn: Int?
         public let scrollingFullWidthColumn: Int?
+        /// Partial neighbors are previews, excluded from the visible count.
+        public let scrollingPreviewColumns: [Int]?
+        /// The fixed column occupies one slot outside the moving range.
+        public let scrollingPinSide: String?
+        public let scrollingPinnedWindow: UInt64?
+        public let scrollingPinFocused: Bool?
         public init(name: String, monitor: Int, focused: Bool, visible: Bool, layout: String,
                     groups: [Group], activeGroup: Int?, zoomed: Bool, centerFocusedWindow: UInt64? = nil,
                     screenMode: String? = nil, scrollingFirst: Int? = nil,
                     scrollingVisibleCount: Int? = nil, scrollingColumnCount: Int? = nil, scrollingWidths: [Double]? = nil,
                     scrollingCapacity: Int? = nil, scrollingCentered: Bool? = nil,
-                    scrollingFocusedColumn: Int? = nil, scrollingFullWidthColumn: Int? = nil) {
+                    scrollingFocusedColumn: Int? = nil, scrollingFullWidthColumn: Int? = nil,
+                    scrollingPreviewColumns: [Int]? = nil, scrollingPinSide: String? = nil,
+                    scrollingPinnedWindow: UInt64? = nil, scrollingPinFocused: Bool? = nil) {
             self.name = name
             self.monitor = monitor
             self.focused = focused
@@ -110,6 +118,10 @@ public struct DesktopSnapshot: Codable, Equatable, Sendable {
             self.scrollingCentered = scrollingCentered
             self.scrollingFocusedColumn = scrollingFocusedColumn
             self.scrollingFullWidthColumn = scrollingFullWidthColumn
+            self.scrollingPreviewColumns = scrollingPreviewColumns
+            self.scrollingPinSide = scrollingPinSide
+            self.scrollingPinnedWindow = scrollingPinnedWindow
+            self.scrollingPinFocused = scrollingPinFocused
         }
     }
 

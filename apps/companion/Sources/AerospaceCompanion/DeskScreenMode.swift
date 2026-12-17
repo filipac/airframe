@@ -44,9 +44,15 @@ enum ColumnAction: String, CaseIterable {
     case fullWidth = "full-width"
     case cycleWidth = "cycle-width"
     case resetWidth = "reset-width"
+    case pinLeft = "pin-left"
+    case pinRight = "pin-right"
+    case unpin
 
     var title: String {
         switch self {
+        case .pinLeft: "Pin left"
+        case .pinRight: "Pin right"
+        case .unpin: "Unpin column"
         case .center: "Center on focus"
         case .fullWidth: "Full width"
         case .cycleWidth: "Cycle width"
@@ -56,6 +62,9 @@ enum ColumnAction: String, CaseIterable {
 
     var icon: String {
         switch self {
+        case .pinLeft: "sidebar.left"
+        case .pinRight: "sidebar.right"
+        case .unpin: "pin.slash"
         case .center: "align.horizontal.center"
         case .fullWidth: "arrow.left.and.right"
         case .cycleWidth: "rectangle.3.group"
@@ -74,6 +83,9 @@ struct ScrollingColumns: Equatable {
     let focusedWindow: Int?
     let centered: Bool
     let fullWidth: Bool
+    let allowsPins: Bool
+    let pinSide: String?
+    let pinFocused: Bool
 
     init?(_ workspace: AWorkspace, in snapshot: Snapshot) {
         guard workspace.screenMode == .scrolling, snapshot.capabilities.contains("scrolling-columns") else { return nil }
@@ -82,6 +94,9 @@ struct ScrollingColumns: Equatable {
         viewport = workspace.viewport
         centered = workspace.scrollingCentered
         fullWidth = workspace.scrollingFullWidthFocused
+        allowsPins = snapshot.capabilities.contains("column-pinning")
+        pinSide = workspace.scrollingPinSide
+        pinFocused = workspace.scrollingPinFocused
         if snapshot.capabilities.contains("column-actions"), !workspace.zoomed,
            let window = snapshot.focusedWindow, window.session == workspace.session,
            window.workspace == workspace.name, !window.fullscreen, !window.isFloating, !window.suppressedByZoom {
@@ -92,7 +107,18 @@ struct ScrollingColumns: Equatable {
     }
 
     func isSelected(_ action: ColumnAction) -> Bool {
-        (action == .center && centered) || (action == .fullWidth && fullWidth)
+        (action == .center && centered) || (action == .fullWidth && fullWidth) ||
+        (pinFocused && ((action == .pinLeft && pinSide == "left") || (action == .pinRight && pinSide == "right")))
+    }
+
+    func allows(_ action: ColumnAction) -> Bool {
+        switch action {
+        case .pinLeft, .pinRight:
+            return allowsPins && (capacity ?? 0) > 1 && ((viewport?.total ?? 0) > 1 || pinSide != nil)
+        case .unpin: return allowsPins && pinSide != nil
+        case .fullWidth: return !pinFocused
+        default: return true
+        }
     }
 
     static func label(_ count: Int) -> String {
@@ -100,7 +126,9 @@ struct ScrollingColumns: Equatable {
     }
 
     var title: String { capacity.map(Self.label) ?? "Custom widths" }
-    var details: String { viewport.map { title + ". " + $0.label } ?? title }
+    var details: String {
+        (viewport.map { title + ". " + $0.label } ?? title) + (pinSide.map { ". One column pinned \($0)" } ?? "")
+    }
 }
 
 /// A menu action is tied to the exact manager, desk and display mapping on
@@ -167,7 +195,7 @@ struct DeskScreenModeState: Equatable {
     }
 
     func columnCommand(_ action: ColumnAction) -> [String]? {
-        guard !picker.desks.suspended, let id = columns?.focusedWindow else { return nil }
+        guard !picker.desks.suspended, let columns, columns.allows(action), let id = columns.focusedWindow else { return nil }
         return ["column", action.rawValue, "--window-id", String(id)]
     }
 
@@ -235,7 +263,7 @@ struct DeskScreenModeMenu: View {
             }
             if columns.focusedWindow != nil {
                 Section("Focused column") {
-                    ForEach(ColumnAction.allCases, id: \.self) { action in
+                    ForEach(ColumnAction.allCases.filter(columns.allows), id: \.self) { action in
                         Button {
                             store.changeColumn(action, from: state)
                         } label: {

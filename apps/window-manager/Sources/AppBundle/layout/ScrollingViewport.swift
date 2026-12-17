@@ -167,6 +167,9 @@ struct ScrollingViewport {
     let root: TilingContainer
     let columns: [TreeNode]
     let capacity: Int
+    let pin: ScrollingPinnedFrame?
+    let available: Rect
+    var movingCapacity: Int { capacity - (pin == nil ? 0 : 1) }
     let fullWidthIndex: Int?
     let preferredWidths: [Double]
     let geometry: ScrollingGeometry
@@ -187,37 +190,44 @@ struct ScrollingViewport {
         guard workspace.scrollingEnabled,
               let root = workspace.children.first(where: { $0 is TilingContainer }) as? TilingContainer,
               let recent = root.mostRecentLiveTilingWindow else { return nil }
-        let columns = root.layout == .tiles && root.orientation == .h
+        let allColumns = root.layout == .tiles && root.orientation == .h
             ? root.children.filter { $0.mostRecentLiveTilingWindow != nil }
             : [root]
-        guard !columns.isEmpty else { return nil }
+        guard !allColumns.isEmpty else { return nil }
         self.root = root
-        self.columns = columns
-        let anchor = workspace.scrollingAnchors[workspace.scrollingDisplayKey]
-        let selected = [focused, anchor?.focused].compactMap { $0 }.first {
-            $0.lifeStatus.isInhabited && $0.childBelow(root) != nil
-        } ?? recent
-        focusedWindow = selected
-        let active = selected.childBelow(root).flatMap { columns.firstIndex(of: $0) } ?? 0
-        let first = anchor?.first.flatMap { columns.firstIndex(of: $0) } ?? anchor?.index ?? 0
         let monitor = workspace.workspaceMonitorInfo
         let gaps = ResolvedGaps(gaps: config.gaps, monitor: monitor)
-        capacity = workspace.scrollingCapacity
+        let bounds = workspace.tilingBounds(monitor.visibleRectPaddedByOuterGaps)
+        available = bounds
+        let gap = max(0, min(CGFloat(gaps.inner.horizontal), bounds.width / 8))
+        let capacity = workspace.scrollingCapacity
+        self.capacity = capacity
+        let pin = ScrollingPinnedFrame(workspace, root: root, columns: allColumns, capacity: capacity, bounds: bounds, gap: gap)
+        self.pin = pin
+        let columns = pin.map { fixed in allColumns.filter { $0 !== fixed.branch } } ?? allColumns
+        self.columns = columns
+        let slots = capacity - (pin == nil ? 0 : 1)
+        let anchor = workspace.scrollingAnchors[workspace.scrollingDisplayKey]
+        let selected = [focused, anchor?.focused, recent].compactMap { $0 }.first {
+            $0.lifeStatus.isInhabited && $0.childBelow(root) != nil && $0.childBelow(root) !== pin?.branch
+        } ?? columns.first?.mostRecentLiveTilingWindow
+        focusedWindow = selected
+        let active = selected?.childBelow(root).flatMap { columns.firstIndex(of: $0) } ?? 0
+        let first = anchor?.first.flatMap { columns.firstIndex(of: $0) } ?? anchor?.index ?? 0
         fullWidthIndex = workspace.scrollingFullWidthColumn.flatMap { columns.firstIndex(of: $0) }
-        preferredWidths = Self.resolvedWidths(columns.map(\.scrollingFraction), capacity: capacity)
+        preferredWidths = Self.resolvedWidths(columns.map(\.scrollingFraction), capacity: slots)
         var widths = preferredWidths
         if let fullWidthIndex { widths[fullWidthIndex] = 1 }
-        geometry = ScrollingGeometry(bounds: workspace.tilingBounds(monitor.visibleRectPaddedByOuterGaps),
-                                     gap: CGFloat(gaps.inner.horizontal), fractions: widths,
-                                     first: first, focus: active, maximum: capacity, centered: workspace.scrollingCentered)
+        geometry = ScrollingGeometry(bounds: pin?.remaining ?? bounds, gap: gap, fractions: widths,
+                                     first: first, focus: active, maximum: slots, centered: workspace.scrollingCentered)
         movingForward = geometry.range.lowerBound >= (anchor?.index ?? 0)
     }
 
     func projectedGeometry(_ branches: [TreeNode], focus: Int) -> ScrollingGeometry {
-        var widths = Self.resolvedWidths(branches.map(\.scrollingFraction), capacity: capacity)
+        var widths = Self.resolvedWidths(branches.map(\.scrollingFraction), capacity: movingCapacity)
         if let fullWidthIndex, let index = branches.firstIndex(of: columns[fullWidthIndex]) { widths[index] = 1 }
         return ScrollingGeometry(bounds: geometry.bounds, gap: geometry.gap, fractions: widths,
-                                 first: firstIndex, focus: focus, maximum: capacity, centered: geometry.centered)
+                                 first: firstIndex, focus: focus, maximum: movingCapacity, centered: geometry.centered)
     }
 
     func columnIndex(of window: Window) -> Int? {
@@ -227,7 +237,7 @@ struct ScrollingViewport {
 
     func isSuppressed(_ window: Window) -> Bool {
         guard isSplit, let branch = window.childBelow(root) else { return false }
-        return !columns[geometry.range].contains(branch)
+        return branch !== pin?.branch && !columns[geometry.range].contains(branch)
     }
 
     func setWidth(_ points: CGFloat, at index: Int) {
@@ -243,6 +253,7 @@ extension Workspace {
     // normal tile weights alone and let future columns inherit the same target.
     @MainActor func clearScrollingWidths() {
         scrollingFullWidthColumn = nil
+        scrollingPin?.fraction = nil
         for child in children where child is TilingContainer { child.scrollingFraction = nil }
     }
 
@@ -283,7 +294,7 @@ extension Workspace {
     /// column during a swap could hide the very neighbor the user exchanged.
     @MainActor func keepScrollPositionAfterSwap() {
         guard scrollingEnabled, let anchor = scrollingAnchors[scrollingDisplayKey] else { return }
-        anchor.first = rootTilingContainer.inhabitedChildren.getOrNil(atIndex: anchor.index)
+        anchor.first = scrollingViewport?.columns.getOrNil(atIndex: anchor.index)
     }
 
     /// A vertical split or accordion is a single column. Preserve it as a subtree

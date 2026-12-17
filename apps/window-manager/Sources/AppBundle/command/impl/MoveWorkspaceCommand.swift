@@ -51,6 +51,8 @@ struct MoveWorkspaceCommand: Command {
         // and maximum count belong to the destination workspace.
         destination.scrollingFullWidthColumn = source.scrollingFullWidthColumn
         source.scrollingFullWidthColumn = nil
+        destination.scrollingPin = source.scrollingPin
+        source.scrollingPin = nil
         destination.centerFocusTarget = source.centerFocusTarget
         destination.scaleWeightsOnNextLayout = !sameDisplay || source.scaleWeightsOnNextLayout
         source.zoomedGroupContainer = nil

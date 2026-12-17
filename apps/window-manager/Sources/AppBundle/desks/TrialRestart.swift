@@ -148,8 +148,17 @@ extension TrialLayout.Desk {
             }
             if space.zoomed { workspace.zoomedGroupContainer = workspace.groupScope(focused: nil)?.container }
             if let view = viewport?[space.name], config.desks.screenModes[name] == configured {
+                if let id = view.pinWindow, let window = matched[id], window.nodeWorkspace === workspace,
+                   let branch = window.childBelow(workspace.rootTilingContainer),
+                   let edge = view.pinSide.flatMap(ScrollingPin.Edge.init(rawValue:)) {
+                    branch.scrollingFraction = view.pinOriginalWidth
+                    workspace.scrollingPin = ScrollingPin(branch: branch, edge: edge, fraction: view.pinWidth)
+                }
                 workspace.restoreScrolling(firstIndex: view.first, preferredWidths: view.widths, manual: view.manual,
                                            centered: view.centered == true, fullWidth: view.fullWidth)
+                if let id = view.movingWindow, let window = matched[id], window.nodeWorkspace === workspace {
+                    workspace.scrollingAnchors[workspace.scrollingDisplayKey]?.focused = window
+                }
             }
             let monitor = workspace.workspaceMonitorInfo
             // A disconnected screen must not steal another display’s visible workspace.

@@ -84,6 +84,11 @@ extension TreeNode {
                 if let viewport = context.scrolling {
                     viewport.root.lastAppliedLayoutPhysicalRect = physicalRect
                     viewport.root.lastAppliedLayoutVirtualRect = virtual
+                    if let pin = viewport.pin {
+                        let frame = pin.frame
+                        try await pin.branch.layoutRecursive(frame.topLeftCorner, width: frame.width, height: frame.height,
+                                                             virtual: frame, context)
+                    }
                     for index in viewport.geometry.range {
                         guard context.generation == layoutGeneration,
                               let frame = viewport.geometry.frame(at: index) else { return }

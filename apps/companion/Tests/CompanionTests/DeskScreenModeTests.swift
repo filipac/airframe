@@ -119,9 +119,19 @@ final class DeskScreenModeTests: XCTestCase {
     func testColumnOptionsRequireACurrentFocusedTile() throws {
         var source = Fixtures.airframeClient(Self.tourDesktop(capacity: 3)).fetch()
         let current = try XCTUnwrap(DeskScreenModeState(source))
-        for action in ColumnAction.allCases {
+        XCTAssertNil(current.columnCommand(.unpin))
+        for action in ColumnAction.allCases where action != .unpin {
             XCTAssertEqual(current.columnCommand(action), ["column", action.rawValue, "--window-id", "23"])
         }
+        var pinned = source
+        pinned.workspaces[0].scrollingPinSide = "right"
+        pinned.workspaces[0].scrollingPinFocused = true
+        let pinState = try XCTUnwrap(DeskScreenModeState(pinned))
+        XCTAssertTrue(pinState.columns?.isSelected(.pinRight) == true)
+        XCTAssertNil(pinState.columnCommand(.fullWidth))
+        XCTAssertEqual(pinState.columnCommand(.unpin), ["column", "unpin", "--window-id", "23"])
+        pinned.capabilities.remove("column-pinning")
+        XCTAssertNil(DeskScreenModeState(pinned)?.columnCommand(.pinRight))
         source.workspaces[0].scrollingCentered = true
         source.workspaces[0].scrollingFullWidthFocused = true
         let checked = try XCTUnwrap(DeskScreenModeState(source)?.columns)

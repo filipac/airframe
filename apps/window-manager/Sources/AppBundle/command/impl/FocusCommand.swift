@@ -28,6 +28,14 @@ struct FocusCommand: Command {
         switch args.target {
             case .direction(let direction):
                 let window = target.windowOrNil
+                if direction.orientation == .h, zoom == nil, let window, !window.isFloating,
+                   let view = target.workspace.scrollingViewport, view.pin != nil {
+                    if let neighbor = view.horizontalDestination(from: window, right: direction.isPositive,
+                                                                 wrap: args.boundariesAction == .wrapAroundTheWorkspace) {
+                        return .from(bool: neighbor.focusWindow())
+                    }
+                    return hitWorkspaceBoundaries(target, io, args, direction)
+                }
                 if let (parent, _, neighborIndex) = window?.closestParent(hasInhabitedChildrenInDirection: direction, withLayout: nil) {
                     let neighbor = parent.children[neighborIndex]
                     let columnStep = parent.isRootContainer && parent.orientation == .h &&

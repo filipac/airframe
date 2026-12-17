@@ -196,4 +196,33 @@ struct TrialRestartTests {
         current.scrollingFullWidthColumn = nil
         #expect(current.scrollingViewport?.geometry.edges.first?.index == 1)
     }
+
+    @Test func trialRestoresAPinnedReferenceAndTheMovingStripByIdentity() throws {
+        defer { DeskActions.reset() }
+        let c = globalFocus.workspace
+        let first = TestWindow.new(id: 1, parent: c.rootTilingContainer)
+        let second = TestWindow.new(id: 2, parent: c.rootTilingContainer)
+        let third = TestWindow.new(id: 3, parent: c.rootTilingContainer)
+        #expect(DeskActions.setScreenMode(.scrolling, display: nil, workspace: "C", columns: 2))
+        second.scrollingFraction = 0.42
+        c.scrollingPin = ScrollingPin(branch: second, edge: .right, fraction: 0.31)
+        #expect(third.focusWindow())
+        _ = c.prepareScrollingViewport()
+        #expect(second.focusWindow())
+        _ = c.prepareScrollingViewport()
+        let saved = try capture().desks[0]
+        #expect(saved.viewport?["C"]?.pinWindow == second.windowId.rawId)
+        #expect(saved.viewport?["C"]?.movingWindow == third.windowId.rawId)
+        reset()
+        let root = globalFocus.workspace.rootTilingContainer
+        let a = TestWindow.new(id: 31, parent: root)
+        let b = TestWindow.new(id: 32, parent: root)
+        let d = TestWindow.new(id: 33, parent: root)
+        saved.restore([first.windowId.rawId: a, 2: b, 3: d], frames: [:], active: true)
+        let current = globalFocus.workspace
+        let view = try #require(current.scrollingViewport)
+        #expect(view.pin?.branch === b && view.pin?.edge == .right && current.scrollingPin?.fraction == 0.31)
+        #expect(view.focusedWindow === d && view.columns == [a, d] && view.firstIndex == 1)
+        #expect(b.scrollingFraction == 0.42)
+    }
 }

@@ -55,16 +55,15 @@ struct ResizeCommand: Command {
                 parent = node?.parent as? TilingContainer
         }
         if let window = target.windowOrNil,
-           let viewport = target.workspace.scrollingViewport, let index = viewport.columnIndex(of: window),
+           let viewport = target.workspace.scrollingViewport, let width = viewport.width(of: window),
            args.dimension.val == .width || orientation == .h || (args.dimension.val == .smart && orientation == nil) {
-            let width = viewport.geometry.widths[index]
             let points: CGFloat = switch args.units.val {
                 case .set(let units): CGFloat(units)
                 case .add(let units): width + CGFloat(units)
                 case .subtract(let units): width - CGFloat(units)
             }
             target.workspace.zoomedGroupContainer = nil
-            viewport.setWidth(points, at: index)
+            viewport.setWidth(points, of: window)
             return .succ
         }
         guard let parent else {

@@ -42,6 +42,11 @@ struct TrialLayout: Codable, Sendable {
         let manual: [Int]?
         let centered: Bool?
         let fullWidth: Int?
+        var pinWindow: UInt64?
+        var pinSide: String?
+        var pinWidth: Double?
+        var pinOriginalWidth: Double?
+        var movingWindow: UInt64?
     }
 
     struct Node: Codable, Sendable {
@@ -145,7 +150,11 @@ extension TrialLayout.Desk {
             if let view = workspace.scrollingViewport {
                 let manual = view.columns.indices.filter { view.columns[$0].scrollingFraction != nil }
                 viewport[workspace.name] = .init(first: view.firstIndex, widths: view.preferredWidths, manual: manual,
-                                                 centered: view.geometry.centered, fullWidth: view.fullWidthIndex)
+                                                 centered: view.geometry.centered, fullWidth: view.fullWidthIndex,
+                                                 pinWindow: view.pin?.branch.mostRecentLiveTilingWindow?.windowId.rawId,
+                                                 pinSide: view.pin?.edge.rawValue, pinWidth: workspace.scrollingPin?.fraction,
+                                                 pinOriginalWidth: view.pin?.branch.scrollingFraction,
+                                                 movingWindow: view.focusedWindow?.windowId.rawId)
             }
             for window in workspace.allInhabitedLeafWindowsRecursive {
                 if window.noOuterGapsInFullscreen { fullscreenWithoutGaps.append(window.windowId.rawId) }

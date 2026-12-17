@@ -252,4 +252,108 @@ struct ScrollingNavigationTests {
         try await run("column full-width")
         #expect(first.lastAppliedLayoutPhysicalRect?.minX == 480 && first.lastAppliedLayoutPhysicalRect?.width == 960)
     }
+
+    @Test func pinStaysAtAnEdgeWithoutReorderingOrLosingTheOriginalWidth() async throws {
+        defer { DeskActions.reset() }
+        let workspace = globalFocus.workspace
+        let root = workspace.rootTilingContainer
+        let a = TestWindow.new(id: 1, parent: root)
+        let b = TestWindow.new(id: 2, parent: root)
+        let c = TestWindow.new(id: 3, parent: root)
+        #expect(b.focusWindow())
+        try await run("resize width 720")
+        try await run("column pin-left")
+        #expect(workspace.scrollingViewport?.columns == [a, c])
+        #expect(b.lastAppliedLayoutPhysicalRect?.minX == 0 && b.lastAppliedLayoutPhysicalRect?.width == 720)
+        try await run("column full-width", ok: false)
+        try await run("move right", ok: false)
+        try await run("resize width 640")
+        #expect(b.lastAppliedLayoutPhysicalRect?.width == 640 && b.scrollingFraction == 0.375)
+        try await run("focus right")
+        #expect(globalFocus.windowOrNil === a && a.lastAppliedLayoutPhysicalRect?.minX == 640)
+        try await run("focus right")
+        #expect(globalFocus.windowOrNil === c && a.isHiddenInCorner)
+        #expect(c.lastAppliedLayoutPhysicalRect?.minX == 640 && c.lastAppliedLayoutPhysicalRect?.maxX == 1920)
+        #expect(!b.isHiddenInCorner && b.lastAppliedLayoutPhysicalRect?.minX == 0)
+        try await run("focus-group next")
+        #expect(globalFocus.windowOrNil === b && !c.isHiddenInCorner)
+        try await run("column pin-right")
+        #expect(b.lastAppliedLayoutPhysicalRect?.maxX == 1920 && b.lastAppliedLayoutPhysicalRect?.width == 640)
+        try await run("focus left")
+        #expect(globalFocus.windowOrNil === c)
+        try await run("column unpin")
+        #expect(workspace.scrollingViewport?.pin == nil && root.children == [a, b, c])
+        #expect(b.scrollingFraction == 0.375 && b.lastAppliedLayoutPhysicalRect?.width == 720)
+        try await run("column pin-right")
+        try await run("column pin-right")
+        #expect(workspace.scrollingPin == nil)
+        try await run("column pin-right")
+        try await run("desk mode scrolling --workspace C --columns 1")
+        #expect(workspace.scrollingPin == nil && c.lastAppliedLayoutPhysicalRect?.width == 1920)
+        try await run("column pin-left", ok: false)
+    }
+
+    @Test func pinCoversEveryStackMemberAndUsesOnlyOneSlot() async throws {
+        defer { DeskActions.reset() }
+        let workspace = globalFocus.workspace
+        let root = workspace.rootTilingContainer
+        let stack = TilingContainer.newVTiles(parent: root, adaptiveWeight: 800, index: INDEX_BIND_LAST)
+        let a = TestWindow.new(id: 1, parent: stack)
+        let b = TestWindow.new(id: 2, parent: stack)
+        #expect(a.focusWindow())
+        try await run("column pin-left", ok: false)
+        let c = TestWindow.new(id: 3, parent: root)
+        let d = TestWindow.new(id: 4, parent: root)
+        try await run("column pin-right")
+        // A newly created window can already be the most recent on the strip.
+        #expect(c.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        #expect(a.focusWindow())
+        try await run("focus down")
+        #expect(globalFocus.windowOrNil === b)
+        #expect(!a.isHiddenInCorner && a.lastAppliedLayoutPhysicalRect?.maxX == 1920)
+        #expect(!b.isHiddenInCorner && b.lastAppliedLayoutPhysicalRect?.maxX == 1920)
+        try await run("focus left")
+        #expect(globalFocus.windowOrNil === c && d.isHiddenInCorner)
+        try await run("focus right")
+        #expect(globalFocus.windowOrNil === d && c.isHiddenInCorner && !a.isHiddenInCorner && !b.isHiddenInCorner)
+        try await run("focus right")
+        #expect(globalFocus.windowOrNil === b)
+        try await run("column unpin")
+        #expect(root.children == [stack, c, d])
+    }
+
+    @Test func wrappingFocusTraversesEveryMovingColumnOnBothSidesOfAPin() async throws {
+        defer { DeskActions.reset() }
+        let workspace = globalFocus.workspace
+        let root = workspace.rootTilingContainer
+        let a = TestWindow.new(id: 1, parent: root)
+        let pin = TestWindow.new(id: 2, parent: root)
+        let c = TestWindow.new(id: 3, parent: root)
+        let d = TestWindow.new(id: 4, parent: root)
+        for side in ["left", "right"] {
+            #expect(pin.focusWindow())
+            try await run("column pin-\(side)")
+            let order = side == "left" ? [pin, a, c, d] : [a, c, d, pin]
+            for capacity in [2, 3] {
+                try await run("desk mode scrolling --workspace C --columns \(capacity)")
+                let fixed = pin.lastAppliedLayoutPhysicalRect
+                for direction in ["right", "left"] {
+                    let step = direction == "right" ? 1 : -1
+                    let start = direction == "right" ? d : a
+                    #expect(start.focusWindow())
+                    try await layoutWorkspaces(enabled: true)
+                    let origin = try #require(order.firstIndex(of: start))
+                    for i in 1...8 {
+                        let target = order[(origin + step * i + 8) % order.count]
+                        try await run("focus --boundaries-action wrap-around-the-workspace \(direction)")
+                        #expect(globalFocus.windowOrNil === target)
+                        #expect(!target.isHiddenInCorner && !pin.isHiddenInCorner)
+                        #expect(pin.lastAppliedLayoutPhysicalRect?.minX == fixed?.minX)
+                        #expect(pin.lastAppliedLayoutPhysicalRect?.width == fixed?.width)
+                    }
+                }
+            }
+        }
+    }
 }

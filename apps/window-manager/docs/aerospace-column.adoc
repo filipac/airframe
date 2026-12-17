@@ -2,13 +2,13 @@
 include::util/man-attributes.adoc[]
 :manname: aerospace-column
 // tag::purpose[]
-:manpurpose: Center or resize the focused scrolling column
+:manpurpose: Center, pin or resize the focused scrolling column
 // end::purpose[]
 
 == Synopsis
 [verse]
 // tag::synopsis[]
-aerospace column [-h|--help] (center|full-width|cycle-width|reset-width) [--window-id <window-id>]
+aerospace column [-h|--help] (center|full-width|cycle-width|reset-width|pin-left|pin-right|unpin) [--window-id <window-id>]
 
 // end::synopsis[]
 
@@ -28,6 +28,9 @@ include::./util/conditional-options-header.adoc[]
 include::./util/conditional-arguments-header.adoc[]
 
 center:: Toggle centering on this workspace. Follow focus and preview clipped neighbors where space permits.
+pin-left:: Keep this column at the left edge while other columns scroll. Repeat to release it.
+pin-right:: Keep this column at the right edge instead. A pin occupies one of the maximum columns.
+unpin:: Release the pinned column and return it to its original position.
 full-width:: Expand the focused column to the usable width. Repeat to restore its preferred width.
 cycle-width:: Step through one third, one half and two thirds of the usable width.
 reset-width:: Return this column to its automatic share of the screen.

@@ -75,6 +75,7 @@ extension DeskActions {
                 sizes[workspace] = columns
                 changes.columns = sizes.isEmpty ? nil : sizes
                 trees[desk]?.workspaces[workspace]?.clearScrollingWidths()
+                if columns == 1 { trees[desk]?.workspaces[workspace]?.scrollingPin = nil }
             }
         } else if let display {
             changes.displays[display.screenModeKey] = mode
