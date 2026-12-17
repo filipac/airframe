@@ -26,6 +26,7 @@ struct ResizeCommand: Command {
             .filter { ($0.parent as? TilingContainer)?.layout == .tiles }
             .filter {
                 guard let parent = $0.parent as? TilingContainer else { return false }
+                if parent.visibleTabs != nil { return false }
                 return switch parent.lifeStatus {
                     case .alive: true
                     case .mustBeFlattened, .deadOrInvisible: false

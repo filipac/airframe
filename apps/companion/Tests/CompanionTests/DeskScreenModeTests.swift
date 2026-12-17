@@ -486,4 +486,30 @@ final class DeskScreenModeTests: XCTestCase {
         XCTAssertNil(pinned.columnCommand(.centerOnce))
         XCTAssertNotNil(pinned.columnCommand(.centerOverflow))
     }
+
+    @MainActor
+    func testTiledTabMenuOffersOnlyActionsForTheFocusedTile() throws {
+        var desktop = Self.tourDesktop(capacity: nil)
+        desktop.workspaces[0] = .init(name: "C", monitor: 7, focused: true, visible: true, layout: "h_tiles",
+                                      groups: [], activeGroup: nil, zoomed: false, screenMode: "tiling",
+                                      tiledTabs: .init(window: 23, tabbed: true, canToggle: true,
+                                                       canJoinLeft: false, canJoinRight: true))
+        var source = Fixtures.airframeClient(desktop).fetch()
+        source.capabilities.insert("tiled-tabs")
+        let state = try XCTUnwrap(DeskScreenModeState(source))
+        XCTAssertNil(state.columns)
+        XCTAssertEqual(state.tiledTabs?.window, 23)
+        for action in [ColumnAction.tabs, .tabRight, .popLeft, .popRight] {
+            XCTAssertEqual(state.columnCommand(action), ["column", action.rawValue, "--window-id", "23"])
+        }
+        for action in [ColumnAction.tabLeft, .focusBorder, .icons, .center, .includePin, .pinRight, .balance] {
+            XCTAssertNil(state.columnCommand(action))
+        }
+        source.workspaces[0].tiledTabs = .init(window: 24, tabbed: true, canToggle: true,
+                                               canJoinLeft: true, canJoinRight: true)
+        XCTAssertNil(DeskScreenModeState(source)?.columnCommand(.tabs))
+        source.workspaces[0].tiledTabs = state.tiledTabs
+        source.capabilities.remove("tiled-tabs")
+        XCTAssertNil(DeskScreenModeState(source)?.tiledTabs)
+    }
 }

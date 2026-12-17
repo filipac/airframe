@@ -3,14 +3,33 @@ import Common
 /// Center Focus temporarily projects a single leaf over the existing split or Group Zoom.
 /// The workspace tree remains the source of truth for keyboard navigation.
 @MainActor
-struct WorkspaceProjection {
+final class WorkspaceProjection {
     let zoom: GroupScope?
     let centered: Window?
     let scrolling: ScrollingViewport?
 
+    let showsTabs: Bool
+    private(set) var tabs: [WindowTabs] = []
+
+    init(zoom: GroupScope?, centered: Window?, scrolling: ScrollingViewport?, enabled: Bool = true) {
+        self.zoom = zoom
+        self.centered = centered
+        self.scrolling = scrolling
+        self.showsTabs = enabled && zoom == nil && centered == nil
+    }
+
+    /// Record the real group rectangle during recursion. This also covers
+    /// nested tiles, asymmetric gaps and the single-window aspect limit.
+    func projectTabs(in group: TilingContainer, frame: Rect) -> WindowTabs? {
+        guard showsTabs, group.isTabbed, let bar = WindowTabs(group, frame: frame) else { return nil }
+        tabs.append(bar)
+        return bar
+    }
+
     func suppresses(_ window: Window) -> Bool {
         if let centered { return window !== centered && window.isConventionalWindow }
         if let zoom { return zoom.isSuppressed(window) }
+        if let tab = tabs.first(where: { $0.group === window.parent }) { return tab.selected !== window }
         return scrolling?.isSuppressed(window) == true
     }
 }

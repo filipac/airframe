@@ -2,7 +2,7 @@ import AppKit
 import Common
 
 final class TilingContainer: TreeNode, NonLeafTreeNodeObject { // todo consider renaming to GenericContainer
-    var scrollingTabs = false
+    var isTabbed = false
     fileprivate var _orientation: Orientation
     private var _layout: Layout
     var lifeStatus: TilingContainerLifeStatus = .alive // todo tighten its visibility
@@ -17,7 +17,7 @@ final class TilingContainer: TreeNode, NonLeafTreeNodeObject { // todo consider 
     }
 
     func copyFrom(_ other: TilingContainer) {
-        self.scrollingTabs = other.scrollingTabs
+        self.isTabbed = other.isTabbed
         self._orientation = other.orientation
         self._layout = other.layout
         self.lifeStatus = other.lifeStatus

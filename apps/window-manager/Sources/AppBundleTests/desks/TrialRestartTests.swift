@@ -237,7 +237,7 @@ struct TrialRestartTests {
         let first = TestWindow.new(id: 1, parent: group)
         TestWindow.new(id: 2, parent: group)
         let editor = TestWindow.new(id: 3, parent: root)
-        group.scrollingTabs = true
+        group.isTabbed = true
         workspace.pinFocusOverride = true
         workspace.scrollingOverrides = .init(center: .overflow, fixedWidths: true, icons: true, focusBorder: true, dim: 29)
         #expect(first.focusWindow() && editor.focusWindow())
@@ -259,5 +259,37 @@ struct TrialRestartTests {
         #expect(!restored.focusPinned && restored.pinFocusOverride == nil)
         #expect(restored.columnCenter == .overflow && restored.fixedColumnWidths && restored.showColumnIcons)
         #expect(restored.showFocusBorder && restored.dimPercent == 42 && restored.scrollingOverrides.dim == nil)
+    }
+
+    @Test(arguments: [true, false])
+    func restartPreservesTiledTabSelectionAndReleasesALoneSurvivor(bothOpen: Bool) async throws {
+        defer { DeskActions.reset() }
+        let root = globalFocus.workspace.rootTilingContainer
+        let stack = TilingContainer.newVTiles(parent: root, adaptiveWeight: 860, index: INDEX_BIND_LAST)
+        let first = TestWindow.new(id: 1, parent: stack, adaptiveWeight: 300)
+        TestWindow.new(id: 2, parent: stack, adaptiveWeight: 780)
+        let editor = TestWindow.new(id: 3, parent: root)
+        stack.isTabbed = true
+        #expect(first.focusWindow() && editor.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        let saved = try capture().desks[0]
+        reset()
+        let next = globalFocus.workspace.rootTilingContainer
+        let a = TestWindow.new(id: 31, parent: next)
+        let c = TestWindow.new(id: 33, parent: next)
+        var windows: [UInt64: Window] = [1: a, 3: c]
+        if bothOpen { windows[2] = TestWindow.new(id: 32, parent: next) }
+        saved.restore(windows, frames: [:], active: true)
+        try await layoutWorkspaces(enabled: true)
+        #expect(globalFocus.windowOrNil === c && !globalFocus.workspace.scrollingEnabled)
+        #expect(!a.isHiddenInCorner && !c.isHiddenInCorner)
+        let restored = try #require(a.parent as? TilingContainer)
+        if bothOpen {
+            let tabs = try #require(restored.visibleTabs)
+            #expect(tabs.selected === a && tabs.windows.last === windows[2] && tabs.windows.count == 2)
+            #expect(windows[2]?.isHiddenInCorner == true)
+        } else {
+            #expect(!restored.isTabbed && restored.visibleTabs == nil)
+        }
     }
 }

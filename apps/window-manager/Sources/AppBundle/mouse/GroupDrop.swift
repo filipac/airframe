@@ -97,7 +97,7 @@ struct GroupDrop {
         let children = container?.inhabitedChildren ?? [target]
         guard !children.isEmpty else { return nil }
         let slot: Int
-        let joinsTabs = origin.scrolling && container?.scrollingTabs == true && ScrollingTabs.members(of: target) != nil
+        let joinsTabs = container?.isTabGroup == true
         if joinsTabs {
             slot = children.count
         } else if let container, layout == .accordion {
@@ -114,7 +114,7 @@ struct GroupDrop {
         guard let projected = Self.projectedBounds(origin, scope: scope, target: target, bounds: bounds, gaps: gaps) else { return nil }
         let count = children.count + 1
         let frame: Rect
-        if joinsTabs, let tabs = ScrollingTabs(target, frame: projected) {
+        if joinsTabs, let tabs = WindowTabs(target, frame: projected) {
             frame = tabs.content
         } else {
             switch layout {

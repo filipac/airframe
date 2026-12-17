@@ -31,14 +31,18 @@ extension TilingContainer {
     /// todo: It's not clear what happens with mru in this function (does mru get rewritten by the recursive calls?).
     ///       Is it O(n^2) complexity?
     @MainActor fileprivate func unbindEmptyAndFlattenContainersRecursive() {
+        // A lone survivor must not turn a future, unrelated window into a tab.
+        if isTabbed && children.count < 2 { isTabbed = false }
         if isRootContainer { // Special logic for root node to keep it always bound
             if let child = children.singleOrNil() as? TilingContainer, config.enableNormalizationFlattenContainers {
+                let tab = child.isTabbed ? child.mostRecentLiveTilingWindow : nil
                 child.unbindFromParent()
                 for grandChild in child.children {
                     let data = grandChild.unbindFromParent()
                     grandChild.bind(to: self, adaptiveWeight: data.adaptiveWeight, index: INDEX_BIND_LAST)
                 }
                 self.copyFrom(child)
+                tab?.markAsMostRecentChild()
             }
             for child in children {
                 (child as? TilingContainer)?.unbindEmptyAndFlattenContainersRecursive()

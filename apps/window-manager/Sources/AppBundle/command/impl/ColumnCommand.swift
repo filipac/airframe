@@ -9,18 +9,24 @@ struct ColumnCommand: Command {
     func run(_ env: CmdEnv, _ io: CmdIo) -> BinaryExitCode {
         guard let target = args.resolveTargetOrReportError(env, io) else { return .fail }
         let workspace = target.workspace
-        guard workspace.scrollingEnabled else {
-            return .fail(io.err("Choose Scrolling for this workspace first."))
-        }
         guard DeskActions.canMoveLayout, !DeskActions.restoringNativeSpace,
               currentlyManipulatedWithMouseWindowId == nil, workspace.isVisible,
               let window = target.windowOrNil, !window.isFloating, !window.isFullscreen,
               !workspace.isGroupZoomed, workspace.centerFocusedWindow == nil,
-              let viewport = ScrollingViewport(workspace, focused: window),
               window === globalFocus.windowOrNil else {
-            return .fail(io.err("Focus a tiled column and leave zoom or full screen first."))
+            return .fail(io.err("Focus a tile and leave zoom or full screen first."))
         }
         let action = args.action.val
+        if !workspace.scrollingEnabled {
+            guard [.tabs, .tabLeft, .tabRight, .popLeft, .popRight].contains(action) else {
+                return .fail(io.err("Choose Scrolling for this workspace first."))
+            }
+            guard let group = TiledTabActions(window), group.perform(action) else {
+                return .fail(io.err("Choose a group of windows or an adjacent tile. Pop out is available inside tabs."))
+            }
+            return .succ
+        }
+        guard let viewport = ScrollingViewport(workspace, focused: window) else { return .fail }
         let isPinned = viewport.isPinned(window)
         let index = viewport.columnIndex(of: window)
         guard isPinned || index != nil else { return .fail(io.err("Choose a visible column.")) }
@@ -30,10 +36,10 @@ struct ColumnCommand: Command {
             case .focusPinned:
                 workspace.pinFocusOverride = args.position == "config" ? nil : args.position == "include"
             case .tabs:
-                guard let group = column as? TilingContainer, ScrollingTabs.members(of: group) != nil else {
+                guard let group = column as? TilingContainer, WindowTabs.members(of: group) != nil else {
                     return .fail(io.err("Stack two windows first or choose Tab with left or right."))
                 }
-                group.scrollingTabs.toggle()
+                group.isTabbed.toggle()
             case .stackLeft, .stackRight, .tabLeft, .tabRight:
                 let right = action == .stackRight || action == .tabRight
                 guard let index, viewport.stack(window, at: index + (right ? 1 : -1),

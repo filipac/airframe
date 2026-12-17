@@ -201,7 +201,7 @@ private extension TrialLayout.Node {
         let orientation: Orientation = layout?.hasPrefix("v_") == true ? .v : .h
         let kind: Layout = layout?.hasSuffix("_accordion") == true ? .accordion : .tiles
         let group = TilingContainer(parent: parent, adaptiveWeight: CGFloat(weight), orientation, kind, index: index)
-        group.scrollingTabs = tabs == true && children.count >= 2
+        group.isTabbed = tabs == true && children.count >= 2
         for child in children {
             if let id = child.window {
                 matches[id]?.bind(to: group, adaptiveWeight: CGFloat(child.weight), index: INDEX_BIND_LAST)

@@ -186,10 +186,10 @@ enum ScrollingTabPanels {
         guard !DeskActions.restoringNativeSpace else { reset(); return }
         var keep: Set<ObjectIdentifier> = []
         for (workspace, projection) in projections {
-            guard let view = projection.scrolling, !view.tabs.isEmpty,
+            guard !projection.tabs.isEmpty,
                   workspace.toLiveFocus().windowOrNil?.isFullscreen != true else { continue }
             let display = workspace.workspaceMonitorInfo.monitorAppKitNsScreenScreensId
-            for tabs in view.tabs {
+            for tabs in projection.tabs {
                 let key = ObjectIdentifier(tabs.group)
                 guard let selected = tabs.windows.firstIndex(of: tabs.selected) else { continue }
                 let rect = tabs.bar.alignedForAccessibility.appKitFrame(primaryHeight: mainMonitorInfo.height)

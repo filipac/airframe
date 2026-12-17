@@ -144,6 +144,9 @@ extension Point {
 
     @MainActor
     private func _findWindowRecursively(in tree: TilingContainer, virtual: Bool) -> Window? {
+        if let tabs = tree.visibleTabs {
+            return tabs.content.contains(self) ? tabs.selected : nil
+        }
         let point = self
         let target: TreeNode? = switch tree.layout {
             case .tiles:

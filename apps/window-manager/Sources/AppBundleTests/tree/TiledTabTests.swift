@@ -1,0 +1,252 @@
+@testable import AppBundle
+import AirframeProtocol
+import AppKit
+import Common
+import Testing
+
+@MainActor
+@Suite(.serializedGlobally)
+struct TiledTabTests {
+    init() {
+        DeskActions.reset()
+        setUpWorkspacesForTests()
+        config.workspaceToMonitorForceAssignment = [:]
+        config.persistentWorkspaces = ["C", "Z"]
+        config.gaps = .zero
+        config.singleWindowAspectRatio = nil
+        config.enableNormalizationFlattenContainers = true
+        config.enableNormalizationOppositeOrientationForNestedContainers = true
+        config.desks = DesksConfig(enabled: true, followNativeSpaces: false)
+        DeskActions.configure()
+        _ = Workspace.get(byName: "C").focusWorkspace()
+    }
+
+    private func run(_ command: String, ok: Bool = true, location: SourceLocation = #_sourceLocation) async throws {
+        let reply = await parseCommand(command).cmdOrDie.run(.defaultEnv, .emptyStdin)
+        #expect((reply.exitCode.rawValue == 0) == ok, "\(command)", sourceLocation: location)
+        try await layoutWorkspaces(enabled: true)
+    }
+
+    private func frame(_ window: Window) -> CGRect? {
+        window.lastAppliedLayoutPhysicalRect.map { CGRect(origin: $0.topLeftCorner.asCGPoint, size: $0.size) }
+    }
+
+    @Test func twoBrowsersBesideEditorToggleWithoutMovingTheEditorOrChangingRatios() async throws {
+        defer { DeskActions.reset() }
+        config.gaps = Gaps(inner: .init(vertical: 9, horizontal: 13), outer: .init(left: 7, bottom: 8, top: 11, right: 12))
+        let workspace = globalFocus.workspace
+        let root = workspace.rootTilingContainer
+        let stack = TilingContainer.newVTiles(parent: root, adaptiveWeight: 970, index: INDEX_BIND_LAST)
+        let a = TestWindow.new(id: 1, parent: stack, adaptiveWeight: 680)
+        let b = TestWindow.new(id: 2, parent: stack, adaptiveWeight: 400)
+        let editor = TestWindow.new(id: 3, parent: root, adaptiveWeight: 950)
+        #expect(b.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        let initial = [a, b, editor].map(frame)
+        let weights = [a.getWeight(.v), b.getWeight(.v)]
+        try await run("column tabs --window-id 1", ok: false)
+        try await run("column tabs --window-id 2")
+        let strip = try #require(stack.visibleTabs)
+        #expect(workspace.scrollingViewport == nil && strip.selected === b)
+        #expect(a.isHiddenInCorner && !b.isHiddenInCorner && !editor.isHiddenInCorner)
+        #expect(frame(editor) == initial[2])
+        #expect(frame(b)?.minY == initial[0]!.minY + 34 && frame(b)?.maxY == initial[1]?.maxY)
+        #expect(strip.content.center.findWindowRecursively(in: root, virtual: false, fullscreenCoversAll: false) === b)
+        #expect(strip.bar.center.findWindowRecursively(in: root, virtual: true, fullscreenCoversAll: true) == nil)
+        let display = workspace.workspaceMonitorInfo.monitorAppKitNsScreenScreensId
+        #expect(!strip.select(a, in: workspace, display: display + 1))
+        #expect(strip.select(a, in: workspace, display: display))
+        try await layoutWorkspaces(enabled: true)
+        #expect(!a.isHiddenInCorner && b.isHiddenInCorner)
+        #expect(!strip.select(b, in: workspace, display: display))
+        try await run("focus right")
+        #expect(globalFocus.windowOrNil === editor && frame(editor) == initial[2])
+        try await run("focus left")
+        #expect(globalFocus.windowOrNil === a)
+        try await run("focus --boundaries-action wrap-around-the-workspace up")
+        #expect(globalFocus.windowOrNil === b)
+        try await run("focus --boundaries-action wrap-around-the-workspace down")
+        #expect(globalFocus.windowOrNil === a)
+        try await run("column tabs")
+        #expect(stack.visibleTabs == nil && !a.isHiddenInCorner && !b.isHiddenInCorner)
+        #expect([a, b, editor].map(frame) == initial)
+        #expect([a.getWeight(.v), b.getWeight(.v)] == weights)
+    }
+
+    @Test func neighborJoinPopAndCloseReturnToAnOrdinaryTiledGroup() async throws {
+        defer { DeskActions.reset() }
+        let workspace = globalFocus.workspace
+        let root = workspace.rootTilingContainer
+        let a = TestWindow.new(id: 1, parent: root)
+        let b = TestWindow.new(id: 2, parent: root)
+        let c = TestWindow.new(id: 3, parent: root)
+        #expect(b.focusWindow())
+        try await run("column tab-left")
+        let group = try #require(a.parent as? TilingContainer)
+        #expect(group.visibleTabs?.windows == [a, b] && group.visibleTabs?.selected === b)
+        #expect(a.isHiddenInCorner && !b.isHiddenInCorner && !c.isHiddenInCorner)
+        try await run("column tab-left", ok: false)
+        try await run("column pop-right")
+        #expect(root.children == [a, b, c] && !a.isHiddenInCorner && !b.isHiddenInCorner)
+        try await run("column tab-right")
+        let next = try #require(c.parent as? TilingContainer)
+        #expect(next.visibleTabs?.selected === b && c.isHiddenInCorner)
+        b.closeAxWindow()
+        workspace.normalizeContainers()
+        try await layoutWorkspaces(enabled: true)
+        #expect(root.children == [a, c] && !a.isHiddenInCorner && !c.isHiddenInCorner && !root.isTabbed)
+        #expect(c.focusWindow())
+        try await run("column tabs")
+        #expect(root.visibleTabs?.selected === c)
+        c.closeAxWindow()
+        workspace.normalizeContainers()
+        let replacement = TestWindow.new(id: 4, parent: root)
+        try await layoutWorkspaces(enabled: true)
+        #expect(!root.isTabbed && !a.isHiddenInCorner && !replacement.isHiddenInCorner)
+    }
+
+    @Test func wholeHorizontalGroupKeepsItsOrientationAcrossScrollingAndDisabling() async throws {
+        defer { DeskActions.reset() }
+        let workspace = globalFocus.workspace
+        let root = workspace.rootTilingContainer
+        let a = TestWindow.new(id: 1, parent: root)
+        let b = TestWindow.new(id: 2, parent: root)
+        #expect(a.focusWindow())
+        try await run("column tabs")
+        #expect(root.orientation == .h && root.visibleTabs?.selected === a && b.isHiddenInCorner)
+        try await run("focus down")
+        #expect(root.visibleTabs?.selected === b && a.isHiddenInCorner)
+        try await run("desk mode scrolling --workspace C --columns 3")
+        #expect(workspace.scrollingViewport?.columns.count == 1 && workspace.scrollingViewport?.tabs.first?.selected === b)
+        try await run("desk mode tiling --workspace C")
+        #expect(workspace.scrollingViewport == nil && root.visibleTabs?.selected === b && a.isHiddenInCorner)
+        try await layoutWorkspaces(enabled: false)
+        #expect(!a.isHiddenInCorner && !b.isHiddenInCorner && frame(a)?.width == 960 && frame(b)?.width == 960)
+        try await layoutWorkspaces(enabled: true)
+        #expect(a.isHiddenInCorner && !b.isHiddenInCorner)
+        try await run("column pop-left")
+        #expect(root.children != [a, b] && workspace.rootTilingContainer.children == [b, a])
+        #expect(!a.isHiddenInCorner && !b.isHiddenInCorner)
+    }
+
+    @Test func nestedTabsCoexistAndRejectComplexJoinsOrStaleClicks() async throws {
+        defer { DeskActions.reset() }
+        let ws = globalFocus.workspace
+        let root = ws.rootTilingContainer
+        let left = TilingContainer.newVTiles(parent: root, adaptiveWeight: 1, index: INDEX_BIND_LAST)
+        let top = TilingContainer.newHTiles(parent: left, adaptiveWeight: 1, index: INDEX_BIND_LAST)
+        let a = TestWindow.new(id: 1, parent: top)
+        let b = TestWindow.new(id: 2, parent: top)
+        let bottom = TestWindow.new(id: 3, parent: left)
+        let right = TilingContainer(parent: root, adaptiveWeight: 1, .v, .accordion, index: INDEX_BIND_LAST)
+        let c = TestWindow.new(id: 4, parent: right)
+        let d = TestWindow.new(id: 5, parent: right)
+        #expect(a.focusWindow())
+        try await run("column tabs")
+        let strip = try #require(top.visibleTabs)
+        #expect(strip.content.maxY == frame(bottom)?.minY && b.isHiddenInCorner)
+        try await run("focus right")
+        #expect(globalFocus.windowOrNil === d)
+        try await run("column tabs")
+        try await run("column tab-left", ok: false)
+        #expect(right.visibleTabs?.selected === d && c.isHiddenInCorner && top.visibleTabs?.selected === a)
+        try await run("focus left")
+        #expect(globalFocus.windowOrNil === a)
+        let display = ws.workspaceMonitorInfo.monitorAppKitNsScreenScreensId
+        try await run("center-focus on")
+        #expect(!strip.select(b, in: ws, display: display) && bottom.isHiddenInCorner)
+        try await run("center-focus off")
+        #expect(b.isHiddenInCorner && c.isHiddenInCorner && !bottom.isHiddenInCorner)
+        try await run("workspace Z")
+        #expect(!strip.select(b, in: ws, display: display))
+        try await run("workspace C")
+        #expect(!a.isHiddenInCorner && b.isHiddenInCorner && !d.isHiddenInCorner && c.isHiddenInCorner)
+        try await run("column center", ok: false)
+        try await run("column pin-right", ok: false)
+    }
+
+    @Test func unnormalizedTreeResizesTheOuterTileAndRestoresTheInnerSplit() async throws {
+        defer { DeskActions.reset() }
+        config.enableNormalizationFlattenContainers = false
+        config.enableNormalizationOppositeOrientationForNestedContainers = false
+        let root = globalFocus.workspace.rootTilingContainer
+        let a = TestWindow.new(id: 1, parent: root)
+        let b = TestWindow.new(id: 2, parent: root)
+        let editor = TestWindow.new(id: 3, parent: root)
+        #expect(b.focusWindow())
+        try await run("column tab-left")
+        let group = try #require(a.parent as? TilingContainer)
+        let width = try #require(frame(b)?.width)
+        let weights = [a.getWeight(.v), b.getWeight(.v)]
+        try await run("resize smart +100")
+        #expect(frame(b)?.width == width + 100 && frame(b)?.maxX == frame(editor)?.minX)
+        #expect(a.isHiddenInCorner && !b.isHiddenInCorner)
+        #expect([a.getWeight(.v), b.getWeight(.v)] == weights)
+        try await run("column tabs")
+        #expect(!a.isHiddenInCorner && !b.isHiddenInCorner && group.visibleTabs == nil)
+        #expect(frame(a)?.maxY == frame(b)?.minY && frame(a)?.width == width + 100)
+        try await run("column tabs")
+        try await run("column pop-left")
+        #expect(!a.isHiddenInCorner && !b.isHiddenInCorner && !editor.isHiddenInCorner)
+        #expect(frame(b)?.maxX == frame(a)?.minX && frame(a)?.maxX == frame(editor)?.minX)
+    }
+
+    @Test func optionDropJoinsTheTabsWithoutCoveringTheOtherTile() async throws {
+        defer { DeskActions.reset() }
+        let root = globalFocus.workspace.rootTilingContainer
+        let group = TilingContainer.newVTiles(parent: root, adaptiveWeight: 960, index: INDEX_BIND_LAST)
+        let a = TestWindow.new(id: 1, parent: group)
+        let b = TestWindow.new(id: 2, parent: group)
+        let source = TestWindow.new(id: 3, parent: root)
+        let editor = TestWindow.new(id: 4, parent: root)
+        #expect(b.focusWindow())
+        try await run("column tabs")
+        let bounds = try #require(group.visibleTabs?.content)
+        let origin = try #require(GroupDragOrigin(source))
+        let drop = try #require(GroupDrop(origin, at: bounds.center))
+        #expect(drop.preview.joinsTabs)
+        #expect(drop.commit())
+        try await layoutWorkspaces(enabled: true)
+        let strip = try #require(group.visibleTabs)
+        #expect(strip.windows.count == 3 && strip.selected === source)
+        #expect(a.isHiddenInCorner && b.isHiddenInCorner && !source.isHiddenInCorner)
+        #expect(!editor.isHiddenInCorner && frame(source)?.maxX == frame(editor)?.minX)
+        #expect(!drop.commit())
+    }
+
+    @Test func companionHasOnlyTheActionsForTheVisibleFocusedTile() async throws {
+        defer { DeskActions.reset() }
+        let root = globalFocus.workspace.rootTilingContainer
+        let group = TilingContainer.newVTiles(parent: root, adaptiveWeight: 960, index: INDEX_BIND_LAST)
+        let a = TestWindow.new(id: 1, parent: group)
+        let b = TestWindow.new(id: 2, parent: group)
+        let editor = TestWindow.new(id: 3, parent: root)
+        let state = DesktopState()
+        state.ready = true
+        func snapshot() throws -> DesktopSnapshot {
+            state.refresh()
+            return try #require(state.deskPreview("Home", instance: state.instance))
+        }
+        #expect(b.focusWindow())
+        try await run("column tabs")
+        let first = try snapshot()
+        let c = try #require(first.workspaces.first { $0.name == "C" })
+        let controls = try #require(c.tiledTabs)
+        #expect(controls.window == b.windowId.rawId && controls.tabbed && controls.canToggle)
+        #expect(!controls.canJoinLeft && controls.canJoinRight && c.columnControls == nil)
+        #expect(first.windows.filter(\.suppressedByZoom).map(\.id) == [a.windowId.rawId])
+        try await run("group-zoom")
+        #expect(try snapshot().workspaces.first { $0.name == "C" }?.tiledTabs == nil)
+        try await run("group-zoom")
+        try await run("center-focus on")
+        #expect(try snapshot().workspaces.first { $0.name == "C" }?.tiledTabs == nil)
+        try await run("center-focus off")
+        try await run("focus right")
+        let second = try snapshot()
+        let plain = try #require(second.workspaces.first { $0.name == "C" }?.tiledTabs)
+        #expect(plain.window == editor.windowId.rawId && !plain.tabbed && !plain.canToggle)
+        #expect(plain.canJoinLeft && !plain.canJoinRight)
+        try await run("column tabs --window-id 2", ok: false)
+        #expect(!b.isHiddenInCorner && a.isHiddenInCorner && globalFocus.windowOrNil === editor)
+    }
+}

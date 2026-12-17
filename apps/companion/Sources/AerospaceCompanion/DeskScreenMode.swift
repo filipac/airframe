@@ -242,6 +242,7 @@ struct DeskScreenModeState: Equatable {
     let workspace: String?
     let effectiveMode: DeskScreenMode?
     let columns: ScrollingColumns?
+    let tiledTabs: DesktopSnapshot.TiledTabs?
     private let displays: [AMonitor]
 
     init?(_ snapshot: Snapshot) {
@@ -260,10 +261,18 @@ struct DeskScreenModeState: Equatable {
             workspace = current.name
             effectiveMode = current.screenMode
             columns = ScrollingColumns(current, in: snapshot)
+            if current.screenMode == .tiling, !current.zoomed, snapshot.capabilities.contains("tiled-tabs"),
+               let tabs = current.tiledTabs, let focused = snapshot.focusedWindow,
+               focused.session == current.session, focused.workspace == current.name,
+               focused.id == Int(exactly: tabs.window), !focused.isFloating,
+               !focused.suppressedByZoom, !focused.fullscreen {
+                tiledTabs = tabs
+            } else { tiledTabs = nil }
         } else {
             workspace = nil
             effectiveMode = nil
             columns = nil
+            tiledTabs = nil
         }
     }
 
@@ -284,7 +293,18 @@ struct DeskScreenModeState: Equatable {
     }
 
     func columnCommand(_ action: ColumnAction) -> [String]? {
-        guard !picker.desks.suspended, let columns, columns.allows(action), let id = columns.focusedWindow else { return nil }
+        guard !picker.desks.suspended else { return nil }
+        if let tabs = tiledTabs {
+            let allowed = switch action {
+                case .tabs: tabs.canToggle
+                case .tabLeft: tabs.canJoinLeft
+                case .tabRight: tabs.canJoinRight
+                case .popLeft, .popRight: tabs.tabbed
+                default: false
+            }
+            return allowed ? ["column", action.rawValue, "--window-id", String(tabs.window)] : nil
+        }
+        guard let columns, columns.allows(action), let id = columns.focusedWindow else { return nil }
         return ["column"] + action.rawValue.components(separatedBy: " ") + ["--window-id", String(id)]
     }
 
@@ -328,6 +348,23 @@ struct DeskScreenModeMenu: View {
             .accessibilityValue(shown?.workspace.map { $0 + " · " + (active?.title ?? "Screen mode") } ?? title)
             if let shown, let columns = shown.columns, let workspace = shown.workspace {
                 columnMenu(columns, target: "\(workspace) on \(shown.picker.desks.active)")
+            } else if let shown, let tabs = shown.tiledTabs {
+                Menu {
+                    ForEach([ColumnAction.tabs, .tabLeft, .tabRight, .popLeft, .popRight], id: \.self) { action in
+                        if shown.columnCommand(action) != nil {
+                            Button {
+                                store.changeColumn(action, from: state)
+                            } label: {
+                                Label(action == .tabs && tabs.tabbed ? "Restore split" : action.title,
+                                      systemImage: action == .tabs && tabs.tabbed ? "rectangle.split.2x1" : action.icon)
+                            }
+                        }
+                    }
+                } label: {
+                    Label("Tabs", systemImage: "rectangle.on.rectangle")
+                }
+                .deskMenuStyle(accent: tabs.tabbed)
+                .help("Group windows as tabs or restore their original layout.")
             }
         }
         .disabled(state.picker.desks.suspended || store.busyDesk != nil || store.awaitingSnapshot)

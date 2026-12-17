@@ -20,7 +20,7 @@ extension Workspace {
 
     @MainActor
     func layoutWorkspace(projection: WorkspaceProjection) async throws {
-        let context = LayoutContext(self, zoom: projection.zoom, scrolling: projection.scrolling)
+        let context = LayoutContext(self, projection: projection)
         if isEffectivelyEmpty { return }
         if let centered = projection.centered {
             // Bypass every ancestor, including accordion padding, aspect caps and tile weight updates.
@@ -117,6 +117,11 @@ extension TreeNode {
                     window.layoutFloatingWindow(context, windowRect)
                 }
             case .window(let window):
+                // Tab visibility is known only after the group has a real
+                // frame. A tiny group falls back to laying out every leaf.
+                if (window.parent as? TilingContainer)?.isTabbed == true, window.isHiddenInCorner {
+                    window.unhideFromCorner()
+                }
                 if window.windowId != currentlyManipulatedWithMouseWindowId {
                     lastAppliedLayoutVirtualRect = virtual
                     if window === context.workspace.centerFocusedWindow {
@@ -145,7 +150,7 @@ extension TreeNode {
             case .tilingContainer(let container):
                 lastAppliedLayoutPhysicalRect = physicalRect
                 lastAppliedLayoutVirtualRect = virtual
-                if let bar = context.scrolling?.tabs.first(where: { $0.group === container }) {
+                if let bar = context.projection.projectTabs(in: container, frame: physicalRect) {
                     let frame = bar.content
                     try await bar.selected.layoutRecursive(frame.topLeftCorner, width: frame.width, height: frame.height,
                                                            virtual: frame, context)
@@ -166,18 +171,18 @@ extension TreeNode {
 
 private struct LayoutContext {
     let workspace: Workspace
-    let zoom: GroupScope?
-    let scrolling: ScrollingViewport?
+    let projection: WorkspaceProjection
+    @MainActor var zoom: GroupScope? { projection.zoom }
+    @MainActor var scrolling: ScrollingViewport? { projection.scrolling }
     let generation: UInt
     let resolvedGaps: ResolvedGaps
     let transition: FrameTransition?
 
     @MainActor
-    init(_ workspace: Workspace, zoom: GroupScope?, scrolling: ScrollingViewport?) {
+    init(_ workspace: Workspace, projection: WorkspaceProjection) {
         self.workspace = workspace
-        self.zoom = zoom
-        self.scrolling = scrolling
-        self.transition = AirframeEffects.shared.transition(for: workspace, zoom: zoom)
+        self.projection = projection
+        self.transition = AirframeEffects.shared.transition(for: workspace, zoom: projection.zoom)
         self.generation = layoutGeneration
         self.resolvedGaps = ResolvedGaps(gaps: config.gaps, monitor: workspace.workspaceMonitorInfo)
     }

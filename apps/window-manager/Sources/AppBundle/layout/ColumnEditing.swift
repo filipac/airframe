@@ -7,8 +7,8 @@ extension ScrollingViewport {
         let leaf = focused?.nodeWorkspace === workspace ? focused : root.mostRecentLiveTilingWindow
         let column = isSplit ? leaf?.childBelow(root) : root
         let group = column as? TilingContainer
-        let members = column.flatMap { ScrollingTabs.members(of: $0) }?.count ?? 1
-        let tabbed = members > 1 && group?.scrollingTabs == true
+        let members = column.flatMap { WindowTabs.members(of: $0) }?.count ?? 1
+        let tabbed = members > 1 && group?.isTabbed == true
         return .init(focusPinned: workspace.focusPinned, followsConfig: workspace.pinFocusOverride == nil,
                      tabbed: tabbed, stackSize: members, canBalance: members > 1 && !tabbed &&
                         group?.orientation == .v && group?.layout == .tiles,
@@ -48,12 +48,21 @@ extension ScrollingViewport {
         guard isSplit, let workspace = root.nodeWorkspace,
               let origin = columnIndex(of: window), abs(origin - index) == 1, columns.indices.contains(index),
               columns[index].parent === root else { return false }
-        let target = columns[index]
+        return workspace.joinWindow(window, with: columns[index], in: root, asTabs: asTabs)
+    }
+}
+
+extension Workspace {
+    /// Wrap a single window or reuse a simple stack. The destination keeps
+    /// its slot, including its proportions and any scrolling width.
+    @MainActor func joinWindow(_ window: Window, with target: TreeNode, in root: TilingContainer, asTabs: Bool) -> Bool {
+        guard target.parent === root, root.nodeWorkspace === self, window.nodeWorkspace === self,
+              window !== target, window.childBelow(root) !== target else { return false }
         let width = target.scrollingFraction
-        let full = workspace.scrollingFullWidthColumn === target
+        let full = scrollingFullWidthColumn === target
         let group: TilingContainer
         if let existing = target as? TilingContainer {
-            guard existing.lifeStatus == .alive, existing.orientation == .v || existing.layout == .accordion,
+            guard existing.lifeStatus == .alive, asTabs || existing.orientation == .v || existing.layout == .accordion,
                   existing.inhabitedChildren.allSatisfy({ $0 is Window }) else { return false }
             group = existing
         } else {
@@ -64,22 +73,24 @@ extension ScrollingViewport {
         }
         window.bind(to: group, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
         group.scrollingFraction = width
-        if asTabs { group.scrollingTabs = true }
-        workspace.scaleWeightsOnNextLayout = true
-        workspace.normalizeContainers()
-        if full { workspace.scrollingFullWidthColumn = group.isBound ? group : workspace.rootTilingContainer }
+        if asTabs { group.isTabbed = true }
+        scaleWeightsOnNextLayout = true
+        normalizeContainers()
+        if full { scrollingFullWidthColumn = group.isBound ? group : rootTilingContainer }
         window.markAsMostRecentChild()
         return window.focusWindow()
     }
+}
 
+extension ScrollingViewport {
     func pop(_ window: Window, right: Bool) -> Bool {
         guard let workspace = root.nodeWorkspace, let index = columnIndex(of: window),
               let group = columns[index] as? TilingContainer,
-              window.parent === group, let members = ScrollingTabs.members(of: group) else { return false }
+              window.parent === group, let members = WindowTabs.members(of: group) else { return false }
         let width = group.scrollingFraction
         let parent = workspace.tilingContainerForNewColumn()
         guard let slot = group.ownIndex(in: .all), group.parent === parent else { return false }
-        if members.count == 2 { group.scrollingTabs = false }
+        if members.count == 2 { group.isTabbed = false }
         window.bind(to: parent, adaptiveWeight: WEIGHT_AUTO, index: slot + (right ? 1 : 0))
         window.scrollingFraction = width
         workspace.scaleWeightsOnNextLayout = true
@@ -90,7 +101,7 @@ extension ScrollingViewport {
 
     func balanceStack(_ column: TreeNode) -> Bool {
         guard let group = column as? TilingContainer, group.orientation == .v,
-              group.layout == .tiles, !group.scrollingTabs, let leaves = ScrollingTabs.members(of: column) else { return false }
+              group.layout == .tiles, !group.isTabbed, let leaves = WindowTabs.members(of: column) else { return false }
         let share = leaves.map { $0.getWeight(.v) }.reduce(0, +) / CGFloat(leaves.count)
         guard share.isFinite, share > 0 else { return false }
         for leaf in leaves { leaf.setWeight(.v, share) }

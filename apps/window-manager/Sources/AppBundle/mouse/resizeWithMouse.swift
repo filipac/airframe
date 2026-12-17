@@ -56,10 +56,11 @@ func resizeWithMouse(_ window: Window) async throws {
         case .tilingContainer:
             guard let rect = try await window.getAxRect(.cancellable) else { return }
             guard let lastAppliedLayoutRect = window.lastAppliedLayoutPhysicalRect else { return }
-            let (lParent, lOwnIndex, _) = window.closestParent(hasInhabitedChildrenInDirection: .left, withLayout: .tiles) ?? (nil, nil, nil)
-            let (dParent, dOwnIndex, _) = window.closestParent(hasInhabitedChildrenInDirection: .down, withLayout: .tiles) ?? (nil, nil, nil)
-            let (uParent, uOwnIndex, _) = window.closestParent(hasInhabitedChildrenInDirection: .up, withLayout: .tiles) ?? (nil, nil, nil)
-            let (rParent, rOwnIndex, _) = window.closestParent(hasInhabitedChildrenInDirection: .right, withLayout: .tiles) ?? (nil, nil, nil)
+            let tile: TreeNode = (window.parent as? TilingContainer)?.visibleTabs?.group ?? window
+            let (lParent, lOwnIndex, _) = tile.closestParent(hasInhabitedChildrenInDirection: .left, withLayout: .tiles) ?? (nil, nil, nil)
+            let (dParent, dOwnIndex, _) = tile.closestParent(hasInhabitedChildrenInDirection: .down, withLayout: .tiles) ?? (nil, nil, nil)
+            let (uParent, uOwnIndex, _) = tile.closestParent(hasInhabitedChildrenInDirection: .up, withLayout: .tiles) ?? (nil, nil, nil)
+            let (rParent, rOwnIndex, _) = tile.closestParent(hasInhabitedChildrenInDirection: .right, withLayout: .tiles) ?? (nil, nil, nil)
             let table: [(CGFloat, TilingContainer?, Int?, Int?)] = [
                 (lastAppliedLayoutRect.minX - rect.minX, lParent, 0,                        lOwnIndex),               // Horizontal, to the left of the window
                 (rect.maxY - lastAppliedLayoutRect.maxY, dParent, dOwnIndex.map { $0 + 1 }, dParent?.children.count), // Vertical, to the down of the window
@@ -88,7 +89,7 @@ func resizeWithMouse(_ window: Window) async throws {
                     let orientation = parent.orientation
                     let scale = projected ? parent.weightPerProjectedPoint : 1
 
-                    window.parentsWithSelf.lazy
+                    tile.parentsWithSelf.lazy
                         .prefix(while: { $0 != parent })
                         .filter {
                             let parent = $0.parent as? TilingContainer

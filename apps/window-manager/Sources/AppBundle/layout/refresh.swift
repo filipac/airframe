@@ -223,7 +223,7 @@ func layoutWorkspaces(enabled: Bool = TrayMenuModel.shared.isEnabled, afterInven
             workspace.allLeafWindowsRecursive.forEach { $0.unhideFromCorner() }
             // Disabling Airframe must bring back *all* columns, including ones
             // that never had an onscreen frame during this session.
-            try await workspace.layoutWorkspace(projection: WorkspaceProjection(zoom: nil, centered: nil, scrolling: nil))
+            try await workspace.layoutWorkspace(projection: WorkspaceProjection(zoom: nil, centered: nil, scrolling: nil, enabled: false))
             guard generation == layoutGeneration else { return }
         }
         return
@@ -260,21 +260,24 @@ func layoutWorkspaces(enabled: Bool = TrayMenuModel.shared.isEnabled, afterInven
         let workspace = monitor.visibleWorkspace
         let projection = try await workspace.prepareProjection()
         guard generation == layoutGeneration else { return }
-        if projection.zoom != nil || projection.centered != nil || projection.scrolling != nil {
-            projections[workspace] = projection
-        }
         for window in workspace.allLeafWindowsRecursive where !projection.suppresses(window) {
+            // The recursive layout reveals only the visible members. Avoid
+            // repeatedly un-parking the hidden tabs on every AX notification.
+            if projection.showsTabs && (window.parent as? TilingContainer)?.isTabbed == true { continue }
             window.unhideFromCorner()
         }
         try await workspace.layoutWorkspace(projection: projection)
         guard generation == layoutGeneration else { return }
+        if projection.zoom != nil || projection.centered != nil || projection.scrolling != nil || !projection.tabs.isEmpty {
+            projections[workspace] = projection
+        }
     }
     for workspace in Workspace.all {
         let hidden = !workspace.isVisible
         let projection = projections[workspace]
         guard hidden || projection != nil else { continue }
         let monitor = workspace.workspaceMonitorInfo
-        let corner = workspace.scrollingEnabled
+        let corner = workspace.scrollingEnabled || projection?.tabs.isEmpty == false
             ? OptimalHideCorner.forScrolling(on: monitor, among: monitors)
             : monitorToOptimalHideCorner[monitor.rect.topLeftCorner] ?? .bottomRightCorner
         for window in workspace.allLeafWindowsRecursive where hidden || projection?.suppresses(window) == true {

@@ -174,7 +174,7 @@ struct ScrollingViewport {
     let fullWidthIndex: Int?
     let preferredWidths: [Double]
     let geometry: ScrollingGeometry
-    let tabs: [ScrollingTabs]
+    let tabs: [WindowTabs]
     let focusedWindow: Window?
     let movingForward: Bool
     var firstIndex: Int { geometry.range.lowerBound }
@@ -192,7 +192,7 @@ struct ScrollingViewport {
         guard workspace.scrollingEnabled,
               let root = workspace.children.first(where: { $0 is TilingContainer }) as? TilingContainer,
               let recent = root.mostRecentLiveTilingWindow else { return nil }
-        let allColumns = root.layout == .tiles && root.orientation == .h
+        let allColumns = root.layout == .tiles && root.orientation == .h && !root.isTabGroup
             ? root.children.filter { $0.mostRecentLiveTilingWindow != nil }
             : [root]
         guard !allColumns.isEmpty else { return nil }
@@ -226,10 +226,10 @@ struct ScrollingViewport {
         let geometry = ScrollingGeometry(bounds: pin?.remaining ?? bounds, gap: gap, fractions: widths,
                                          first: first, focus: active, maximum: slots, centered: centered)
         self.geometry = geometry
-        var tabs: [ScrollingTabs] = []
-        if let pin, let bar = ScrollingTabs(pin.branch, frame: pin.frame) { tabs.append(bar) }
+        var tabs: [WindowTabs] = []
+        if let pin, let bar = WindowTabs(pin.branch, frame: pin.frame) { tabs.append(bar) }
         for i in geometry.range where columns[i] is TilingContainer {
-            if let frame = geometry.frame(at: i), let bar = ScrollingTabs(columns[i], frame: frame) {
+            if let frame = geometry.frame(at: i), let bar = WindowTabs(columns[i], frame: frame) {
                 tabs.append(bar)
             }
         }
@@ -318,7 +318,7 @@ extension Workspace {
     /// the first time a neighboring window arrives rather than splitting the stack.
     @MainActor func tilingContainerForNewColumn() -> TilingContainer {
         let root = rootTilingContainer
-        guard scrollingEnabled, root.orientation != .h || root.layout != .tiles else { return root }
+        guard scrollingEnabled, root.orientation != .h || root.layout != .tiles || root.isTabGroup else { return root }
         let binding = root.unbindFromParent()
         let columns = TilingContainer.newHTiles(parent: self, adaptiveWeight: binding.adaptiveWeight, index: binding.index)
         if !root.children.isEmpty {

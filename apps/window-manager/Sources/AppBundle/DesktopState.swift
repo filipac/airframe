@@ -175,7 +175,9 @@ final class DesktopState {
                 scrollingPinFocused: viewport?.pin.map { pin in
                     focused?.childBelow(workspace.rootTilingContainer) === pin.branch
                 },
-                columnControls: viewport.map { $0.controls(in: workspace, focused: focused) }
+                columnControls: viewport.map { $0.controls(in: workspace, focused: focused) },
+                tiledTabs: workspace === selected && zoom == nil && centered == nil && viewport == nil
+                    ? focused.flatMap { TiledTabActions($0)?.controls } : nil
             ))
             for window in workspace.allInhabitedLeafWindowsRecursive {
                 let id = window.windowId
@@ -186,7 +188,8 @@ final class DesktopState {
                     title: title(window, native), workspace: workspace.name,
                     layout: (try? toLayoutResult(w: window).get().toString()) ?? "unknown",
                     fullscreen: window.isFullscreen, suppressedByZoom: centered.map { $0 !== window } ??
-                        zoom?.isSuppressed(window) ?? viewport?.isSuppressed(window) ?? false
+                        zoom?.isSuppressed(window) ?? ((viewport?.isSuppressed(window) == true) ||
+                            (window.parent as? TilingContainer)?.visibleTabs.map { $0.selected !== window } == true)
                 ))
             }
         }

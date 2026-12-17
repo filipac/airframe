@@ -71,7 +71,7 @@ struct TrialLayout: Codable, Sendable {
             guard !children.isEmpty else { return nil }
             return Node(layout: toLayoutString(tc: branch), weight: max(1, weight),
                         recent: branch.mostRecentLiveTilingWindow?.windowId.rawId, children: children,
-                        tabs: branch.scrollingTabs ? true : nil)
+                        tabs: branch.isTabbed ? true : nil)
         }
 
         func isValid(_ allowed: Set<UInt64>, used: inout Set<UInt64>, depth: Int = 0) -> Bool {

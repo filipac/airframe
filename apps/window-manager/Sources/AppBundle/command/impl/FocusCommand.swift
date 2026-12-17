@@ -55,7 +55,21 @@ struct FocusCommand: Command {
                         return hitWorkspaceBoundaries(target, io, args, direction)
                     }
                 }
-                if let (parent, _, neighborIndex) = window?.closestParent(hasInhabitedChildrenInDirection: direction, withLayout: nil) {
+                // In a tiled workspace, enter and leave a tab group as a
+                // single tile. Its underlying orientation is retained for
+                // toggling back and does not determine the tab keys.
+                var origin: TreeNode? = window
+                if zoom == nil, let window, let tabs = (window.parent as? TilingContainer)?.visibleTabs {
+                    if direction.orientation == .v, let index = tabs.windows.firstIndex(of: window) {
+                        let next = index + (direction.isPositive ? 1 : -1)
+                        if tabs.windows.indices.contains(next) || args.boundariesAction == .wrapAroundTheWorkspace {
+                            let count = tabs.windows.count
+                            return .from(bool: tabs.windows[(next + count) % count].focusWindow())
+                        }
+                    }
+                    origin = tabs.group
+                }
+                if let (parent, _, neighborIndex) = origin?.closestParent(hasInhabitedChildrenInDirection: direction, withLayout: nil) {
                     let neighbor = parent.children[neighborIndex]
                     let columnStep = parent.isRootContainer && parent.orientation == .h &&
                         parent.layout == .tiles && target.workspace.scrollingEnabled
@@ -247,6 +261,7 @@ extension TreeNode {
             case .window(let window):
                 return window.lifeStatus.isInhabited ? window : nil
             case .tilingContainer(let container):
+                if let tabs = container.visibleTabs { return tabs.selected }
                 if direction.orientation == container.orientation {
                     return (direction.isPositive ? container.inhabitedChildren.last : container.inhabitedChildren.first)?
                         .findInhabitedLeafWindowRecursive(snappedTo: direction)
