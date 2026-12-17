@@ -278,6 +278,7 @@ enum DeskActions {
                     return "The window is outside the visible desktop."
                 }
             }
+            window.leaveTabGroup()
             tree(target).receive(window, from: source)
             return nil
         }

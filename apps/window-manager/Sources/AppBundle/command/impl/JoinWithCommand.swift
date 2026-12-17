@@ -16,7 +16,7 @@ struct JoinWithCommand: Command {
         }
         target.workspace.endZoomIfEditingOutsideGroup(parent)
         let joinWithTarget = parent.children[neighborIndex]
-        if currentWindow.returningTabIndex(with: joinWithTarget) != nil {
+        if currentWindow.tabInsertionIndex(into: joinWithTarget) != nil {
             return .from(bool: target.workspace.joinWindow(currentWindow, with: joinWithTarget, in: parent, asTabs: true))
         }
         let prevBinding = joinWithTarget.unbindFromParent()

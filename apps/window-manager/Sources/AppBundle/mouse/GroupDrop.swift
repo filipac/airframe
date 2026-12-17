@@ -97,10 +97,10 @@ struct GroupDrop {
         let children = container?.inhabitedChildren ?? [target]
         guard !children.isEmpty else { return nil }
         let slot: Int
-        let returningIndex = origin.source.returningTabIndex(with: target)
-        let joinsTabs = container?.isTabGroup == true || returningIndex != nil
-        if joinsTabs {
-            slot = returningIndex ?? children.count
+        let tabIndex = origin.source.tabInsertionIndex(into: target)
+        let joinsTabs = tabIndex != nil
+        if let tabIndex {
+            slot = tabIndex
         } else if let container, layout == .accordion {
             guard let active = container.mostRecentInhabitedChild, let index = children.firstIndex(of: active) else { return nil }
             slot = index + (point.getProjection(axis) < bounds.center.getProjection(axis) ? 0 : 1)
@@ -274,9 +274,12 @@ struct GroupDrop {
         let weights = branches.map { $0.getWeight(axis) }
         let total = weights.reduce(0, +)
         guard total > 0 else { return nil }
-        let scale = splitFrame.getDimension(axis) / total
+        // Scale each tile in the same order as layoutTiles so a half-point
+        // edge always rounds to the same pixel in the preview and on drop.
+        let available = splitFrame.getDimension(axis)
+        let offset = weights.prefix(index).reduce(0) { $0 + $1 * available / total }
         return splitFrame.tile(axis, index: index, count: branches.count,
-                               offset: weights.prefix(index).reduce(0, +) * scale, extent: weights[index] * scale,
+                               offset: offset, extent: weights[index] * available / total,
                                gap: CGFloat(gaps.inner.get(axis)))
     }
 

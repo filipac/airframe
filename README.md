@@ -82,7 +82,7 @@ Keep the workspace in **Tiling**. With two browsers stacked on the left and an e
 - With separate tiles, press **⌥⇧[** or **⌥⇧]** to join the neighbor on the left or right as a tab. Drop another window onto the group with **⌥** to add it.
 - **Move both tabs.** Press **⌥⇧H** or **⌥⇧L** to move the whole group left or right. Build 14 keeps the tabs together at the edge, including in Tiling. The focused tab stays selected.
 - **Move just one tab.** Press **Hyper + [** or **Hyper + ]** to pop it out into a new tile on the left or right. Hyper is **⌃⌥⌘⇧**. The other windows stay together.
-- **Rejoin two former tabs.** In build 16, use **Join with** or ⌥-drag either window onto the other on the same workspace. The preview says **Join tabs** and the original tab order returns. Press **⌥⇧'** to restore the split.
+- **Keep a tile tabbed.** When B leaves a pair of tabs, A remembers the tab layout on this workspace. Use **Join with**, move a neighboring tile toward A with **⌥⇧H/L**, or ⌥-drag it over A until **Join tabs** appears. A new window C joins after A. If you bring B straight back, it returns to its original position. Press **⌥⇧'** to restore the split.
 - In Companion, open **⌥ Return → Tabs** beside the workspace mode. Choose **Show as tabs**, **Restore split**, **Move group left/right** or **Pop out to left/right**. Available actions depend on the focused window.
 
 See [Tabs in Tiling](docs/0.2.3/18-tiled-tabs.png) and [Move one or both](docs/0.2.3/19-move-or-pop.png). For example, start with **[A, B] [Editor]** and select B. **⌥⇧L** gives you **[Editor] [A, B]**. From the same starting point, **Hyper + ]** gives you **[A] [B] [Editor]**.

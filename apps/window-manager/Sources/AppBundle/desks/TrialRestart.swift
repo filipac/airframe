@@ -206,9 +206,11 @@ private extension TrialLayout.Node {
             if let id = child.window {
                 guard let window = matches[id] else { continue }
                 window.bind(to: group, adaptiveWeight: CGFloat(child.weight), index: INDEX_BIND_LAST)
-                window.detachedTab = child.detachedTab.flatMap { tab in
-                    matches[tab.window].map { DetachedTab(window: $0, workspace: group.nodeWorkspace, index: tab.index) }
-                }
+                // Build 16 saved just the original partner and its position.
+                let tab = child.detachedTab
+                window.detachedTab = child.tabs == true || tab != nil
+                    ? DetachedTab(window: tab.flatMap { matches[$0.window] }, workspace: group.nodeWorkspace, index: tab?.index ?? 1)
+                    : nil
             } else {
                 _ = child.rebuild(in: group, index: INDEX_BIND_LAST, matches: matches)
             }

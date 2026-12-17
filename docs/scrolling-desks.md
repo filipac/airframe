@@ -93,7 +93,7 @@ Open the column menu in Companion. **Stacks and tabs** lets a browser and an edi
 | Move a whole column | **⌥⇧H/L** or **Move and focus** | `move first`, `move last` or `move 3` |
 | Go to a column | **Move and focus** | `focus first`, `focus last` or `focus 3` |
 
-When you separate two tabs, both windows become ordinary tiles. In build 16, use `join-with left` or `join-with right` to bring them back together on the same workspace. You can also hold **⌥** and drag one over the other until **Join tabs** appears. Airframe remembers their order across a trial restart if both windows are still open. Choose **Stack with left/right** for a vertical split instead.
+When B leaves a pair of tabs, A keeps its column and the tab bar disappears. Use `join-with left` or `join-with right` to bring any window into A’s column, or hold **⌥** and drag it over A until **Join tabs** appears. A new window C becomes the second tab. If B comes straight back, the pair keeps its original order. This preference stays with A on this workspace across a trial restart. Choose **Stack with left/right** for a vertical split. **⌥⇧H/L** continues to move whole columns in scrolling mode.
 
 Positions start at 1 and exclude the pin. The tab strip remembers the active window. Returning to the stack restores its split proportions. These controls leave browser tabs, macOS tabs and Agent Terminal sessions alone.
 

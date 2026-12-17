@@ -1,8 +1,8 @@
 import AppKit
 import Common
 
-/// A two-tab group is flattened when one window leaves. Keep the link on
-/// the survivor, scoped to the live workspace and original window objects.
+/// The surviving tile keeps the group's tab preference on this workspace.
+/// The former member is optional and only needed to restore the original order.
 struct DetachedTab {
     weak var window: Window?
     weak var workspace: Workspace?
@@ -11,26 +11,34 @@ struct DetachedTab {
 
 @MainActor
 extension Window {
-    /// Only intentional group edits leave a link. Closing, minimizing and
+    /// Only intentional group edits leave a preference. Closing, minimizing and
     /// normalizing a window all use the ordinary tree binding operations.
-    func moveToGroup(_ destination: TilingContainer, index: Int, weight: CGFloat = WEIGHT_AUTO) {
-        if let group = parent as? TilingContainer, group !== destination, group.isTabbed,
+    func leaveTabGroup() {
+        detachedTab = nil
+        if let group = parent as? TilingContainer, group.isTabbed,
            let members = WindowTabs.members(of: group), members.count == 2,
            let oldIndex = members.firstIndex(of: self) {
             members[1 - oldIndex].detachedTab = DetachedTab(window: self, workspace: nodeWorkspace, index: oldIndex)
             group.isTabbed = false
         }
+    }
+
+    func moveToGroup(_ destination: TilingContainer, index: Int, weight: CGFloat = WEIGHT_AUTO) {
+        if parent !== destination { leaveTabGroup() }
         bind(to: destination, adaptiveWeight: weight, index: index)
     }
 
-    /// Either window can come back to the other. A new neighbor or a
-    /// populated split keeps its own presentation.
-    func returningTabIndex(with target: TreeNode) -> Int? {
+    /// A new member appends to the receiving tile. The original two windows
+    /// can rejoin in either direction without changing their order.
+    func tabInsertionIndex(into target: TreeNode) -> Int? {
         guard let workspace = nodeWorkspace, target.nodeWorkspace === workspace else { return nil }
         let group = target as? TilingContainer
+        if let group, group.isTabbed, let members = WindowTabs.members(of: group) { return members.count }
         guard group == nil || group?.lifeStatus == .alive,
               let other = (target as? Window) ?? (group?.inhabitedChildren.singleOrNil() as? Window) else { return nil }
-        if let tab = other.detachedTab, tab.window === self, tab.workspace === workspace { return tab.index }
+        if let tab = other.detachedTab, tab.workspace === workspace {
+            return tab.window === self ? tab.index : 1
+        }
         if let tab = detachedTab, tab.window === other, tab.workspace === workspace { return 1 - tab.index }
         return nil
     }
@@ -92,7 +100,7 @@ struct WindowTabs {
 }
 
 extension TilingContainer {
-    /// An explicit choice or a completed reunion supersedes the old pair.
+    /// An explicit choice or a completed join supersedes the old preference.
     @MainActor func setTabPresentation(_ enabled: Bool) {
         isTabbed = enabled
         for case let window as Window in children { window.detachedTab = nil }

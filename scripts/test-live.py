@@ -277,8 +277,29 @@ def check_group_zoom_edges(command, events, windows, native):
     command("column", "pop-right")
     after = frames()
     assert after == original, (original, after)
+    # The middle tile should accept a different tab, too. The former
+    # right-hand tab stays on its own and keeps the full display height.
+    command("focus", "--window-id", left)
+    command("join-with", "right")
+    replacement = frames()
+    assert replacement[native[left]] == [x, tab_y, sidebar[2], y + height - tab_y], replacement
+    assert replacement[native[right]] == [start, y, right_edge - start, height], replacement
+    snapshot = json.loads(command("snapshot"))
+    assert snapshot["focusedWindow"] == left, snapshot
+    assert {w["id"] for w in snapshot["windows"] if w["suppressedByZoom"]} == {middle}, snapshot
+    # Restore a plain split before the following accordion checks.
+    command("column", "tabs")
+    split_again = frames()
+    assert split_again[native[left]][0] == split_again[native[middle]][0] == x, split_again
+    assert split_again[native[left]][1] != split_again[native[middle]][1], split_again
+    command("desk", "mode", "scrolling", "--workspace", "C", "--columns", 3)
+    command("column", "pop-left")
+    command("desk", "mode", "config", "--workspace", "C")
+    command("balance-sizes")
     command("focus", "--window-id", middle)
-    print("Three tiled tabs · first join, selection, pop-out on both sides and rejoining passed.", flush=True)
+    after = frames()
+    assert after == original, (original, after)
+    print("Three tiled tabs · joins, selection, pop-out, original and replacement tabs passed.", flush=True)
 
 
 def trial(bindir, fixture, events, cfg, checks, reduce_motion):

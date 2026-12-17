@@ -355,7 +355,7 @@ struct TiledTabTests {
     }
 
     @Test(arguments: [false, true])
-    func popThenJoinRestoresOnlyTheFormerPairInItsOriginalOrder(scrolling: Bool) async throws {
+    func popThenJoinRestoresTheFormerPairInItsOriginalOrder(scrolling: Bool) async throws {
         defer { DeskActions.reset() }
         let workspace = globalFocus.workspace
         let root = workspace.rootTilingContainer
@@ -467,7 +467,7 @@ struct TiledTabTests {
         #expect(frame(first) == drop.preview.slot && second.isHiddenInCorner)
     }
 
-    @Test func explicitStackAndReusedWindowIDsDoNotBringBackTabs() async throws {
+    @Test func explicitStackClearsTabPreferenceAndAReusedIDDoesNotInheritTheOldSlot() async throws {
         defer { DeskActions.reset() }
         let root = globalFocus.workspace.rootTilingContainer
         let a = TestWindow.new(id: 1, parent: root)
@@ -480,13 +480,107 @@ struct TiledTabTests {
         try await run("column pop-right")
         try await run("join-with left")
         #expect((a.parent as? TilingContainer)?.visibleTabs == nil && !a.isHiddenInCorner && !b.isHiddenInCorner)
+        #expect(a.focusWindow())
         try await run("column tabs")
         try await run("column pop-right")
-        b.closeAxWindow()
-        let replacement = TestWindow.new(id: 2, parent: globalFocus.workspace.rootTilingContainer)
+        a.closeAxWindow()
+        let replacement = TestWindow.new(id: 1, parent: globalFocus.workspace.rootTilingContainer)
         #expect(replacement.focusWindow())
         try await run("join-with left")
-        #expect(!a.isHiddenInCorner && !replacement.isHiddenInCorner)
-        #expect((a.parent as? TilingContainer)?.visibleTabs == nil)
+        let tabs = try #require((b.parent as? TilingContainer)?.visibleTabs)
+        #expect(tabs.windows == [b, replacement] && tabs.selected === replacement)
+    }
+
+    @Test(arguments: [false, true])
+    func aDifferentWindowCanJoinTheRemainingTileFromAnOrdinarySplit(scrolling: Bool) async throws {
+        defer { DeskActions.reset() }
+        let root = globalFocus.workspace.rootTilingContainer
+        let a = TestWindow.new(id: 1, parent: root)
+        let b = TestWindow.new(id: 2, parent: root)
+        let c = TestWindow.new(id: 3, parent: root)
+        if scrolling { try await run("desk mode scrolling --workspace C --columns 3") }
+        #expect(b.focusWindow())
+        try await run("column tab-left")
+        try await run("join-with right")
+        #expect(b.parent === c.parent && !b.isHiddenInCorner && !c.isHiddenInCorner)
+        #expect(c.focusWindow())
+        try await run("join-with left")
+        let pair = try #require((a.parent as? TilingContainer)?.visibleTabs)
+        #expect(pair.windows == [a, c] && pair.selected === c)
+        #expect(a.isHiddenInCorner && !b.isHiddenInCorner && !c.isHiddenInCorner)
+        #expect(b.focusWindow())
+        try await run("join-with left")
+        let three = try #require((a.parent as? TilingContainer)?.visibleTabs)
+        #expect(three.windows == [a, c, b] && three.selected === b)
+    }
+
+    @Test(arguments: [false, true])
+    func optionDragPreviewsANewTabOnlyOnTheSurvivingTile(scrolling: Bool) async throws {
+        defer { DeskActions.reset() }
+        let root = globalFocus.workspace.rootTilingContainer
+        let a = TestWindow.new(id: 1, parent: root)
+        let b = TestWindow.new(id: 2, parent: root)
+        if scrolling { try await run("desk mode scrolling --workspace C --columns 3") }
+        #expect(b.focusWindow())
+        try await run("column tab-left")
+        try await run("column pop-left")
+        let newcomer = TestWindow.new(id: 3, parent: globalFocus.workspace.rootTilingContainer)
+        #expect(newcomer.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        #expect(!a.isHiddenInCorner && !b.isHiddenInCorner && !newcomer.isHiddenInCorner)
+        let origin = try #require(GroupDragOrigin(newcomer))
+        let ordinaryPoint = try #require(b.lastAppliedLayoutPhysicalRect?.center)
+        let ordinary = try #require(GroupDrop(origin, at: ordinaryPoint))
+        #expect(!ordinary.preview.joinsTabs)
+        let dropPoint = try #require(a.lastAppliedLayoutPhysicalRect?.center)
+        let drop = try #require(GroupDrop(origin, at: dropPoint))
+        #expect(drop.preview.caption == "Join tabs" && drop.preview.index == 1)
+        #expect(drop.commit())
+        try await layoutWorkspaces(enabled: true)
+        let tabs = try #require((a.parent as? TilingContainer)?.visibleTabs)
+        #expect(tabs.windows == [a, newcomer] && tabs.selected === newcomer)
+        #expect(frame(newcomer) == drop.preview.slot)
+        #expect(!b.isHiddenInCorner)
+    }
+
+    @Test(arguments: [false, true])
+    func movingAnotherTileOntoTheRemainingTabWorksWithOrWithoutFlattening(flatten: Bool) async throws {
+        defer { DeskActions.reset() }
+        config.enableNormalizationFlattenContainers = flatten
+        let root = globalFocus.workspace.rootTilingContainer
+        let a = TestWindow.new(id: 1, parent: root)
+        let b = TestWindow.new(id: 2, parent: root)
+        let c = TestWindow.new(id: 3, parent: root)
+        #expect(b.focusWindow())
+        try await run("column tab-left")
+        try await run("column pop-left")
+        #expect(c.focusWindow())
+        try await run("move left")
+        let tabs = try #require((a.parent as? TilingContainer)?.visibleTabs)
+        #expect(tabs.windows == [a, c] && tabs.selected === c && !b.isHiddenInCorner)
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func sendingATabElsewhereLeavesThePreferenceAtHome(scrolling: Bool, anotherDesk: Bool) async throws {
+        defer { DeskActions.reset() }
+        let root = globalFocus.workspace.rootTilingContainer
+        let a = TestWindow.new(id: 1, parent: root)
+        let b = TestWindow.new(id: 2, parent: root)
+        let c = TestWindow.new(id: 3, parent: root)
+        if scrolling { try await run("desk mode scrolling --workspace C --columns 3") }
+        #expect(b.focusWindow())
+        try await run("column tab-left")
+        try await run(anotherDesk ? "desk send Work" : "move-node-to-workspace Z")
+        #expect(b.nodeWorkspace !== a.nodeWorkspace)
+        #expect(c.focusWindow())
+        try await run("join-with left")
+        let tabs = try #require((a.parent as? TilingContainer)?.visibleTabs)
+        #expect(tabs.windows == [a, c] && tabs.selected === c)
+        try await run(anotherDesk ? "desk select Work" : "workspace Z")
+        #expect(b.focusWindow())
+        let d = TestWindow.new(id: 4, parent: globalFocus.workspace.rootTilingContainer)
+        #expect(d.focusWindow())
+        try await run("join-with left")
+        #expect(b.parent === d.parent && !b.isHiddenInCorner && !d.isHiddenInCorner)
     }
 }

@@ -294,7 +294,7 @@ struct TrialRestartTests {
     }
 
     @Test(arguments: [true, false])
-    func restartWhileApartRestoresOnlyAMatchingTabPair(bothOpen: Bool) async throws {
+    func restartWhileApartRestoresTabsAndOnlyReusesTheSlotForTheOriginalWindow(bothOpen: Bool) async throws {
         defer { DeskActions.reset() }
         config.enableNormalizationFlattenContainers = true
         let root = globalFocus.workspace.rootTilingContainer
@@ -313,13 +313,43 @@ struct TrialRestartTests {
         saved.restore(bothOpen ? [1: a, 2: b] : [2: b], frames: [:], active: true)
         try await layoutWorkspaces(enabled: true)
         #expect(!a.isHiddenInCorner && !b.isHiddenInCorner)
-        #expect(a.returningTabIndex(with: b) == (bothOpen ? 0 : nil))
         #expect(a.focusWindow())
         let result = await parseCommand("join-with left").cmdOrDie.run(.defaultEnv, .emptyStdin)
         #expect(result.exitCode.rawValue == 0)
         try await layoutWorkspaces(enabled: true)
         let group = try #require(b.parent as? TilingContainer)
-        #expect(group.isTabGroup == bothOpen)
-        if bothOpen { #expect(group.visibleTabs?.windows == [a, b]) }
+        let tabs = try #require(group.visibleTabs)
+        #expect(tabs.windows == (bothOpen ? [a, b] : [b, a]))
+        #expect(tabs.selected === a)
+    }
+
+    @Test func restartKeepsTheTilePreferenceAfterTheFormerTabClosedBeforeSaving() async throws {
+        defer { DeskActions.reset() }
+        config.enableNormalizationFlattenContainers = true
+        let workspace = globalFocus.workspace
+        let root = workspace.rootTilingContainer
+        let first = TestWindow.new(id: 1, parent: root)
+        let survivor = TestWindow.new(id: 2, parent: root)
+        #expect(first.focusWindow())
+        root.isTabbed = true
+        #expect(TiledTabActions(first)?.perform(.popRight) == true)
+        first.closeAxWindow()
+        workspace.normalizeContainers()
+        #expect(survivor.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        let saved = try capture().desks[0]
+        reset()
+        config.enableNormalizationFlattenContainers = true
+        let remaining = TestWindow.new(id: 32, parent: globalFocus.workspace.rootTilingContainer)
+        saved.restore([2: remaining], frames: [:], active: true)
+        let next = TestWindow.new(id: 33, parent: globalFocus.workspace.rootTilingContainer)
+        #expect(next.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        #expect(!remaining.isHiddenInCorner && !next.isHiddenInCorner)
+        let result = await parseCommand("join-with left").cmdOrDie.run(.defaultEnv, .emptyStdin)
+        #expect(result.exitCode.rawValue == 0)
+        try await layoutWorkspaces(enabled: true)
+        let tabs = try #require((remaining.parent as? TilingContainer)?.visibleTabs)
+        #expect(tabs.windows == [remaining, next] && tabs.selected === next)
     }
 }

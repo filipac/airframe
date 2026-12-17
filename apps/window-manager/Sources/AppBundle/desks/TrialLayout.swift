@@ -72,10 +72,13 @@ struct TrialLayout: Codable, Sendable {
             if let leaf = node as? Window {
                 guard leaf.lifeStatus.isInhabited else { return nil }
                 var saved = Node(window: leaf.windowId.rawId, weight: max(1, weight))
-                if let tab = leaf.detachedTab, let partner = tab.window, let workspace = tab.workspace,
-                   workspace === leaf.nodeWorkspace, workspace === partner.nodeWorkspace,
-                   partner.lifeStatus.isInhabited, partner.parent is TilingContainer {
-                    saved.detachedTab = TabLink(window: partner.windowId.rawId, index: tab.index)
+                if let tab = leaf.detachedTab, let workspace = tab.workspace, workspace === leaf.nodeWorkspace {
+                    // A leaf can prefer tabs even when its old partner is gone.
+                    saved.tabs = true
+                    if let partner = tab.window, workspace === partner.nodeWorkspace,
+                       partner.lifeStatus.isInhabited, partner.parent is TilingContainer {
+                        saved.detachedTab = TabLink(window: partner.windowId.rawId, index: tab.index)
+                    }
                 }
                 return saved
             }

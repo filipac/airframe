@@ -51,7 +51,14 @@ struct MoveCommand: Command {
                    let siblingIndex = parent.inhabitedSiblingIndex(of: indexOfCurrent, in: direction)
                 {
                     target.workspace.endZoomIfEditingOutsideGroup(parent)
-                    switch parent.children[siblingIndex].tilingTreeNodeCasesOrDie().resolvedThroughMustBeFlattenedRecursive() {
+                    let sibling = parent.children[siblingIndex]
+                    // A tile with one remaining tab accepts a horizontal move
+                    // the same way it did before its tab bar disappeared.
+                    if direction.orientation == .h, !target.workspace.scrollingEnabled,
+                       currentWindow.tabInsertionIndex(into: sibling) != nil {
+                        return .from(bool: target.workspace.joinWindow(currentWindow, with: sibling, in: parent, asTabs: true))
+                    }
+                    switch sibling.tilingTreeNodeCasesOrDie().resolvedThroughMustBeFlattenedRecursive() {
                         case .tilingContainer(let topLevelSiblingTargetContainer):
                             return deepMoveIn(window: currentWindow, into: topLevelSiblingTargetContainer, moveDirection: direction, io)
                         case .window: // "swap windows"
@@ -193,10 +200,10 @@ private let moveOutMacosUnconventionalWindow = "moving macOS fullscreen, minimiz
     let deepTarget = container.tilingTreeNodeCasesOrDie().findDeepMoveInTargetRecursive(moveDirection.orientation)
     switch deepTarget {
         case .tilingContainer(let deepTarget):
-            window.bind(to: deepTarget, adaptiveWeight: WEIGHT_AUTO, index: 0)
+            window.moveToGroup(deepTarget, index: 0)
         case .window(let deepTarget):
             guard let (parent, deepTargetIndex) = deepTarget.nearestAliveTilingParent() else { return .fail(io.err(bugPrompt())) }
-            window.bind(to: parent, adaptiveWeight: WEIGHT_AUTO, index: deepTargetIndex + 1)
+            window.moveToGroup(parent, index: deepTargetIndex + 1)
     }
     return .succ
 }

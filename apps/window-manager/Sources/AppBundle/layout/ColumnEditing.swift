@@ -58,7 +58,7 @@ extension Workspace {
     @MainActor func joinWindow(_ window: Window, with target: TreeNode, in root: TilingContainer, asTabs: Bool) -> Bool {
         guard target.parent === root, root.nodeWorkspace === self, window.nodeWorkspace === self,
               window !== target, window.childBelow(root) !== target else { return false }
-        let returningIndex = window.returningTabIndex(with: target)
+        let tabIndex = asTabs ? window.tabInsertionIndex(into: target) : nil
         let width = target.scrollingFraction
         let full = scrollingFullWidthColumn === target
         let group: TilingContainer
@@ -72,15 +72,15 @@ extension Workspace {
             group = TilingContainer.newVTiles(parent: root, adaptiveWeight: old.adaptiveWeight, index: old.index)
             target.bind(to: group, adaptiveWeight: WEIGHT_AUTO, index: 0)
         }
-        let index = asTabs && returningIndex == 0 ? 0 : INDEX_BIND_LAST
+        let index = tabIndex == 0 ? 0 : INDEX_BIND_LAST
         window.moveToGroup(group, index: index)
         group.scrollingFraction = width
-        if asTabs || returningIndex != nil { group.setTabPresentation(asTabs) }
+        group.setTabPresentation(asTabs)
         scaleWeightsOnNextLayout = true
         normalizeContainers()
         if full { scrollingFullWidthColumn = group.isBound ? group : rootTilingContainer }
         // A targeted join-with may edit a background tile. Keep the current
-        // focus and, if it belongs to the pair, show that tab.
+        // focus and, if it belongs to the group, show that tab.
         let focused = globalFocus.windowOrNil
         let joined = group.isBound ? group : rootTilingContainer
         if let focused, focused.parent === joined {
