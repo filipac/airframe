@@ -127,6 +127,9 @@ struct AgentTerminalIdentity: Hashable, Codable, Sendable {
             "--quick-terminal-size=\(first)px,\(second)px", "--quick-terminal-animation-duration=0",
             "--quick-terminal-autohide=false", "--quick-terminal-space-behavior=move",
             "--keybind=f20=toggle_quick_terminal",
+            // On the alternate screen Ghostty cannot clear the inner TUI.
+            // Forward ⌘K there so Herdr can clear just the focused pane.
+            "--keybind=performable:super+k=clear_screen",
         ]
     }
 }

@@ -138,6 +138,7 @@ struct AgentTerminalTests {
         #expect(args.contains("--quick-terminal-animation-duration=0"))
         #expect(args.contains("--quick-terminal-size=1152px,800px"))
         #expect(args.contains("--keybind=f20=toggle_quick_terminal"))
+        #expect(args.contains("--keybind=performable:super+k=clear_screen"))
         #expect(!args.contains { $0.contains("global:") || $0.contains("config-file") })
         let portrait = AgentTerminalIdentity.arguments(initial: size, screen: CGSize(width: 1200, height: 1920))
         #expect(portrait.contains("--quick-terminal-size=800px,1152px"))
