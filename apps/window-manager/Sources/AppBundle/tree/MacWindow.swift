@@ -3,6 +3,8 @@ import Common
 
 final class MacWindow: Window {
     let macApp: MacApp
+    // A previous desk can be listed without reading AX on an inactive Space.
+    @MainActor var lastKnownTitle: (native: UInt32?, title: String)?
     private var prevUnhiddenProportionalPositionInsideWorkspaceRect: Point?
 
     @MainActor private init(

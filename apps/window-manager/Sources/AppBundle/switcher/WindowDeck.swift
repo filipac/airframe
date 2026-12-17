@@ -17,6 +17,8 @@ final class WindowDeck: NSObject {
     private var selection = WindowDeckSelection()
     private var entries: [WindowDeckEntry] = []
     private var running: [Int32: NSRunningApplication] = [:]
+    private var windowless: [pid_t: Date] = [:]
+    private var scope = WindowDeckConfig.Scope.workspace
     private var panels: [WindowDeckPanel] = []
     private var quit: WindowDeckQuit?
     private weak var keyboardPanel: WindowDeckPanel?
@@ -144,6 +146,7 @@ final class WindowDeck: NSObject {
             case .show:
                 removeContactMonitors()
                 present()
+            case .toggleScope: toggleScope()
             case .move(let key):
                 pointer.anchor = NSEvent.mouseLocation
                 if selection.move(key, in: entries, columns: keyboardPanel?.columns ?? 1) { selectionChanged() }
@@ -192,6 +195,14 @@ final class WindowDeck: NSObject {
         return action.handled
     }
 
+    private func toggleScope() {
+        guard isVisible, quit?.blocksSwitching != true else { return }
+        trigger.navigated(false)
+        pointer.anchor = NSEvent.mouseLocation
+        scope = scope == .workspace ? .all : .workspace
+        refreshEntries()
+    }
+
     private func selectionChanged() {
         trigger.navigated(true)
         for panel in panels where panel.model.selection != selection.id {
@@ -206,6 +217,7 @@ final class WindowDeck: NSObject {
         let local = NSEvent.addLocalMonitorForEvents(matching: mouse.union(.keyDown)) { [weak self] event in
             guard let self, self.isVisible else { return event }
             if event.type == .keyDown {
+                if event.isARepeat, event.keyCode == 0 { return nil }
                 let handled = self.handleHotkey(keyCode: UInt32(event.keyCode), modifiers: event.modifierFlags)
                 return handled ? nil : event
             }
@@ -222,6 +234,7 @@ final class WindowDeck: NSObject {
         guard settings.includeRunningApps else { return }
         for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular
             && app.processIdentifier != myPid && !app.isTerminated && app.isFinishedLaunching {
+            if app.bundleIdentifier == KnownBundleId.ghostty.rawValue, AgentTerminal.shared.owns(pid: app.processIdentifier) { continue }
             running[app.processIdentifier] = app
         }
     }
@@ -231,9 +244,19 @@ final class WindowDeck: NSObject {
         guard quit?.blocksSwitching != true else { return }
         let apps = running.values.compactMap { app -> WindowDeckApplication? in
             guard !app.isTerminated, let name = app.localizedName else { return nil }
-            return WindowDeckApplication(pid: app.processIdentifier, bundleID: app.bundleIdentifier ?? "", name: name)
+            let verified = windowless[app.processIdentifier].map { $0 == app.launchDate } == true
+            return WindowDeckApplication(pid: app.processIdentifier, bundleID: app.bundleIdentifier ?? "", name: name,
+                                         windowless: verified)
         }
-        let next = inventory.entries(runningApps: apps)
+        var current = settings
+        current.scope = scope
+        let others = scope == .all ? WindowDeckInventory.inactiveEntries() : []
+        let next = inventory.entries(runningApps: apps, settings: current, otherDesks: others)
+        let context = inventory.context(scope)
+        for panel in panels {
+            if panel.model.scope != scope { panel.model.scope = scope }
+            if panel.model.contextLabel != context { panel.model.contextLabel = context }
+        }
         if selection.reconcile(next) { trigger.navigated(false) }
         guard entries != next else { return }
         entries = next
@@ -251,9 +274,18 @@ final class WindowDeck: NSObject {
         guard let focused else { dismiss(); return }
         presentationID += 1
         let token = presentationID
+        scope = settings.scope
+        windowless.removeAll(keepingCapacity: true)
         if serverArgs.onlyPID == nil {
             quit = WindowDeckQuit(
-                scan: { await WindowlessApps.candidates() },
+                scan: { [weak self] in
+                    let verified = await WindowlessApps.candidates()
+                    if !Task.isCancelled, let self, self.presentationID == token, self.isVisible {
+                        self.windowless = Dictionary(verified.map { ($0.pid, $0.launchedAt) }, uniquingKeysWith: { first, _ in first })
+                        self.refreshEntries()
+                    }
+                    return verified
+                },
                 send: { await WindowlessApps.quit($0) },
                 interact: { [weak self] in
                     guard let self, self.isVisible, self.presentationID == token else { return false }
@@ -272,6 +304,12 @@ final class WindowDeck: NSObject {
                 screen: screen, isRail: settings.placement == .right, trigger: settings.trigger,
                 quit: quit, entries: entries, selection: selection.id,
             )
+            panel.model.scope = scope
+            panel.model.contextLabel = inventory.context(scope)
+            panel.model.onToggleScope = { [weak self] in
+                guard let self, self.presentationID == token else { return }
+                self.toggleScope()
+            }
             panel.model.onSelect = { [weak self, weak panel] id in
                 guard let self, let panel, self.presentationID == token, self.isVisible,
                       self.quit?.blocksSwitching != true else { return }
@@ -309,6 +347,7 @@ final class WindowDeck: NSObject {
         }
         panels.removeAll()
         running.removeAll()
+        windowless.removeAll()
         entries.removeAll()
         selection = WindowDeckSelection()
         guard shouldActivate, let selected, let current = inventory.snapshot, available else { return }
@@ -316,16 +355,59 @@ final class WindowDeck: NSObject {
         if target.entry.isApp {
             guard target.isValid(in: current), let application, !application.isTerminated,
                   application.processIdentifier == selected.pid, (application.bundleIdentifier ?? "") == selected.bundleID else { return }
-            application.activate()
+            reopen(application)
         } else {
             focus(target)
+        }
+    }
+
+    static func reopenConfiguration() -> NSWorkspace.OpenConfiguration {
+        let options = NSWorkspace.OpenConfiguration()
+        options.activates = true
+        options.createsNewApplicationInstance = false
+        options.allowsRunningApplicationSubstitution = false
+        options.addsToRecentItems = false
+        return options
+    }
+
+    private func reopen(_ application: NSRunningApplication) {
+        // Activating a process with no windows only changes its menu bar.
+        // Opening the same bundle delivers the Dock-style reopen request.
+        guard let url = application.bundleURL else {
+            application.activate()
+            return
+        }
+        let opening = presentationID
+        NSWorkspace.shared.openApplication(at: url, configuration: Self.reopenConfiguration()) { [weak self] opened, error in
+            guard error != nil || opened == nil else { return }
+            Task { @MainActor in
+                guard let self, self.presentationID == opening, self.available, !application.isTerminated else { return }
+                application.activate()
+            }
         }
     }
 
     private func focus(_ target: WindowDeckTarget) {
         let opening = presentationID
         Task.startUnstructured {
-            guard let token = RunSessionGuard.isServerEnabled, self.available, opening == self.presentationID else { return }
+            guard self.available, opening == self.presentationID else { return }
+            if let destination = target.otherDesk {
+                guard let before = self.inventory.snapshot,
+                      target.canSwitch(in: before, known: WindowDeckInventory.inactiveEntries()) else { return }
+                if let issue = await DeskActions.select(destination) {
+                    MessageModel.shared.message = Message(type: .management, description: "Couldn’t switch desks",
+                                                          body: issue, containsWarnings: false)
+                    return
+                }
+                // A native slide selects the desk before its AX inventory is
+                // complete. Let that pass finish before focusing the exact ID.
+                for _ in 0..<50 where DeskActions.restoringNativeSpace || DeskActions.suspended {
+                    guard opening == self.presentationID else { return }
+                    try await Task.sleep(for: .milliseconds(40))
+                }
+            }
+            guard let token = RunSessionGuard.isServerEnabled, !DeskActions.restoringNativeSpace,
+                  self.available, opening == self.presentationID else { return }
             try await runLightSession(.menuBarButton, token) {
                 guard self.available, let current = self.inventory.snapshot, opening == self.presentationID,
                       let command = target.focusCommand(in: current, instance: DesktopState.shared.instance) else { return }

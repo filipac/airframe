@@ -18,19 +18,19 @@ enum WindowlessApps {
     protocol Inventory {
         var running: [Candidate] { get }
         var managed: Set<pid_t> { get }
-        func owners() async -> Set<pid_t>?
+        func owners(checking pids: Set<pid_t>) async -> Set<pid_t>?
         func withoutAXWindows(_ pids: [pid_t]) async -> Set<pid_t>
         func requestQuit(_ app: Candidate) -> Bool
     }
 
     static func candidates() async -> [Candidate] {
         guard available else { return [] }
-        return await candidates(in: SystemInventory())
+        return await candidates(in: SystemInventory(), settings: config.switcher)
     }
 
     static func quit(_ candidates: [Candidate]) async -> Int {
         guard available else { return 0 }
-        return await quit(candidates, in: SystemInventory())
+        return await quit(candidates, in: SystemInventory(), settings: config.switcher)
     }
 
     private static var available: Bool {
@@ -51,10 +51,12 @@ enum WindowlessApps {
         }
     }
 
-    static func candidates(in inventory: some Inventory) async -> [Candidate] {
+    static func candidates(in inventory: some Inventory, settings: WindowDeckConfig = .init()) async -> [Candidate] {
         let known = inventory.managed
-        let possible = inventory.running.filter { canQuit($0) && !known.contains($0.pid) }
-        guard !possible.isEmpty, !Task.isCancelled, let owners = await inventory.owners() else { return [] }
+        let possible = inventory.running.filter {
+            canQuit($0) && !known.contains($0.pid) && !settings.hidesWindowlessApp(name: $0.name, bundleID: $0.bundleID)
+        }
+        guard !possible.isEmpty, !Task.isCancelled, let owners = await inventory.owners(checking: Set(possible.map(\.pid))) else { return [] }
         let unchecked = possible.filter { !owners.contains($0.pid) }
         guard !unchecked.isEmpty, !Task.isCancelled else { return [] }
         let verified = await inventory.withoutAXWindows(unchecked.map(\.pid))
@@ -65,15 +67,16 @@ enum WindowlessApps {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    static func quit(_ selected: [Candidate], in inventory: some Inventory) async -> Int {
+    static func quit(_ selected: [Candidate], in inventory: some Inventory, settings: WindowDeckConfig = .init()) async -> Int {
         var seen = Set<pid_t>()
         var count = 0
         for app in selected {
             if Task.isCancelled { break }
-            guard seen.insert(app.pid).inserted, canQuit(app), inventory.running.contains(app),
+            guard seen.insert(app.pid).inserted, canQuit(app), !settings.hidesWindowlessApp(name: app.name, bundleID: app.bundleID),
+                  inventory.running.contains(app),
                   !inventory.managed.contains(app.pid),
                   await inventory.withoutAXWindows([app.pid]).contains(app.pid),
-                  let owners = await inventory.owners(), !owners.contains(app.pid),
+                  let owners = await inventory.owners(checking: [app.pid]), !owners.contains(app.pid),
                   !Task.isCancelled, !inventory.managed.contains(app.pid),
                   inventory.running.contains(app), inventory.requestQuit(app) else { continue }
             count += 1
@@ -81,28 +84,60 @@ enum WindowlessApps {
         return count
     }
 
-    /// AX can omit windows from inactive Spaces. Use the complete WindowServer
-    /// list as a second check, including off-screen, transparent and hidden
-    /// client windows. A missing or malformed inventory is never evidence of zero.
-    nonisolated static func windowOwners(_ windows: [[String: Any]]?) -> Set<pid_t>? {
+    /// WindowServer retains backing surfaces after apps close their last
+    /// window. AX alone can miss windows on other desktops. Only discount a
+    /// retained surface when we can also account for its native desktop.
+    struct Surface: Sendable {
+        let pid: pid_t
+        let id: UInt32?
+        let level: Int
+        let onScreen: Bool
+        let bounds: CGRect?
+    }
+
+    nonisolated static func surfaces(_ windows: [[String: Any]]?, checking pids: Set<pid_t>) -> [Surface]? {
         guard let windows, !windows.isEmpty else { return nil }
-        var result = Set<pid_t>()
+        var result: [Surface] = []
         for item in windows {
-            guard let pid = item[kCGWindowOwnerPID as String] as? NSNumber,
-                  let level = item[kCGWindowLayer as String] as? NSNumber else { return nil }
-            // Ignore menu bar items, menus and transient system UI.
-            if (0...Int(CGWindowLevelForKey(.modalPanelWindow))).contains(level.intValue) {
-                result.insert(pid.int32Value)
+            guard let owner = item[kCGWindowOwnerPID as String] as? NSNumber, let pid = Int32(exactly: owner),
+                  let level = item[kCGWindowLayer as String] as? Int else { return nil }
+            guard pids.contains(pid), (0...Int(CGWindowLevelForKey(.modalPanelWindow))).contains(level) else { continue }
+            let bounds = (item[kCGWindowBounds as String] as? [String: Any]).flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) }
+            // Offscreen windows omit kCGWindowIsOnscreen entirely.
+            let shown = item[kCGWindowIsOnscreen as String]
+            result.append(Surface(pid: pid, id: (item[kCGWindowNumber as String] as? NSNumber).flatMap(UInt32.init(exactly:)), level: level,
+                                  onScreen: shown == nil ? false : (shown as? Bool ?? true), bounds: bounds))
+        }
+        return result
+    }
+
+    static func windowOwners(
+        _ surfaces: [Surface],
+        visibleDesktops: Set<UInt64>,
+        screenWidths: Set<CGFloat>,
+        membership: (UInt32) -> Set<UInt64>?,
+    ) -> Set<pid_t> {
+        var result = Set<pid_t>()
+        for item in surfaces where !result.contains(item.pid) {
+            if item.level == 0, !item.onScreen, !visibleDesktops.isEmpty,
+               let bounds = item.bounds, !bounds.isEmpty, let id = item.id, let spaces = membership(id) {
+                // A retained last window on a visible desktop still has a full
+                // frame. The subsequent AX check must independently report zero.
+                if spaces.count == 1, spaces.isSubset(of: visibleDesktops) { continue }
+                // AppKit maintains an unassigned, menu-sized surface per display.
+                if spaces.isEmpty, bounds.height <= 64, screenWidths.contains(bounds.width) { continue }
             }
+            result.insert(item.pid)
         }
         return result
     }
 
     private struct SystemInventory: Inventory {
         private func identify(_ app: NSRunningApplication) -> Candidate? {
-            guard app.activationPolicy == .regular, app.isFinishedLaunching, !app.isTerminated,
+            guard app.activationPolicy == .regular, app.isFinishedLaunching, !app.isTerminated, !app.isHidden,
                   let name = app.localizedName, let id = app.bundleIdentifier,
                   let launched = app.launchDate else { return nil }
+            if id == KnownBundleId.ghostty.rawValue, AgentTerminal.shared.owns(pid: app.processIdentifier) { return nil }
             return Candidate(pid: app.processIdentifier, name: name, bundleID: id, launchedAt: launched)
         }
 
@@ -110,13 +145,25 @@ enum WindowlessApps {
         var managed: Set<pid_t> { Set(DeskActions.allWindows.map { $0.macApp.pid }) }
 
         func requestQuit(_ app: Candidate) -> Bool {
-            guard available, let process = NSRunningApplication(processIdentifier: app.pid),
+            guard available, !config.switcher.hidesWindowlessApp(name: app.name, bundleID: app.bundleID),
+                  let process = NSRunningApplication(processIdentifier: app.pid),
                   identify(process) == app else { return false }
             return process.terminate()
         }
 
-        @concurrent func owners() async -> Set<pid_t>? {
-            windowOwners(CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]])
+        @concurrent private func readSurfaces(_ pids: Set<pid_t>) async -> [Surface]? {
+            let windows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID)
+            return surfaces(windows as? [[String: Any]], checking: pids)
+        }
+
+        func owners(checking pids: Set<pid_t>) async -> Set<pid_t>? {
+            guard let items = await readSurfaces(pids), available else { return nil }
+            let visible = NativeSpaces.inventory()?.displays.compactMap { display in
+                display.spaces.first { $0.id == display.current && $0.type == 0 }?.id
+            } ?? []
+            return windowOwners(items, visibleDesktops: Set(visible),
+                                screenWidths: Set(NSScreen.screens.map(\.frame.width)),
+                                membership: NativeSpaces.surfaceSpaces(for:))
         }
 
         @concurrent func withoutAXWindows(_ pids: [pid_t]) async -> Set<pid_t> {

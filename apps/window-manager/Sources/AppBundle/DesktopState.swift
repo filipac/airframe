@@ -142,6 +142,7 @@ final class DesktopState {
             }
             guard self.titles[id]?.title != value || self.titles[id] == nil else { return }
             self.titles[id] = (native, value ?? "")
+            window.lastKnownTitle = self.titles[id]
             self.refresh()
         }
     }

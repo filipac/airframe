@@ -55,6 +55,24 @@ enum DeskActions {
         enabled ? trees.values.flatMap { $0.windows.values } : MacWindow.allWindows
     }
 
+    /// Resolved on demand for All Windows. The IPC snapshot intentionally
+    /// stays scoped to the current desk so background tools don't see titles
+    /// from a different desk.
+    static var inactiveDeskWindows: [(desk: String, window: Window)] {
+        guard enabled, !suspended else { return [] }
+        var result: [(String, Window)] = []
+        for desk in config.desks.names {
+            guard let tree = trees[desk], tree !== DeskTree.active else { continue }
+            for workspace in tree.workspaces.values.sorted(by: { $0.name < $1.name }) {
+                for window in workspace.allInhabitedLeafWindowsRecursive {
+                    if let mac = window as? MacWindow, mac.macApp.nsApp.isTerminated { continue }
+                    result.append((desk, window))
+                }
+            }
+        }
+        return result
+    }
+
     private static func tree(_ key: String) -> DeskTree {
         if let tree = trees[key] { return tree }
         let tree = DeskTree()

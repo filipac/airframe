@@ -36,10 +36,58 @@ private func member(
 }
 
 struct WindowDeckInventoryTest {
+    @Test func defaultScopeKeepsTheFocusedWorkspaceAndOnlyVerifiedWindowlessApps() {
+        var list = WindowDeckInventory()
+        list.update(snapshot())
+        let apps = [
+            WindowDeckApplication(pid: 82, bundleID: "test.Mail", name: "Mail", windowless: true),
+            WindowDeckApplication(pid: 83, bundleID: "test.OtherDesk", name: "Other Desk"),
+            WindowDeckApplication(pid: 95, bundleID: "com.spotify.client", name: "Spotify", windowless: true),
+        ]
+        let local = list.entries(runningApps: apps)
+        #expect(local.compactMap(\.windowID) == [22, 21, 23])
+        #expect(local.filter(\.isApp).map(\.applicationName) == ["Spotify"])
+        #expect(local.contains { $0.isParked })
+        #expect(list.context(.workspace) == "Work  ·  Workspace C")
+        #expect(list.context(.all) == "All Windows")
+        var state = snapshot()
+        state.focusedWindow = nil
+        state.workspaces = []
+        list.update(state)
+        #expect(list.entries().isEmpty)
+    }
+
+    @Test func allWindowsIncludesTheSameWorkspaceOnOtherDesksAndValidatesBothEnds() throws {
+        var list = WindowDeckInventory()
+        let current = snapshot()
+        list.update(current)
+        let other = WindowDeckEntry(
+            id: "window-55", title: "Work in progress", applicationName: "Editor", bundleID: "test.Editor", pid: 89,
+            workspace: "C", group: nil, displayName: nil, isApp: false, isFocused: false, isParked: false,
+            windowID: 55, desk: "Home",
+        )
+        let running = WindowDeckApplication(pid: 89, bundleID: "test.Editor", name: "Editor")
+        #expect(!list.entries(runningApps: [running], otherDesks: [other]).contains(other))
+        let all = list.entries(runningApps: [running], settings: .init(scope: .all), otherDesks: [other, other])
+        #expect(all.compactMap(\.windowID) == [22, 21, 23, 24, 55])
+        #expect(!all.contains { $0.isApp })
+        let target = WindowDeckTarget(entry: other, snapshot: current)
+        #expect(target.otherDesk == "Home")
+        #expect(target.canSwitch(in: current, known: [other]))
+        #expect(!target.canSwitch(in: current, known: []))
+        #expect(!target.canSwitch(in: snapshot(), known: [other]))
+        #expect(!target.isValid(in: current))
+        var arrived = snapshot(instance: current.status.instance, desk: "Home")
+        #expect(!target.isValid(in: arrived))
+        arrived.windows.append(member(55, pid: 89, app: "Editor"))
+        #expect(target.isValid(in: arrived))
+        #expect(!target.canSwitch(in: arrived, known: [other]))
+    }
+
     @Test func includesParkedGroupsAndHiddenWorkspacesWithoutDependingOnNativeIDs() throws {
         var list = WindowDeckInventory()
         list.update(snapshot())
-        let items = list.entries()
+        let items = list.entries(settings: .init(scope: .all))
         #expect(items.compactMap(\.windowID) == [22, 21, 23, 24])
         #expect(items.first?.isFocused == true && items.first?.group == "Group 1")
         let editor = try #require(items.first { $0.windowID == 23 })
@@ -69,6 +117,22 @@ struct WindowDeckInventoryTest {
         #expect(list.recent == [22])
     }
 
+    @Test func hiddenWindowlessAppsCanStillHaveRealWindowRows() {
+        var list = WindowDeckInventory()
+        list.update(snapshot())
+        var settings = WindowDeckConfig()
+        settings.hideWindowlessApps = ["24 hour wallpaper", "test.browser", "test.Calendar"]
+        let apps = [
+            WindowDeckApplication(pid: 71, bundleID: "test.Browser", name: "Browser"),
+            WindowDeckApplication(pid: 83, bundleID: "test.Calendar", name: "Calendar"),
+            WindowDeckApplication(pid: 85, bundleID: "com.jetson.24hourwallpaper-setapp", name: "24 Hour Wallpaper"),
+            WindowDeckApplication(pid: 95, bundleID: "com.spotify.client", name: "Spotify", windowless: true),
+        ]
+        let entries = list.entries(runningApps: apps, settings: settings)
+        #expect(entries.filter(\.isApp).map(\.applicationName) == ["Spotify"])
+        #expect(entries.filter { !$0.isApp && $0.bundleID == "test.Browser" }.count == 2)
+    }
+
     @Test func onlyUnrepresentedRunningAppsAreAppendedOnce() {
         var list = WindowDeckInventory()
         list.update(snapshot())
@@ -79,10 +143,10 @@ struct WindowDeckInventoryTest {
             WindowDeckApplication(pid: 83, bundleID: "test.Calendar", name: "Calendar"),
             WindowDeckApplication(pid: 84, bundleID: "test.Calendar", name: "Calendar"),
         ]
-        #expect(list.entries().allSatisfy { !$0.isApp })
-        let rows = list.entries(runningApps: apps).filter(\.isApp)
+        #expect(list.entries(settings: .init(scope: .all)).allSatisfy { !$0.isApp })
+        let rows = list.entries(runningApps: apps, settings: .init(scope: .all)).filter(\.isApp)
         #expect(rows.map(\.applicationName) == ["Calendar", "Zed"])
-        #expect(rows == list.entries(runningApps: apps.reversed()).filter(\.isApp))
+        #expect(rows == list.entries(runningApps: apps.reversed(), settings: .init(scope: .all)).filter(\.isApp))
         #expect(rows.allSatisfy { $0.windowID == nil })
     }
 
@@ -90,7 +154,7 @@ struct WindowDeckInventoryTest {
         let state = snapshot()
         var list = WindowDeckInventory()
         list.update(state)
-        let entry = try #require(list.entries().first)
+        let entry = try #require(list.entries(settings: .init(scope: .all)).first)
         let target = WindowDeckTarget(entry: entry, snapshot: state)
         #expect(target.isValid(in: state))
         #expect(!target.isValid(in: snapshot()))
@@ -112,7 +176,7 @@ struct WindowDeckInventoryTest {
         var list = WindowDeckInventory()
         list.update(state)
         let application = WindowDeckApplication(pid: 95, bundleID: "test.Calendar", name: "Calendar")
-        let entry = try #require(list.entries(runningApps: [application]).last)
+        let entry = try #require(list.entries(runningApps: [application], settings: .init(scope: .all)).last)
         let target = WindowDeckTarget(entry: entry, snapshot: state)
         #expect(target.isValid(in: state))
         state.windows.append(member(25, pid: 95, app: "Calendar"))
@@ -123,7 +187,7 @@ struct WindowDeckInventoryTest {
         for state in [snapshot(role: .disabled), snapshot(role: .observing), snapshot(suspended: true)] {
             var list = WindowDeckInventory()
             list.update(state)
-            #expect(list.entries().isEmpty)
+            #expect(list.entries(settings: .init(scope: .all)).isEmpty)
         }
     }
 
@@ -132,7 +196,7 @@ struct WindowDeckInventoryTest {
         state.windows.append(member(25))
         var list = WindowDeckInventory()
         list.update(state)
-        let entries = list.entries()
+        let entries = list.entries(settings: .init(scope: .all))
         var selection = WindowDeckSelection()
         _ = selection.reconcile(entries)
         #expect(selection.id == "window-22")
@@ -152,22 +216,22 @@ struct WindowDeckInventoryTest {
         var state = snapshot()
         list.update(state)
         var selection = WindowDeckSelection()
-        _ = selection.reconcile(list.entries())
+        _ = selection.reconcile(list.entries(settings: .init(scope: .all)))
         state.windows[1] = member(22, native: 100)
         list.update(state)
-        #expect(selection.reconcile(list.entries()) == false)
+        #expect(selection.reconcile(list.entries(settings: .init(scope: .all))) == false)
         state.windows[1] = member(22, pid: 88)
         list.update(state)
-        #expect(selection.reconcile(list.entries()) == true)
+        #expect(selection.reconcile(list.entries(settings: .init(scope: .all))) == true)
         state.windows[1] = member(22, pid: 88, workspace: "Mail")
         list.update(state)
-        #expect(selection.reconcile(list.entries()) == true)
+        #expect(selection.reconcile(list.entries(settings: .init(scope: .all))) == true)
     }
 
     @Test func disappearingSelectionNeedsNewNavigation() {
         var list = WindowDeckInventory()
         list.update(snapshot())
-        let entries = list.entries()
+        let entries = list.entries(settings: .init(scope: .all))
         var selection = WindowDeckSelection()
         _ = selection.reconcile(entries)
         _ = selection.select("window-23", in: entries)
@@ -202,7 +266,7 @@ struct WindowDeckFocusTest {
                                   parked: true, bundleID: editor.app.rawAppBundleId)
         var list = WindowDeckInventory()
         list.update(state)
-        let entry = try #require(list.entries().first { $0.isParked })
+        let entry = try #require(list.entries(settings: .init(scope: .all)).first { $0.isParked })
         let target = WindowDeckTarget(entry: entry, snapshot: state)
         let focus = try #require(target.focusCommand(in: state, instance: state.status.instance))
         _ = await focus.run(.defaultEnv, .emptyStdin)
@@ -225,7 +289,7 @@ struct WindowDeckFocusTest {
         state.windows = [member(22, pid: there.app.pid, workspace: "Mail", native: 21, bundleID: there.app.rawAppBundleId)]
         var list = WindowDeckInventory()
         list.update(state)
-        let entry = try #require(list.entries().first)
+        let entry = try #require(list.entries(settings: .init(scope: .all)).first)
         let target = WindowDeckTarget(entry: entry, snapshot: state)
         #expect(target.focusCommand(in: state, instance: UUID()) == nil)
         let focus = try #require(target.focusCommand(in: state, instance: state.status.instance))

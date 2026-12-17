@@ -133,7 +133,7 @@ struct WindowDeckTriggerTest {
 
     @Test func onlyNavigationKeyCodesAreRecognized() {
         let known: [UInt32: WindowDeckKey] = [
-            48: .next, 123: .left, 124: .right, 125: .down, 126: .up,
+            0: .toggleScope, 48: .next, 123: .left, 124: .right, 125: .down, 126: .up,
             36: .confirm, 76: .confirm, 53: .escape,
         ]
         for code: UInt32 in 0...127 {
@@ -174,6 +174,20 @@ struct WindowDeckChordTest {
         #expect(hold.flagsChanged(chord, keyCode: 58, mouseButtons: 0) == .arm(1))
         #expect(hold.timeout(1, stillAlone: true) == .show)
         return hold
+    }
+
+    @Test func scopeKeyOnlyWorksWhileRevealedAndClearsPriorNavigation() {
+        var hold = revealed()
+        hold.navigated(true)
+        let toggle = hold.keyDown(keyCode: 0, modifiers: chord)
+        #expect(toggle.handled && toggle.effect == .toggleScope)
+        #expect(hold.flagsChanged(.command, keyCode: 58, mouseButtons: 0) == .dismiss)
+        var waiting = WindowDeckTrigger(mode: .optionCommand)
+        _ = waiting.flagsChanged(chord, keyCode: 58, mouseButtons: 0)
+        #expect(!waiting.keyDown(keyCode: 0, modifiers: chord).handled)
+        var review = revealed()
+        let key = review.keyDown(keyCode: 0, modifiers: chord, allowSelection: false)
+        #expect(key.handled && key.effect == .none)
     }
 
     @Test func eitherOrderAndEitherSideArmOnlyWhenBothKeysAreDown() {

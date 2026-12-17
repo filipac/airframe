@@ -19,7 +19,7 @@ struct WindowlessAppsTests {
         var checked = Set<pid_t>()
         var onProbe: (() -> Void)?
 
-        func owners() async -> Set<pid_t>? { windowPIDs }
+        func owners(checking pids: Set<pid_t>) async -> Set<pid_t>? { windowPIDs }
         func withoutAXWindows(_ pids: [pid_t]) async -> Set<pid_t> {
             checked.formUnion(pids)
             onProbe?()
@@ -52,17 +52,91 @@ struct WindowlessAppsTests {
         #expect(await WindowlessApps.candidates(in: source).isEmpty)
         #expect(await WindowlessApps.quit([editor], in: source) == 0)
         #expect(source.quitting.isEmpty)
-        #expect(WindowlessApps.windowOwners(nil) == nil)
-        #expect(WindowlessApps.windowOwners([]) == nil)
-        #expect(WindowlessApps.windowOwners([[kCGWindowLayer as String: 0]]) == nil)
+        #expect(WindowlessApps.surfaces(nil, checking: [3]) == nil)
+        #expect(WindowlessApps.surfaces([], checking: [3]) == nil)
+        #expect(WindowlessApps.surfaces([[kCGWindowLayer as String: 0]], checking: [3]) == nil)
     }
 
-    @Test func countsOrdinaryHiddenFloatingModalAndOffscreenWindows() {
+    @Test func countsOrdinaryHiddenFloatingModalAndOffscreenWindows() throws {
         let windows: [[String: Any]] = [0, 3, 8, 24].enumerated().map { index, level in
             [kCGWindowLayer as String: level, kCGWindowOwnerPID as String: index + 10,
              kCGWindowIsOnscreen as String: false, kCGWindowAlpha as String: 0]
         }
-        #expect(WindowlessApps.windowOwners(windows) == [10, 11, 12])
+        let items = try #require(WindowlessApps.surfaces(windows, checking: [10, 11, 12, 13]))
+        #expect(WindowlessApps.windowOwners(items, visibleDesktops: [1], screenWidths: [3840], membership: { _ in nil }) == [10, 11, 12])
+    }
+
+    @Test func retainedLastWindowsOnAnActiveDesktopRequireAnIndependentEmptyAXList() async throws {
+        // AppKit leaves one offscreen menu surface per display plus a full-size
+        // backing window for both Spotify and Activity Monitor after closing.
+        func surface(_ pid: Int, id: Int, width: Int, height: Int) -> [String: Any] {
+            [kCGWindowOwnerPID as String: pid, kCGWindowNumber as String: id, kCGWindowLayer as String: 0,
+             kCGWindowAlpha as String: 1, kCGWindowBounds as String: ["X": 0, "Y": 0, "Width": width, "Height": height]]
+        }
+        let source = Fake()
+        source.running = [app(501, id: "com.spotify.client", name: "Spotify"),
+                          app(502, id: "com.apple.ActivityMonitor", name: "Activity Monitor")]
+        var rows: [[String: Any]] = []
+        for pid in [501, 502] {
+            for id in 1...4 { rows.append(surface(pid, id: pid * 10 + id, width: 3840, height: 30)) }
+            rows.append(surface(pid, id: pid * 10, width: pid == 501 ? 1896 : 1298, height: pid == 501 ? 1066 : 913))
+        }
+        let items = try #require(WindowlessApps.surfaces(rows, checking: [501, 502]))
+        #expect(items.count == 10)
+        func owners(_ desktops: Set<UInt64>) -> Set<pid_t> {
+            WindowlessApps.windowOwners(items, visibleDesktops: desktops, screenWidths: [3840]) { $0 % 10 == 0 ? [1] : [] }
+        }
+        source.windowPIDs = owners([1])
+        #expect(source.windowPIDs == [])
+        #expect(await WindowlessApps.candidates(in: source).isEmpty)
+        source.axClear = [501, 502]
+        let candidates = await WindowlessApps.candidates(in: source)
+        #expect(candidates.map(\.name) == ["Activity Monitor", "Spotify"])
+        source.windowPIDs = owners([29])
+        #expect(source.windowPIDs == [501, 502])
+        #expect(await WindowlessApps.quit(candidates, in: source) == 0)
+        #expect(source.quitting.isEmpty)
+    }
+
+    @Test func visibleOrAmbiguousWindowsRemainProtected() {
+        let frame = CGRect(x: 0, y: 0, width: 1298, height: 913)
+        let items: [WindowlessApps.Surface] = [
+            .init(pid: 10, id: 1, level: 0, onScreen: true, bounds: frame),
+            .init(pid: 11, id: 2, level: 0, onScreen: false, bounds: frame),
+            .init(pid: 12, id: 3, level: 0, onScreen: false, bounds: frame),
+            .init(pid: 13, id: 4, level: 0, onScreen: false, bounds: frame),
+            .init(pid: 14, id: 1, level: 3, onScreen: false, bounds: frame),
+            .init(pid: 15, id: 1, level: 0, onScreen: false, bounds: nil),
+            .init(pid: 16, id: nil, level: 0, onScreen: false, bounds: frame),
+        ]
+        let owners = WindowlessApps.windowOwners(items, visibleDesktops: [1], screenWidths: [3840]) { id in
+            switch id {
+                case 1: [1]
+                case 2: []
+                case 3: [1, 29]
+                default: nil
+            }
+        }
+        #expect(owners == [10, 11, 12, 13, 14, 15, 16])
+    }
+
+    @Test func hideListProtectsAppsAtReviewAndAtConfirmation() async {
+        let source = Fake()
+        source.running = [app(21, id: "com.jetson.24hourwallpaper-setapp", name: "24 Hour Wallpaper"), app(22, name: "Spotify")]
+        source.axClear = [21, 22]
+        var settings = WindowDeckConfig()
+        settings.hideWindowlessApps = ["COM.JETSON.24HOURWALLPAPER-SETAPP", "spotify"]
+        #expect(await WindowlessApps.candidates(in: source, settings: settings).isEmpty)
+        #expect(await WindowlessApps.quit(source.running, in: source, settings: settings) == 0)
+        #expect(source.quitting.isEmpty && source.checked.isEmpty)
+    }
+
+    @Test func openingAnAppRequestsReopenAndFocusWithoutLaunchingAnotherCopy() {
+        let request = WindowDeck.reopenConfiguration()
+        #expect(request.activates)
+        #expect(!request.createsNewApplicationInstance)
+        #expect(!request.allowsRunningApplicationSubstitution)
+        #expect(!request.addsToRecentItems)
     }
 
     @Test func protectedAppsAreExcludedEvenFromInjectedSelections() async {

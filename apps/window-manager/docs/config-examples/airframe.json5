@@ -52,7 +52,7 @@
   },
 
   // 04   Window Deck  ─────────────────────────────────────────────────────────
-  // Hold ⌥ ⌘ and choose a window with the arrow keys. Release to switch.
+  // Hold ⌥ ⌘ and use the arrows. Press A for All Windows. Release to switch.
   // Esc cancels. For Option alone, set trigger to 'option' and hold-ms to 1300.
   // Quit Windowless Apps lets you review the list and send normal quit requests.
   switcher: {

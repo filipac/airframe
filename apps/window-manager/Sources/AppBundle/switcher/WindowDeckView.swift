@@ -146,7 +146,9 @@ struct WindowDeckView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Window Deck").font(.system(size: 15, weight: .semibold))
                     .accessibilityHint(model.accessibleHint)
-                Text(model.displayName).font(.system(size: 11)).foregroundStyle(.primary.opacity(0.65)).lineLimit(1)
+                Text(model.contextLabel.isEmpty ? model.displayName : model.contextLabel)
+                    .font(.system(size: 11)).foregroundStyle(.primary.opacity(0.65)).lineLimit(1)
+                    .help(model.displayName)
             }
             Spacer(minLength: 8)
             if !compact, let quit = model.quit {
@@ -306,7 +308,7 @@ struct WindowDeckView: View {
                             model.activate(id: entry.id)
                         } label: {
                             DeckRow(entry: entry, icon: icons.icon(pid: entry.pid, bundleID: entry.bundleID), selected: selected,
-                                    display: model.displayName, rail: model.isRail)
+                                    display: model.displayName, rail: model.isRail, showDesk: model.scope == .all)
                                 .frame(height: metrics.row)
                                 .contentShape(Rectangle())
                         }
@@ -328,22 +330,37 @@ struct WindowDeckView: View {
     }
 
     private func shortcuts(compact: Bool, columns: Int) -> some View {
-        HStack(spacing: compact ? 12 : 17) {
-            if !model.entries.isEmpty {
-                key(columns > 1 ? "←↑↓→" : "↑↓", "Select")
-                if !compact {
-                    key("Tab", "Next")
-                    key("↩", "Switch")
+        let local = model.scope == .workspace
+        return HStack(spacing: compact ? 8 : 13) {
+            Button(action: model.onToggleScope) {
+                HStack(spacing: 5) {
+                    Image(systemName: local ? "square.stack.3d.up" : "rectangle.split.2x1")
+                    Text(local ? "All Windows" : "This Workspace")
+                    key("A", "")
                 }
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Color.accentColor)
+                .padding(.leading, 9)
+                .padding(.trailing, 3)
+                .frame(height: 27)
+                .background(Color.accentColor.opacity(0.10), in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(local ? "Show all workspaces and desks (A)" : "Return to the focused workspace (A)")
+            .accessibilityLabel(local ? "Show all windows" : "Show this workspace")
+            if !compact, !model.entries.isEmpty {
+                key(columns > 1 ? "←↑↓→" : "↑↓", "Select")
+                key("Tab", "Next")
             }
             Spacer(minLength: 0)
             if !model.entries.isEmpty {
                 Text(compact ? "Release \(model.releaseKeys)" : model.releaseHint)
-                    .lineLimit(1).minimumScaleFactor(0.85)
+                    .lineLimit(1).minimumScaleFactor(0.75)
                     .accessibilityLabel(model.accessibleHint)
                     .help(model.accessibleHint)
             }
-            key("Esc", "Cancel")
+            if !compact { key("Esc", "Cancel") }
         }
         .font(.system(size: 11))
         .foregroundStyle(.primary.opacity(0.65))
@@ -357,7 +374,7 @@ struct WindowDeckView: View {
                 .frame(minWidth: 12, minHeight: 17)
                 .padding(.horizontal, 4)
                 .background(.primary.opacity(0.065), in: RoundedRectangle(cornerRadius: 4))
-            Text(description)
+            if !description.isEmpty { Text(description) }
         }
         .fixedSize()
     }
@@ -385,11 +402,13 @@ private struct DeckRow: View {
     let selected: Bool
     let display: String
     let rail: Bool
+    let showDesk: Bool
 
     private var title: String { entry.title.isEmpty || entry.isApp ? entry.applicationName : entry.title }
     private var detail: String {
-        if entry.isApp { return "No open windows" }
+        if entry.isApp { return entry.windowless ? "Reopen window" : "Open app" }
         var parts = [entry.applicationName == title ? "Window" : entry.applicationName]
+        if showDesk, let desk = entry.desk { parts.insert(desk, at: 0) }
         if rail, let group = entry.group { parts.append(group) }
         if let other = entry.displayName, !other.isEmpty, other != display { parts.append(other) }
         return parts.joined(separator: "  ·  ")
