@@ -22,6 +22,15 @@ struct DeskScreenModeTests {
         #expect(reply.exitCode.rawValue == 0, "\(command)")
     }
 
+    @Test func optionScrollCanBeDisabledOrReversedWithoutChangingTheIndicator() {
+        defer { DeskActions.reset() }
+        let base = parseConfig("{}", json5: true).config.desks
+        #expect(base.optionScroll && !base.invertOptionScroll)
+        let parsed = parseConfig("{desks:{'option-scroll':false,'invert-option-scroll':true}}", json5: true)
+        #expect(parsed.errors.isEmpty && !parsed.config.desks.optionScroll && parsed.config.desks.invertOptionScroll)
+        #expect(!parseConfig("{desks:{'option-scroll':42}}", json5: true).errors.isEmpty)
+    }
+
     @Test func modeBelongsToTheNamedWorkspaceOnThisDesk() async {
         defer { DeskActions.reset() }
         let current = globalFocus.workspace

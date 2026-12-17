@@ -114,6 +114,11 @@
     display:                'main',
     'follow-native-spaces': true,
 
+    // Hold ⌥ and use a horizontal wheel on a scrolling display to cycle columns.
+    // Vertical scrolling and normal horizontal scrolling stay with your app.
+    'option-scroll':        true,
+    'invert-option-scroll': false,  // Reverse just this shortcut.
+
     // Optional · Give C a scrolling strip on Home. Work keeps its own layout.
     // Use ⌥H / ⌥L for columns and ⌥J / ⌥K within a column.
     // 'screen-modes': {

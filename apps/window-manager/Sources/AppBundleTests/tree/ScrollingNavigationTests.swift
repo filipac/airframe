@@ -356,4 +356,34 @@ struct ScrollingNavigationTests {
             }
         }
     }
+
+    @Test func wheelCyclesThroughVisibleAndParkedColumnsAndIgnoresAStaleDisplay() async throws {
+        defer { DeskActions.reset() }
+        let ws = globalFocus.workspace
+        let a = TestWindow.new(id: 1, parent: ws.rootTilingContainer)
+        #expect(a.focusWindow())
+        let single = try #require(ws.scrollingViewport)
+        #expect(ScrollingWheelInput.Target(ws, single) == nil)
+        let b = TestWindow.new(id: 2, parent: ws.rootTilingContainer)
+        let c = TestWindow.new(id: 3, parent: ws.rootTilingContainer)
+        #expect(b.focusWindow() && a.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        let viewport = try #require(ws.scrollingViewport)
+        let target = try #require(ScrollingWheelInput.Target(ws, viewport))
+        for window in [b, c, a] {
+            #expect(target.navigate(1))
+            try await layoutWorkspaces(enabled: true)
+            #expect(globalFocus.windowOrNil === window && !window.isHiddenInCorner)
+        }
+        try await run("column pin-right")
+        #expect(target.navigate(-1) && globalFocus.windowOrNil === c)
+        try await layoutWorkspaces(enabled: true)
+        #expect(target.navigate(-1) && globalFocus.windowOrNil === b)
+        config.desks.optionScroll = false
+        #expect(!target.navigate(1))
+        config.desks.optionScroll = true
+        #expect(Workspace.get(byName: "X").focusWorkspace())
+        #expect(!target.navigate(1))
+        #expect(globalFocus.workspace.name == "X")
+    }
 }

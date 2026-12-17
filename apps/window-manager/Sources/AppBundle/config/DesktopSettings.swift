@@ -88,6 +88,8 @@ struct DesksConfig: Equatable, Sendable {
     var names = ["Home", "Work"]
     var display = "main"
     var followNativeSpaces = true
+    var optionScroll = true
+    var invertOptionScroll = false
     var screenModes: [String: DeskScreenModes] = [:]
 }
 
@@ -176,6 +178,10 @@ func parseDesks(_ raw: OrderedJson, _ c: inout ConfigParserContext) -> DesksConf
                 else { c.errors.append(.init(field, "Use 'main' or a display name")) }
             case "screen-modes":
                 config.screenModes = parseScreenModes(value, at: field, context: &c)
+            case "option-scroll":
+                config.optionScroll = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.optionScroll
+            case "invert-option-scroll":
+                config.invertOptionScroll = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.invertOptionScroll
             case "follow-native-spaces":
                 config.followNativeSpaces = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.followNativeSpaces
             default: c.errors.append(unknownKeyDiagnostic(field))

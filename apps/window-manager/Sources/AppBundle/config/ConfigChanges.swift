@@ -76,6 +76,10 @@ enum ConfigChanges {
                         lines.append("\(desk) · \(modes.defaultMode.rawValue.capitalized)\(detail)")
                     }
                 }
+            } else if old.desks.optionScroll != new.desks.optionScroll {
+                toggle("Option scrolling", old.desks.optionScroll, new.desks.optionScroll)
+            } else if old.desks.invertOptionScroll != new.desks.invertOptionScroll {
+                lines.append(new.desks.invertOptionScroll ? "Option scroll reversed" : "Option scroll follows system")
             } else { lines.append("Desk settings changed") }
         }
         let deck = old.switcher, next = new.switcher
