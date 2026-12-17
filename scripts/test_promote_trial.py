@@ -245,6 +245,32 @@ class RestartTests(OfflineTest):
         self.mock_kill.assert_not_called()
         self.assertEqual(self.events, [])
 
+    def test_exit_can_drop_the_executable_path_before_the_pid_disappears(self):
+        self.add_process(22, trial.MANAGER, trial.BUNDLE)
+
+        def exiting(pid, sig):
+            self.processes[pid] = (os.getuid(), Path(trial.MANAGER))
+
+        self.mock_kill.side_effect = exiting
+        with patch.object(trial.time, "sleep", side_effect=lambda _: self.processes.pop(22)) as wait:
+            trial.stop_previous(self.root, self.app)
+            trial.require_idle()
+        wait.assert_called_once()
+        self.mock_kill.assert_called_once_with(22, signal.SIGTERM)
+
+    def test_new_copy_during_quit_is_never_signalled_or_replaced(self):
+        self.add_process(22, trial.MANAGER, trial.BUNDLE)
+
+        def replaced(pid, sig):
+            self.processes.pop(pid)
+            self.add_process(26, trial.MANAGER, trial.BUNDLE)
+
+        self.mock_kill.side_effect = replaced
+        trial.stop_previous(self.root, self.app)
+        with self.assertRaisesRegex(RuntimeError, "still running"):
+            trial.require_idle()
+        self.mock_kill.assert_called_once_with(22, signal.SIGTERM)
+
     def test_timeout_never_escalates_to_force_quit(self):
         self.add_process(22, trial.MANAGER, trial.BUNDLE)
         with patch.object(trial.time, "monotonic", side_effect=[0, 16]):

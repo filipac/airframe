@@ -40,14 +40,18 @@ def process_bundle(pid, name):
     return ""
 
 
-def instances(name):
+def matching_pids(name):
     result = subprocess.run(["/usr/bin/pgrep", "-u", str(os.getuid()), "-x", name],
                             capture_output=True, text=True)
     if result.returncode == 1:
         return []
     result.check_returncode()
+    return [int(pid) for pid in result.stdout.split()]
+
+
+def instances(name):
     found = []
-    for pid in map(int, result.stdout.split()):
+    for pid in matching_pids(name):
         bundle = process_bundle(pid, name)
         if bundle is None:
             continue
@@ -111,7 +115,10 @@ def stop_previous(root, app):
     if companions:
         subprocess.run([helper, "quit"], check=True, timeout=4)
     deadline = time.monotonic() + 15
-    while instances(MANAGER) or instances(HELPER):
+    # During teardown ps can return just the executable name for a process
+    # already verified above. Wait for those PIDs to disappear. require_idle()
+    # then verifies the identity of any newcomers before installing anything.
+    while set(managers).intersection(matching_pids(MANAGER)) or set(companions).intersection(matching_pids(HELPER)):
         if time.monotonic() >= deadline:
             raise RuntimeError("Airframe did not finish quitting. No force-quit or build replacement was attempted.")
         time.sleep(0.1)
