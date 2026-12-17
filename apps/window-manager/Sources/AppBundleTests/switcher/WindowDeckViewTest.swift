@@ -48,6 +48,9 @@ struct WindowDeckHintsTest {
             #expect(combo.releaseKeys == "⌥ or ⌘")
             #expect(combo.accessibleHint.contains("either Option or Command"))
             #expect(combo.accessibleHint.contains("cancel"))
+            let all = WindowDeckModel(isRail: rail, displayName: "Studio", trigger: .controlOption, entries: [])
+            #expect(all.releaseKeys == "⌃ or ⌥")
+            #expect(all.accessibleHint.contains("either Control or Option"))
         }
     }
 }

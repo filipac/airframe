@@ -48,6 +48,7 @@ private struct ConfigReport: Encodable {
     struct Switcher: Encodable {
         let enabled: Bool
         let trigger: String
+        let allWindowsTrigger: String
         let holdMS: Int
         let placement: String
         let scope: String
@@ -82,6 +83,7 @@ func checkConfiguration() -> Never {
         let report = ConfigReport(
             path: result.configUrl.path, startupWorkspace: effective.preferredStartupWorkspace,
             switcher: .init(enabled: effective.switcher.enabled, trigger: effective.switcher.trigger.rawValue,
+                            allWindowsTrigger: effective.switcher.allWindowsTrigger?.rawValue ?? "off",
                             holdMS: effective.switcher.holdMS, placement: effective.switcher.placement.rawValue,
                             scope: effective.switcher.scope.rawValue,
                             hideWindowlessApps: effective.switcher.hideWindowlessApps),
@@ -119,7 +121,10 @@ func checkConfiguration() -> Never {
     print("Center Focus · \(center.percent)% large · \(center.smallPercent)% built-in or ≤ \(center.smallWidth) pt")
     print("Auto reload \(effective.autoReloadConfig ? "on" : "off") · HUD \(effective.showReloadHUD ? "on" : "off")")
     if effective.desks.enabled { print("Desks · \(effective.desks.names.joined(separator: " / "))") }
-    if deck.enabled { print("Window Deck · hold \(deck.trigger.label) \(deck.holdMS) ms · \(deck.placement.rawValue) · \(deck.scope.label)") }
+    if deck.enabled {
+        print("Window Deck · hold \(deck.trigger.label) \(deck.holdMS) ms · \(deck.placement.rawValue) · \(deck.scope.label)")
+        if let all = deck.allWindowsTrigger { print("  All Windows · hold \(all.label) \(deck.holdMS) ms") }
+    }
     for mode in effective.modes.keys.sorted() {
         guard let bindings = effective.modes[mode]?.bindings else { continue }
         print("\(mode) · \(bindings.count) shortcuts")

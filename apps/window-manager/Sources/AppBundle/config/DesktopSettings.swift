@@ -35,10 +35,18 @@ func parseAgentTerminal(_ raw: OrderedJson, _ c: inout ConfigParserContext) -> A
 
 struct WindowDeckConfig: Equatable, Sendable {
     enum Trigger: String {
-        case option, optionCommand = "option-command"
-        var label: String { self == .option ? "Option" : "Option + Command" }
+        case option, optionCommand = "option-command", controlOption = "control-option"
+
+        var label: String {
+            switch self {
+                case .option: "Option"
+                case .optionCommand: "Option + Command"
+                case .controlOption: "Control + Option"
+            }
+        }
     }
     var trigger: Trigger = .option
+    var allWindowsTrigger: Trigger?
     enum Placement: String { case center, right }
     enum Scope: String, Sendable {
         case workspace, all
@@ -80,7 +88,14 @@ func parseWindowDeck(_ raw: OrderedJson, _ c: inout ConfigParserContext) -> Wind
                 config.enabled = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.enabled
             case "trigger":
                 if let trigger = value.asStringOrNil.flatMap(WindowDeckConfig.Trigger.init(rawValue:)) { config.trigger = trigger }
-                else { c.errors.append(.init(field, "Expected 'option' or 'option-command'")) }
+                else { c.errors.append(.init(field, "Expected 'option', 'option-command' or 'control-option'")) }
+            case "all-windows-trigger":
+                if value.asStringOrNil == "off" { config.allWindowsTrigger = nil }
+                else if let trigger = value.asStringOrNil.flatMap(WindowDeckConfig.Trigger.init(rawValue:)), trigger != .option {
+                    config.allWindowsTrigger = trigger
+                } else {
+                    c.errors.append(.init(field, "Expected 'control-option', 'option-command' or 'off'"))
+                }
             case "hold-ms":
                 if let delay = value.asIntOrNil, (50...5000).contains(delay) { config.holdMS = delay }
                 else { c.errors.append(.init(field, "Use a delay between 50 and 5000 milliseconds")) }
@@ -107,7 +122,10 @@ func parseWindowDeck(_ raw: OrderedJson, _ c: inout ConfigParserContext) -> Wind
             default: c.errors.append(unknownKeyDiagnostic(field))
         }
     }
-    if config.trigger == .optionCommand, values["hold-ms"] == nil { config.holdMS = 100 }
+    if config.allWindowsTrigger == config.trigger {
+        c.errors.append(.init(path + .key("all-windows-trigger"), "Choose a different shortcut from switcher.trigger"))
+    }
+    if config.trigger != .option, values["hold-ms"] == nil { config.holdMS = 100 }
     return config
 }
 

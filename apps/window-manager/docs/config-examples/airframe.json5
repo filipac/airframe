@@ -52,12 +52,14 @@
   },
 
   // 04   Window Deck  ─────────────────────────────────────────────────────────
-  // Hold ⌥ ⌘ and use the arrows. Press A for All Windows. Release to switch.
-  // Esc cancels. For Option alone, set trigger to 'option' and hold-ms to 1300.
+  // Hold ⌥ ⌘ for this workspace or ⌃ ⌥ for All Windows. A switches views.
+  // Select with arrows or Tab. Release either key to switch. Esc cancels.
+  // For Option alone, set trigger to 'option' and hold-ms to 1300.
   // Quit Windowless Apps lets you review the list and send normal quit requests.
   switcher: {
     enabled:                true,
     trigger:                'option-command',
+    'all-windows-trigger':  'control-option',  // 'off' disables the second shortcut
     'hold-ms':              100,
     placement:              'center',  // 'right' for a temporary vertical rail
     'all-displays':         false,     // true shows a deck on each display

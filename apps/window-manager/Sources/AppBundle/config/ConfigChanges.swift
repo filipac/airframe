@@ -60,6 +60,7 @@ enum ConfigChanges {
         let deck = old.switcher, next = new.switcher
         toggle("Window Deck", deck.enabled, next.enabled)
         setting("Window Deck shortcut", deck.trigger.label, next.trigger.label)
+        setting("All Windows shortcut ·", deck.allWindowsTrigger?.label ?? "Off", next.allWindowsTrigger?.label ?? "Off")
         setting("\(next.trigger.label) hold", deck.holdMS, next.holdMS, " ms")
         setting("Window Deck", deck.placement.rawValue, next.placement.rawValue)
         setting("Window Deck ·", deck.scope.label, next.scope.label)

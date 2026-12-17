@@ -133,7 +133,7 @@ struct WindowDeckQuitTest {
     }
 
     @Test func navigationReturnAndReleaseCannotActOnTheReview() {
-        for mode: WindowDeckConfig.Trigger in [.option, .optionCommand] {
+        for mode: WindowDeckConfig.Trigger in [.option, .optionCommand, .controlOption] {
             var hold = WindowDeckTrigger(mode: mode)
             _ = hold.flagsChanged(mode.modifiers, keyCode: 58, mouseButtons: 0)
             _ = hold.timeout(1, stillAlone: true)

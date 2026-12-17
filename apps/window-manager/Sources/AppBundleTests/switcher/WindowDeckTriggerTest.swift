@@ -165,6 +165,87 @@ struct WindowDeckTriggerTest {
     }
 }
 
+struct WindowDeckAllWindowsHoldTest {
+    private let settings = WindowDeckConfig(trigger: .optionCommand, allWindowsTrigger: .controlOption, holdMS: 300)
+    private let all: NSEvent.ModifierFlags = [.control, .option]
+
+    @Test func eitherSideAndOrderUseTheRightScopePerHold() {
+        for option: UInt16 in [58, 61] {
+            for control: UInt16 in [59, 62] {
+                for first in [option, control] {
+                    var hold = WindowDeckTrigger(settings: settings)
+                    #expect(hold.observedModifiers == [.control, .option, .command])
+                    let initial: NSEvent.ModifierFlags = first == option ? .option : .control
+                    let second = first == control ? option : control
+                    #expect(hold.flagsChanged(initial, keyCode: first, mouseButtons: 0) == .none)
+                    #expect(hold.phase == .partial)
+                    #expect(hold.flagsChanged(all, keyCode: second, mouseButtons: 0) == .arm(1))
+                    #expect(hold.timeout(1, stillAlone: true) == .show)
+                    #expect(hold.mode == .controlOption && hold.initialScope == .all)
+                    #expect(hold.keyDown(keyCode: 48, modifiers: all.union(.shift)).effect == .move(.previous))
+                    #expect(hold.keyDown(keyCode: 125, modifiers: all.union([.numericPad, .function])).effect == .move(.down))
+                    hold.navigated(true)
+                    #expect(hold.flagsChanged(initial, keyCode: second, mouseButtons: 0) == .choose)
+                    #expect(hold.flagsChanged([], keyCode: first, mouseButtons: 0) == .none)
+                    #expect(hold.flagsChanged(.option, keyCode: option, mouseButtons: 0) == .none)
+                    #expect(hold.flagsChanged([.option, .command], keyCode: 55, mouseButtons: 0) == .arm(2))
+                    #expect(hold.timeout(2, stillAlone: true) == .show)
+                    #expect(hold.mode == .optionCommand && hold.initialScope == .workspace)
+                    #expect(hold.flagsChanged(.command, keyCode: option, mouseButtons: 0) == .dismiss)
+                }
+            }
+        }
+    }
+
+    @Test func existingBindingsAndCancelledHoldsKeepTheirKeys() {
+        for key: UInt32 in [49, 42] { // Ctrl-Option-Space and Ctrl-Option-Backslash
+            var hold = WindowDeckTrigger(settings: settings)
+            #expect(hold.flagsChanged(all, keyCode: 59, mouseButtons: 0) == .arm(1))
+            let binding = hold.keyDown(keyCode: key, modifiers: all)
+            #expect(binding.effect == .cancelDelay && !binding.handled)
+            #expect(hold.timeout(1, stillAlone: true) == .none)
+            #expect(hold.flagsChanged(.option, keyCode: 59, mouseButtons: 0) == .none)
+            #expect(hold.flagsChanged([.option, .command], keyCode: 55, mouseButtons: 0) == .none)
+            #expect(hold.flagsChanged([], keyCode: 58, mouseButtons: 0) == .none)
+            #expect(hold.phase == .idle)
+        }
+    }
+
+    @Test func noCrossActivationWhileThreeModifiersOrDragAreHeld() {
+        var hold = WindowDeckTrigger(settings: settings)
+        #expect(hold.flagsChanged(all, keyCode: 59, mouseButtons: 0) == .arm(1))
+        #expect(hold.flagsChanged(all.union(.command), keyCode: 55, mouseButtons: 0) == .cancelDelay)
+        #expect(hold.flagsChanged([.option, .command], keyCode: 59, mouseButtons: 0) == .none)
+        #expect(hold.timeout(1, stillAlone: true) == .none)
+        #expect(hold.flagsChanged([], keyCode: 58, mouseButtons: 0) == .none)
+        #expect(hold.flagsChanged(all, keyCode: 59, mouseButtons: 1) == .none)
+        #expect(!hold.isWaiting)
+    }
+
+    @Test func togglingScopeAndEscapeDoNotCommitASelection() {
+        var hold = WindowDeckTrigger(settings: settings)
+        #expect(hold.flagsChanged(all, keyCode: 58, mouseButtons: 0) == .arm(1))
+        #expect(hold.timeout(1, stillAlone: true) == .show)
+        hold.navigated(true)
+        #expect(hold.keyDown(keyCode: 0, modifiers: all).effect == .toggleScope)
+        #expect(hold.flagsChanged(.control, keyCode: 58, mouseButtons: 0) == .dismiss)
+        #expect(hold.flagsChanged([], keyCode: 59, mouseButtons: 0) == .none)
+        #expect(hold.flagsChanged(all, keyCode: 58, mouseButtons: 0) == .arm(2))
+        #expect(hold.timeout(2, stillAlone: true) == .show)
+        #expect(hold.keyDown(keyCode: 53, modifiers: all).effect == .dismiss)
+    }
+
+    @Test func legacyOptionDelayCanBeReplacedByALongerChord() {
+        var hold = WindowDeckTrigger(settings: WindowDeckConfig(allWindowsTrigger: .controlOption))
+        #expect(hold.flagsChanged(.option, keyCode: 58, mouseButtons: 0) == .arm(1))
+        #expect(hold.flagsChanged(all, keyCode: 59, mouseButtons: 0) == .arm(2))
+        #expect(hold.timeout(1, stillAlone: true) == .none)
+        #expect(hold.timeout(2, stillAlone: true) == .show)
+        #expect(hold.initialScope == .all)
+        #expect(hold.flagsChanged(.option, keyCode: 59, mouseButtons: 0) == .dismiss)
+    }
+}
+
 struct WindowDeckChordTest {
     private let chord: NSEvent.ModifierFlags = [.option, .command]
 

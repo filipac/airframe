@@ -168,6 +168,7 @@ extension Shell<any Command> {
         "switcher": .map([
             "enabled": .scalar(.bool(config.switcher.enabled)),
             "trigger": .scalar(.string(config.switcher.trigger.rawValue)),
+            "all-windows-trigger": .scalar(.string(config.switcher.allWindowsTrigger?.rawValue ?? "off")),
             "hold-ms": .scalar(.int(config.switcher.holdMS)),
             "placement": .scalar(.string(config.switcher.placement.rawValue)),
             "scope": .scalar(.string(config.switcher.scope.rawValue)),

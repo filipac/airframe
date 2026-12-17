@@ -82,7 +82,8 @@ struct ConfigCommandTest {
                 "desks.names", "desks.names.0", "desks.names.1", "effects", "effects.border-width",
                 "effects.duration-ms", "effects.enabled", "effects.focus-color", "effects.motion", "mode",
                 "mode.main", "mode.main.binding", "mode.main.binding.alt-h", "show-reload-hud",
-                "startup-workspace", "switcher", "switcher.all-displays", "switcher.enabled", "switcher.hide-windowless-apps", "switcher.hold-ms",
+                "startup-workspace", "switcher", "switcher.all-displays", "switcher.all-windows-trigger", "switcher.enabled",
+                "switcher.hide-windowless-apps", "switcher.hold-ms",
                 "switcher.include-running-apps", "switcher.placement", "switcher.scope", "switcher.trigger",
             ].joined(separator: "\n")],
         )
@@ -93,6 +94,13 @@ struct ConfigCommandTest {
         let result = await parseCommand("config --get switcher.hide-windowless-apps --json").cmdOrDie.run(.defaultEnv, .emptyStdin)
         assertEquals(result.exitCode.rawValue, 0)
         assertEquals(result.stdout, [JSONEncoder.aeroSpaceDefault.encodeToString(config.switcher.hideWindowlessApps)])
+    }
+
+    @Test func testGetAllWindowsTrigger() async {
+        config.switcher.allWindowsTrigger = .controlOption
+        let result = await parseCommand("config --get switcher.all-windows-trigger").cmdOrDie.run(.defaultEnv, .emptyStdin)
+        assertEquals(result.exitCode.rawValue, 0)
+        assertEquals(result.stdout, ["control-option"])
     }
 
     @Test func testGetWindowDeckScope() async {
@@ -139,6 +147,7 @@ struct ConfigCommandTest {
                 "names": .array([.scalar(.string("Home")), .scalar(.string("Work"))]),
             ]),
             "switcher": .map([
+                "all-windows-trigger": .scalar(.string("off")),
                 "enabled": .scalar(.bool(false)), "hold-ms": .scalar(.int(1300)), "trigger": .scalar(.string("option")),
                 "placement": .scalar(.string("center")), "include-running-apps": .scalar(.bool(true)),
                 "scope": .scalar(.string("workspace")), "all-displays": .scalar(.bool(false)), "hide-windowless-apps": .array([]),

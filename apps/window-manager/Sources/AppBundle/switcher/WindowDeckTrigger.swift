@@ -2,7 +2,11 @@ import AppKit
 
 extension WindowDeckConfig.Trigger {
     var modifiers: NSEvent.ModifierFlags {
-        self == .option ? .option : [.option, .command]
+        switch self {
+            case .option: .option
+            case .optionCommand: [.option, .command]
+            case .controlOption: [.control, .option]
+        }
     }
 
     /// Ignore Caps Lock and device-specific bits when matching a hold.
@@ -14,6 +18,7 @@ extension WindowDeckConfig.Trigger {
         switch keyCode {
             case 58, 61: true // Left and right Option
             case 55, 54: self == .optionCommand // Left and right Command
+            case 59, 62: self == .controlOption // Left and right Control
             default: false
         }
     }
@@ -30,12 +35,23 @@ struct WindowDeckTrigger {
         case none, arm(UInt64), cancelDelay, show, dismiss, choose, toggleScope, move(WindowDeckKey)
     }
 
-    let mode: WindowDeckConfig.Trigger
+    private let modes: [WindowDeckConfig.Trigger]
+    private let primaryScope: WindowDeckConfig.Scope
+    let observedModifiers: NSEvent.ModifierFlags
+    private(set) var mode: WindowDeckConfig.Trigger
+    var initialScope: WindowDeckConfig.Scope { mode == modes.first ? primaryScope : .all }
     private(set) var phase: Phase = .idle
     private var sequence: UInt64 = 0
 
     init(mode: WindowDeckConfig.Trigger = .option) {
-        self.mode = mode
+        self.init(settings: WindowDeckConfig(trigger: mode))
+    }
+
+    init(settings: WindowDeckConfig) {
+        mode = settings.trigger
+        primaryScope = settings.scope
+        modes = [settings.trigger, settings.allWindowsTrigger].compactMap { $0 }
+        observedModifiers = modes.reduce([]) { $0.union($1.modifiers) }
     }
 
     var isVisible: Bool {
@@ -49,21 +65,32 @@ struct WindowDeckTrigger {
     }
 
     mutating func flagsChanged(_ flags: NSEvent.ModifierFlags, keyCode: UInt16, mouseButtons: Int) -> Effect {
-        let held = flags.intersection(mode.modifiers)
-        let isTriggerKey = mode.includes(keyCode)
-        if held != mode.modifiers {
-            if phase == .idle, !held.isEmpty, isTriggerKey, mouseButtons == 0,
-               mode.matches(flags.union(mode.modifiers)) {
+        // A shared Option key is ambiguous until the chord is complete. Use
+        // one timer and lock its scope until the whole gesture is released.
+        let held = flags.intersection(observedModifiers)
+        if phase == .idle || phase == .partial || (isWaiting && mode == .option) {
+            if mouseButtons == 0,
+               let match = modes.first(where: { $0.includes(keyCode) && $0.matches(flags) }),
+               !isWaiting || match != mode {
+                mode = match
+                sequence &+= 1
+                phase = .waiting(sequence)
+                return .arm(sequence)
+            }
+            if phase == .idle, !held.isEmpty, mouseButtons == 0,
+               modes.contains(where: { $0.includes(keyCode) && $0.matches(flags.union($0.modifiers)) }) {
                 phase = .partial
                 return .none
             }
-            // Releasing either modifier ends a visible gesture. A second release is inert.
+        }
+        // Releasing either modifier ends a visible gesture. A second release is inert.
+        if !held.isSuperset(of: mode.modifiers) {
             defer { phase = held.isEmpty ? .idle : .suppressed }
             switch phase {
                 case .waiting: return .cancelDelay
                 case .visible(let navigated):
                     let cleanRelease = mode.matches(flags.union(mode.modifiers).subtracting(.shift))
-                    return navigated && isTriggerKey && mouseButtons == 0 && cleanRelease ? .choose : .dismiss
+                    return navigated && mode.includes(keyCode) && mouseButtons == 0 && cleanRelease ? .choose : .dismiss
                 case .idle, .partial, .suppressed: return .none
             }
         }
@@ -71,12 +98,7 @@ struct WindowDeckTrigger {
         if isVisible, (keyCode == 56 || keyCode == 60), mode.matches(flags.subtracting(.shift)) {
             return .none
         }
-        guard phase == .idle || phase == .partial, isTriggerKey, mode.matches(flags), mouseButtons == 0 else {
-            return interrupt()
-        }
-        sequence &+= 1
-        phase = .waiting(sequence)
-        return .arm(sequence)
+        return interrupt()
     }
 
     mutating func timeout(_ token: UInt64, stillAlone: Bool) -> Effect {
@@ -132,7 +154,7 @@ enum WindowDeckKey: Equatable {
     init?(keyCode: UInt32, modifiers: NSEvent.ModifierFlags, mode: WindowDeckConfig.Trigger = .option) {
         // AppKit sets the function and numeric-pad bits on ordinary arrow keys.
         guard modifiers.intersection([.option, .command, .control]) == mode.modifiers else { return nil }
-        if mode == .optionCommand, modifiers.contains(.shift), keyCode != 48 { return nil }
+        if mode != .option, modifiers.contains(.shift), keyCode != 48 { return nil }
         switch keyCode {
             case 0: self = .toggleScope // A, only after the deck appears
             case 48: self = modifiers.contains(.shift) ? .previous : .next

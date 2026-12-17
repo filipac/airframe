@@ -49,10 +49,20 @@ final class WindowDeckModel: ObservableObject {
         self.selection = selection
     }
 
-    var releaseKeys: String { trigger == .option ? "⌥" : "⌥ or ⌘" }
+    var releaseKeys: String {
+        switch trigger {
+            case .option: "⌥"
+            case .optionCommand: "⌥ or ⌘"
+            case .controlOption: "⌃ or ⌥"
+        }
+    }
     var releaseHint: String { "Select, then release \(releaseKeys)" }
     var accessibleHint: String {
-        let keys = trigger == .option ? "Option" : "either Option or Command"
+        let keys = switch trigger {
+            case .option: "Option"
+            case .optionCommand: "either Option or Command"
+            case .controlOption: "either Control or Option"
+        }
         return "Select a window, then release \(keys) to switch. Release without selecting to cancel."
     }
 

@@ -14,6 +14,8 @@ struct AirframeConfigTest {
         #expect(template.warnings.isEmpty)
         #expect(template.config.switcher.enabled)
         #expect(template.config.switcher.scope == .workspace)
+        #expect(template.config.switcher.trigger == .optionCommand)
+        #expect(template.config.switcher.allWindowsTrigger == .controlOption)
         #expect(template.config.switcher.hideWindowlessApps.isEmpty)
         #expect(template.config.startupWorkspace == "1")
         #expect(template.config.autoReloadConfig && template.config.showReloadHUD)
@@ -106,6 +108,25 @@ struct AirframeConfigTest {
         let custom = parseConfig("{switcher:{trigger:'option-command','hold-ms':75}}", json5: true)
         #expect(custom.errors.isEmpty && custom.config.switcher.holdMS == 75)
         #expect(!parseConfig("{switcher:{trigger:'cmd'}}", json5: true).errors.isEmpty)
+    }
+
+    @Test func allWindowsShortcutIsExplicitAndCanBeDisabled() {
+        let custom = parseConfig("{switcher:{trigger:'option-command','all-windows-trigger':'control-option','hold-ms':300}}", json5: true)
+        let toml = parseConfig("[switcher]\ntrigger = 'option-command'\nall-windows-trigger = 'control-option'\nhold-ms = 300")
+        #expect(custom.errors.isEmpty && toml.errors.isEmpty)
+        #expect(custom.config.switcher == toml.config.switcher)
+        #expect(custom.config.switcher.allWindowsTrigger == .controlOption)
+        #expect(custom.config.switcher.holdMS == 300 && custom.config.switcher.scope == .workspace)
+        let disabled = parseConfig("{switcher:{trigger:'option-command','all-windows-trigger':'off','hold-ms':300}}", json5: true)
+        #expect(disabled.errors.isEmpty && disabled.config.switcher.allWindowsTrigger == nil)
+        #expect(ConfigChanges.describe(from: custom.config, to: disabled.config) == ["All Windows shortcut · Control + Option → Off"])
+        #expect(parseConfig("{switcher:{trigger:'option-command'}}", json5: true).config.switcher.allWindowsTrigger == nil)
+        let swapped = parseConfig("{switcher:{trigger:'control-option','all-windows-trigger':'option-command'}}", json5: true)
+        #expect(swapped.errors.isEmpty && swapped.config.switcher.holdMS == 100)
+        for invalid in ["'control-command'", "true", "'option-command'", "'option'", "''"] {
+            let parsed = parseConfig("{switcher:{'all-windows-trigger':\(invalid),trigger:'option-command'}}", json5: true)
+            #expect(parsed.errors.first?.backtrace.description == "switcher.all-windows-trigger")
+        }
     }
 
     @Test func windowDeckDefaultsToWorkspaceAndSupportsAllDesks() {

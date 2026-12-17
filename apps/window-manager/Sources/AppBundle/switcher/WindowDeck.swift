@@ -39,7 +39,7 @@ final class WindowDeck: NSObject {
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
         settings = config.switcher
-        trigger = WindowDeckTrigger(mode: settings.trigger)
+        trigger = WindowDeckTrigger(settings: settings)
         if serverArgs.onlyPID != nil { settings.includeRunningApps = false }
         guard settings.enabled, !isUnitTest, !serverArgs.isReadOnly, TrayMenuModel.shared.isEnabled, AXIsProcessTrusted() else {
             inventory = WindowDeckInventory()
@@ -104,8 +104,8 @@ final class WindowDeck: NSObject {
     func dismiss() {
         if trigger.isVisible || trigger.isWaiting || trigger.phase == .partial {
             perform(trigger.interrupt())
-        } else if NSEvent.modifierFlags.intersection(trigger.mode.modifiers).isEmpty {
-            trigger = WindowDeckTrigger(mode: settings.trigger)
+        } else if NSEvent.modifierFlags.intersection(trigger.observedModifiers).isEmpty {
+            trigger = WindowDeckTrigger(settings: settings)
         }
     }
 
@@ -121,7 +121,7 @@ final class WindowDeck: NSObject {
 
     private func flagsChanged(_ event: NSEvent) {
         if trigger.phase == .idle {
-            guard !event.modifierFlags.intersection(trigger.mode.modifiers).isEmpty, available else { return }
+            guard !event.modifierFlags.intersection(trigger.observedModifiers).isEmpty, available else { return }
             // Check for a shortcut between the first and second modifier without starting
             // a key monitor on every standalone Command press.
             firstModifierAt = event.timestamp
@@ -134,6 +134,8 @@ final class WindowDeck: NSObject {
         switch effect {
             case .none: return
             case .arm(let token):
+                // A longer chord can supersede an Option-only hold before it opens.
+                removeContactMonitors()
                 watchForInterruptions()
                 let deadline = pressedAt + Double(settings.holdMS) / 1000
                 let first = firstModifierAt
@@ -274,7 +276,7 @@ final class WindowDeck: NSObject {
         guard let focused else { dismiss(); return }
         presentationID += 1
         let token = presentationID
-        scope = settings.scope
+        scope = trigger.initialScope
         windowless.removeAll(keepingCapacity: true)
         if serverArgs.onlyPID == nil {
             quit = WindowDeckQuit(
@@ -301,7 +303,7 @@ final class WindowDeck: NSObject {
         pointer.anchor = NSEvent.mouseLocation
         for screen in settings.allDisplays ? screens : [focused] {
             let panel = WindowDeckPanel(
-                screen: screen, isRail: settings.placement == .right, trigger: settings.trigger,
+                screen: screen, isRail: settings.placement == .right, trigger: trigger.mode,
                 quit: quit, entries: entries, selection: selection.id,
             )
             panel.model.scope = scope
