@@ -78,8 +78,8 @@ final class DeskScreenModeTests: XCTestCase {
         let state = try XCTUnwrap(DeskScreenModeState(snapshot))
         XCTAssertEqual(snapshot.windows.count, 3)
         XCTAssertEqual(state.columns?.capacity, 4)
-        XCTAssertEqual(state.columns?.details, "Show 4 columns. Columns 2–3 of 5")
-        XCTAssertEqual(ScrollingColumns.label(1), "Show 1 column")
+        XCTAssertEqual(state.columns?.details, "Up to 4 columns. Columns 2–3 of 5")
+        XCTAssertEqual(ScrollingColumns.label(1), "Up to 1 column")
         XCTAssertEqual(Array(ScrollingColumns.choices), [1, 2, 3, 4, 5])
         for count in ScrollingColumns.choices {
             XCTAssertEqual(state.command(.scrolling, scope: .workspace, columns: count),
@@ -141,7 +141,7 @@ final class DeskScreenModeTests: XCTestCase {
         XCTAssertEqual(store.displayedSnapshot, old)
         wait(for: [sent, done], timeout: 2)
         XCTAssertNil(store.busyDesk)
-        XCTAssertEqual(DeskScreenModeState(store.snap)?.columns?.details, "Show 3 columns. Columns 2–4 of 5")
+        XCTAssertEqual(DeskScreenModeState(store.snap)?.columns?.details, "Up to 3 columns. Columns 2–4 of 5")
         XCTAssertNil(store.status?.error)
         store.setScreenMode(.scrolling, scope: .workspace, columns: 1, from: menu)
         XCTAssertNil(store.busyDesk)

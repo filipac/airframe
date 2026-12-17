@@ -161,10 +161,11 @@ struct GroupDrop {
             guard let local = insertionSlot(at: point, axis: .h, bounds: view.geometry.bounds, groups: visible,
                                             source: view.columns[column], press: press) else { return nil }
             let slot = view.firstIndex + local
-            var fractions = view.preferredWidths
-            fractions.insert(origin.source.scrollingFraction, at: slot)
+            var custom = view.columns.map(\.scrollingFraction)
+            custom.insert(origin.source.scrollingFraction, at: slot)
+            let fractions = ScrollingViewport.resolvedWidths(custom, capacity: view.capacity)
             let geometry = ScrollingGeometry(bounds: view.geometry.bounds, gap: view.geometry.gap, fractions: fractions,
-                                             first: view.firstIndex, focus: slot)
+                                             first: view.firstIndex, focus: slot, maximum: view.capacity)
             guard let tile = geometry.frame(at: slot) else { return nil }
             frame = tile
             axis = .h
@@ -250,8 +251,9 @@ struct GroupDrop {
         guard let splitFrame = origin.split.lastAppliedLayoutPhysicalRect,
               let index = branches.firstIndex(of: target) else { return nil }
         if let view = origin.workspace.scrollingViewport, view.isSplit, view.root === origin.split {
-            let geometry = ScrollingGeometry(bounds: view.geometry.bounds, gap: view.geometry.gap,
-                                             fractions: branches.map(\.scrollingFraction), first: view.firstIndex, focus: index)
+            let fractions = ScrollingViewport.resolvedWidths(branches.map(\.scrollingFraction), capacity: view.capacity)
+            let geometry = ScrollingGeometry(bounds: view.geometry.bounds, gap: view.geometry.gap, fractions: fractions,
+                                             first: view.firstIndex, focus: index, maximum: view.capacity)
             return geometry.frame(at: index)
         }
         if branches.count == 1, let group = target as? TilingContainer, group.layout == .accordion,
@@ -287,7 +289,7 @@ struct GroupDrop {
                     destination.bind(to: group, adaptiveWeight: WEIGHT_AUTO, index: 0)
                 }
                 origin.source.bind(to: group, adaptiveWeight: WEIGHT_AUTO, index: insertionIndex)
-                if let width { group.scrollingFraction = width }
+                if origin.scrolling { group.scrollingFraction = width }
             case .insert(let parent, _, let next):
                 let index = next?.ownIndex(in: .all) ?? INDEX_BIND_LAST
                 origin.source.bind(to: parent, adaptiveWeight: WEIGHT_AUTO, index: index)

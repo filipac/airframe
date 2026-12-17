@@ -39,6 +39,7 @@ struct TrialLayout: Codable, Sendable {
     struct Viewport: Codable, Sendable {
         let first: Int
         let widths: [Double]
+        let manual: [Int]?
     }
 
     struct Node: Codable, Sendable {
@@ -140,7 +141,8 @@ extension TrialLayout.Desk {
                 roots[workspace.name] = TrialLayout.Node.capture(root)
             }
             if let view = workspace.scrollingViewport {
-                viewport[workspace.name] = .init(first: view.firstIndex, widths: view.preferredWidths)
+                let manual = view.columns.indices.filter { view.columns[$0].scrollingFraction != nil }
+                viewport[workspace.name] = .init(first: view.firstIndex, widths: view.preferredWidths, manual: manual)
             }
             for window in workspace.allInhabitedLeafWindowsRecursive {
                 if window.noOuterGapsInFullscreen { fullscreenWithoutGaps.append(window.windowId.rawId) }

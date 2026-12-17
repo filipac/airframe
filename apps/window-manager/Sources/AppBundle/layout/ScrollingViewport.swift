@@ -24,7 +24,7 @@ struct ScrollingGeometry {
     let widths: [CGFloat]
     let range: Range<Int>
 
-    init(bounds: Rect, gap: CGFloat, fractions: [Double], first: Int, focus: Int) {
+    init(bounds: Rect, gap: CGFloat, fractions: [Double], first: Int, focus: Int, maximum: Int = 5) {
         self.bounds = bounds
         let gap = max(0, min(gap, bounds.width / 8))
         self.gap = gap
@@ -43,17 +43,18 @@ struct ScrollingGeometry {
         var end = focus + 1
         var used = widths[start..<end].reduce(0, +) + gap * CGFloat(focus - start)
         let limit = bounds.width + 0.0001
-        while start < focus, used > limit {
+        let maximum = min(5, max(1, maximum))
+        while start < focus, used > limit || end - start > maximum {
             used -= widths[start] + gap
             start += 1
         }
-        while end < widths.count, used + gap + widths[end] <= limit {
+        while end - start < maximum, end < widths.count, used + gap + widths[end] <= limit {
             used += widths[end] + gap
             end += 1
         }
         // A resize can free room for the previous column even while the next
         // one is still too wide. Keep the order and never squeeze a neighbor.
-        while start > 0, used + gap + widths[start - 1] <= limit {
+        while end - start < maximum, start > 0, used + gap + widths[start - 1] <= limit {
             start -= 1
             used += widths[start] + gap
         }
@@ -76,20 +77,22 @@ struct ScrollingGeometry {
 extension TreeNode {
     /// Remember a column's preferred size independently of its ordinary tile
     /// weight. A leaf carries the preference through flattening or wrapping.
-    @MainActor var scrollingFraction: Double {
+    @MainActor var scrollingFraction: Double? {
         get {
             getUserData(key: scrollingFractionKey)
                 ?? anyLeafWindowRecursive?.getUserData(key: scrollingFractionKey)
-                ?? (1.0 / Double(nodeWorkspace?.scrollingCapacity ?? 2))
         }
         set {
-            let width = ScrollingGeometry.clamp(newValue)
-            putUserData(key: scrollingFractionKey, data: width)
-            if self is TilingContainer {
-                for leaf in allLeafWindowsRecursive {
-                    leaf.putUserData(key: scrollingFractionKey, data: width)
+            let width = newValue.map(ScrollingGeometry.clamp)
+            func update(_ node: TreeNode) {
+                if let width {
+                    node.putUserData(key: scrollingFractionKey, data: width)
+                } else {
+                    node.cleanUserData(key: scrollingFractionKey)
                 }
+                if let group = node as? TilingContainer { group.children.forEach(update) }
             }
+            update(self)
         }
     }
 }
@@ -100,19 +103,20 @@ extension TreeNode {
 struct ScrollingViewport {
     let root: TilingContainer
     let columns: [TreeNode]
+    let capacity: Int
     let preferredWidths: [Double]
     let geometry: ScrollingGeometry
     let focusedWindow: Window?
     let movingForward: Bool
     var firstIndex: Int { geometry.range.lowerBound }
     var visibleCount: Int { geometry.range.count }
-    var equalCapacity: Int? {
-        guard let width = preferredWidths.first else { return nil }
-        let count = Int((1 / width).rounded())
-        guard (1...5).contains(count),
-              preferredWidths.allSatisfy({ abs($0 - 1 / Double(count)) < 0.00001 }) else { return nil }
-        return count
+    /// Recompute automatic widths from the number of live columns on every
+    /// change. A stack is a single column. Never write these widths to a node.
+    static func resolvedWidths(_ custom: [Double?], capacity: Int) -> [Double] {
+        let share = 1.0 / Double(max(1, min(custom.count, capacity)))
+        return custom.map { $0 ?? share }
     }
+
     var isSplit: Bool { columns.first !== root }
 
     init?(_ workspace: Workspace, focused: Window?) {
@@ -134,10 +138,11 @@ struct ScrollingViewport {
         let first = anchor?.first.flatMap { columns.firstIndex(of: $0) } ?? anchor?.index ?? 0
         let monitor = workspace.workspaceMonitorInfo
         let gaps = ResolvedGaps(gaps: config.gaps, monitor: monitor)
-        preferredWidths = columns.map(\.scrollingFraction)
+        capacity = workspace.scrollingCapacity
+        preferredWidths = Self.resolvedWidths(columns.map(\.scrollingFraction), capacity: capacity)
         geometry = ScrollingGeometry(bounds: workspace.tilingBounds(monitor.visibleRectPaddedByOuterGaps),
                                      gap: CGFloat(gaps.inner.horizontal), fractions: preferredWidths,
-                                     first: first, focus: active)
+                                     first: first, focus: active, maximum: capacity)
         movingForward = geometry.range.lowerBound >= (anchor?.index ?? 0)
     }
 
@@ -162,11 +167,7 @@ extension Workspace {
     // A selected count deliberately replaces any hand-resized widths. Leave
     // normal tile weights alone and let future columns inherit the same target.
     @MainActor func clearScrollingWidths() {
-        func clear(_ node: TreeNode) {
-            node.cleanUserData(key: scrollingFractionKey)
-            if let parent = node as? TilingContainer { parent.children.forEach(clear) }
-        }
-        for child in children where child is TilingContainer { clear(child) }
+        for child in children where child is TilingContainer { child.scrollingFraction = nil }
     }
 
     @MainActor var scrollingViewport: ScrollingViewport? { ScrollingViewport(self, focused: nil) }
@@ -182,10 +183,18 @@ extension Workspace {
         return view
     }
 
-    @MainActor func restoreScrolling(firstIndex: Int, preferredWidths: [Double]) {
+    @MainActor func restoreScrolling(firstIndex: Int, preferredWidths: [Double], manual: [Int]? = nil) {
         guard let view = scrollingViewport, view.columns.indices.contains(firstIndex),
               preferredWidths.count == view.columns.count else { return }
-        for (column, width) in zip(view.columns, preferredWidths) { column.scrollingFraction = width }
+        // Old snapshots only saved effective widths. Their automatic value was
+        // always 1/capacity, even when fewer columns were open.
+        let saved = manual.map { Set($0) }
+        let legacyShare = 1.0 / Double(view.capacity)
+        for (index, column) in view.columns.enumerated() {
+            let width = preferredWidths[index]
+            let isManual = saved?.contains(index) ?? (abs(width - legacyShare) > 0.00001)
+            column.scrollingFraction = isManual ? width : nil
+        }
         let first = view.columns[firstIndex]
         scrollingAnchors[scrollingDisplayKey] = ScrollingAnchor(first: first, index: firstIndex,
                                                                focused: first.mostRecentLiveTilingWindow)

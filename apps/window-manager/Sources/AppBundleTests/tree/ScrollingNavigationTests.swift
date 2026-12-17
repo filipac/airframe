@@ -86,6 +86,7 @@ struct ScrollingNavigationTests {
         let a = TestWindow.new(id: 1, parent: root)
         let b = TestWindow.new(id: 2, parent: root)
         let c = TestWindow.new(id: 3, parent: root)
+        #expect(DeskActions.setScreenMode(.scrolling, display: nil, workspace: "C", columns: 3))
         a.scrollingFraction = 641 / 1920
         b.scrollingFraction = 1 / 3
         c.scrollingFraction = 1 / 3

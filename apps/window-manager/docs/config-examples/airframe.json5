@@ -119,7 +119,7 @@
     // 'screen-modes': {
     //   Home: {
     //     workspaces: { C: 'scrolling' },
-    //     columns:    { C: 3 },  // Each stack counts once. Choose 1–5.
+    //     columns:    { C: 3 },  // Maximum 1–5. Fewer columns share the screen. A stack counts once.
     //   },
     // },
   },

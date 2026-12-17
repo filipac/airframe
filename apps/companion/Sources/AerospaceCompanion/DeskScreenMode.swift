@@ -55,7 +55,7 @@ struct ScrollingColumns: Equatable {
     }
 
     static func label(_ count: Int) -> String {
-        count == 1 ? "Show 1 column" : "Show \(count) columns"
+        count == 1 ? "Up to 1 column" : "Up to \(count) columns"
     }
 
     var title: String { capacity.map(Self.label) ?? "Custom widths" }
@@ -172,7 +172,7 @@ struct DeskScreenModeMenu: View {
 
     private func columnMenu(_ columns: ScrollingColumns, target: String) -> some View {
         Menu {
-            Section("Visible columns · \(target)") {
+            Section("Maximum columns · \(target)") {
                 ForEach(ScrollingColumns.choices, id: \.self) { count in
                     let selected = columns.capacity == count
                     Button {
@@ -191,10 +191,10 @@ struct DeskScreenModeMenu: View {
             Text(columns.title)
         }
         .deskMenuStyle(accent: false)
-        .help("\(columns.details). Choose equal column widths for \(target). A stack counts as one column.")
+        .help("\(columns.details). Choose a maximum and reset manual widths for \(target). A stack counts as one column.")
         .accessibilityLabel("Visible columns for \(target)")
         .accessibilityValue(columns.details)
-        .accessibilityHint("Choose one to five equal columns. A stack counts as one column.")
+        .accessibilityHint("Choose a limit from one to five. Fewer columns share the display. A stack counts once.")
     }
 
     @ViewBuilder private func choices(_ scope: DeskScreenModeState.Scope) -> some View {

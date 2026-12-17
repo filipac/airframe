@@ -81,7 +81,7 @@ public struct DesktopSnapshot: Codable, Equatable, Sendable {
         public let scrollingVisibleCount: Int?
         public let scrollingColumnCount: Int?
         public let scrollingWidths: [Double]?
-        /// Equal-width column target, including on an empty workspace. Omitted for mixed widths.
+        /// Maximum whole columns, independent of how many windows are open or manually resized.
         public let scrollingCapacity: Int?
         public init(name: String, monitor: Int, focused: Bool, visible: Bool, layout: String,
                     groups: [Group], activeGroup: Int?, zoomed: Bool, centerFocusedWindow: UInt64? = nil,

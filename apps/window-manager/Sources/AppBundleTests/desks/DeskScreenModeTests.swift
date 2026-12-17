@@ -132,22 +132,23 @@ struct DeskScreenModeTests {
         #expect(second.focusWindow())
         try await layoutWorkspaces(enabled: true)
         let view = try #require(c.scrollingViewport)
-        #expect(view.visibleCount == 3 && view.columns.count == 4 && view.equalCapacity == 3)
+        #expect(view.visibleCount == 3 && view.columns.count == 4 && view.capacity == 3)
         #expect(!first.isHiddenInCorner && !second.isHiddenInCorner && !editor.isHiddenInCorner && !mail.isHiddenInCorner)
         #expect(fourth.isHiddenInCorner)
         #expect(first.lastAppliedLayoutPhysicalRect?.width == editor.lastAppliedLayoutPhysicalRect?.width)
         await run("resize width 840")
-        #expect(c.scrollingViewport?.equalCapacity == nil)
+        #expect(c.scrollingViewport?.preferredWidths.first != view.preferredWidths.first)
+        #expect(c.scrollingViewport?.capacity == 3)
         await run("desk mode scrolling --columns 3 --workspace C")
-        #expect(c.scrollingViewport?.equalCapacity == 3)
+        #expect(c.scrollingViewport?.preferredWidths == view.preferredWidths)
         for count in 1...5 {
             await run("desk mode scrolling --workspace C --columns \(count)")
             try await layoutWorkspaces(enabled: true)
             #expect(c.scrollingViewport?.visibleCount == min(count, 4))
-            #expect(c.scrollingViewport?.equalCapacity == count)
+            #expect(c.scrollingViewport?.capacity == count)
         }
         let new = TestWindow.new(id: 6, parent: root)
-        #expect(new.scrollingFraction == 0.2 && c.scrollingViewport?.visibleCount == 5)
+        #expect(new.scrollingFraction == nil && c.scrollingViewport?.visibleCount == 5)
         await run("desk select Work")
         #expect(Workspace.get(byName: "C").scrollingCapacity == 2)
         await run("desk select Home")
@@ -168,13 +169,13 @@ struct DeskScreenModeTests {
         let first = TestWindow.new(id: 501, parent: c.rootTilingContainer)
         TestWindow.new(id: 502, parent: c.rootTilingContainer)
         #expect(first.focusWindow())
-        #expect(c.scrollingViewport?.equalCapacity == 3)
+        #expect(c.scrollingViewport?.capacity == 3)
         await run("desk mode scrolling --workspace C --columns 1")
-        #expect(c.scrollingViewport?.equalCapacity == 1)
+        #expect(c.scrollingViewport?.capacity == 1)
         let saved = config
         config.desks.screenModes["Home"]?.columns = ["C": 4]
         DeskActions.configure()
-        #expect(c.scrollingViewport?.equalCapacity == 4)
+        #expect(c.scrollingViewport?.capacity == 4)
         #expect(ConfigChanges.describe(from: saved, to: config).contains("Home · C → 4 columns"))
         for bad in ["0", "6", "1.5", "'3'", "true", "[]"] {
             let input = json.replacingOccurrences(of: "C:3", with: "C:\(bad)")
@@ -186,5 +187,65 @@ struct DeskScreenModeTests {
                     "desk mode scrolling --workspace C --columns 3.2", "desk mode scrolling --workspace C --columns"] {
             #expect(parseCommand(bad).errorOrNil != nil, "\(bad)")
         }
+    }
+
+    @Test func maximumTracksOpenColumnsWithoutLeavingEmptySlots() async throws {
+        defer { DeskActions.reset() }
+        config.gaps = .zero
+        config.singleWindowAspectRatio = nil
+        let c = globalFocus.workspace
+        let root = c.rootTilingContainer
+        await run("desk mode scrolling --workspace C --columns 3")
+        let first = TestWindow.new(id: 1, parent: root)
+        #expect(first.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        #expect(first.lastAppliedLayoutPhysicalRect?.width == 1920)
+        let second = TestWindow.new(id: 2, parent: root)
+        try await layoutWorkspaces(enabled: true)
+        #expect(first.lastAppliedLayoutPhysicalRect?.width == 960)
+        #expect(second.lastAppliedLayoutPhysicalRect?.width == 960)
+        #expect(c.scrollingViewport?.capacity == 3 && c.scrollingViewport?.indicator == nil)
+        let third = TestWindow.new(id: 3, parent: root)
+        try await layoutWorkspaces(enabled: true)
+        #expect([first, second, third].allSatisfy { $0.lastAppliedLayoutPhysicalRect?.width == 640 })
+        let fourth = TestWindow.new(id: 4, parent: root)
+        #expect(first.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        #expect(fourth.isHiddenInCorner && c.scrollingViewport?.indicator != nil)
+        #expect(fourth.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        #expect(first.isHiddenInCorner && !fourth.isHiddenInCorner)
+        fourth.closeAxWindow()
+        third.closeAxWindow()
+        #expect(first.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        #expect(c.scrollingViewport?.preferredWidths == [0.5, 0.5])
+        #expect(c.scrollingViewport?.firstIndex == 0 && c.scrollingViewport?.capacity == 3)
+        second.closeAxWindow()
+        try await layoutWorkspaces(enabled: true)
+        #expect(first.lastAppliedLayoutPhysicalRect?.width == 1920 && first.scrollingFraction == nil)
+    }
+
+    @Test func countsVerticalStackOnceAndKeepsLimitWithNarrowManualColumns() async throws {
+        defer { DeskActions.reset() }
+        let c = globalFocus.workspace
+        let root = c.rootTilingContainer
+        let group = TilingContainer(parent: root, adaptiveWeight: 800, .v, .tiles, index: INDEX_BIND_LAST)
+        let first = TestWindow.new(id: 1, parent: group)
+        TestWindow.new(id: 2, parent: group)
+        let second = TestWindow.new(id: 3, parent: root)
+        #expect(first.focusWindow())
+        await run("desk mode scrolling --workspace C --columns 3")
+        try await layoutWorkspaces(enabled: true)
+        #expect(c.scrollingViewport?.preferredWidths == [0.5, 0.5])
+        let third = TestWindow.new(id: 4, parent: root)
+        let fourth = TestWindow.new(id: 5, parent: root)
+        for column in [group, second, third, fourth] as [TreeNode] { column.scrollingFraction = 0.2 }
+        try await layoutWorkspaces(enabled: true)
+        #expect(c.scrollingViewport?.geometry.range == 0..<3)
+        #expect(fourth.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        #expect(c.scrollingViewport?.geometry.range == 1..<4)
+        #expect(first.isHiddenInCorner && !fourth.isHiddenInCorner)
     }
 }

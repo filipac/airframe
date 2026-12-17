@@ -148,4 +148,27 @@ struct TrialRestartTests {
         invalid.desks.append(original.desks[0])
         #expect(!invalid.valid)
     }
+
+    @Test func restoresOnlyExplicitWidthsAndLetsAutomaticColumnsGrow() throws {
+        defer { DeskActions.reset() }
+        let root = globalFocus.workspace.rootTilingContainer
+        let first = TestWindow.new(id: 1, parent: root)
+        let second = TestWindow.new(id: 2, parent: root)
+        #expect(first.focusWindow())
+        #expect(DeskActions.setScreenMode(.scrolling, display: nil, workspace: "C", columns: 3))
+        globalFocus.workspace.restoreScrolling(firstIndex: 0, preferredWidths: [1 / 3, 1 / 3])
+        #expect(globalFocus.workspace.scrollingViewport?.preferredWidths == [0.5, 0.5])
+        second.scrollingFraction = 0.5
+        let saved = try capture().desks[0]
+        #expect(saved.viewport?["C"]?.manual == [1])
+        reset()
+        let temporary = globalFocus.workspace.rootTilingContainer
+        let a = TestWindow.new(id: 31, parent: temporary)
+        let b = TestWindow.new(id: 32, parent: temporary)
+        saved.restore([1: a, 2: b], frames: [:], active: true)
+        let current = globalFocus.workspace
+        #expect(current.scrollingCapacity == 3 && current.scrollingViewport?.preferredWidths == [0.5, 0.5])
+        TestWindow.new(id: 33, parent: current.rootTilingContainer)
+        #expect(current.scrollingViewport?.preferredWidths == [1 / 3, 0.5, 1 / 3])
+    }
 }
