@@ -206,16 +206,11 @@ final class MacApp: AbstractApp {
         if policy == .skip { return }
         cancelFrame(windowId)
         requests[windowId] = request
-        // Both the immediate layout and the final animation task inherit the
-        // release event. Never use a temporary reposition on a Space restore.
-        let afterDrop: Bool
-        if case .groupDragEnded(let source) = refreshSessionEvent { afterDrop = source == windowId }
-        else { afterDrop = false }
         setFrameJobs[windowId] = withWindowAsync(windowId, .cancellable) { [axApp] window, job in
             if policy == .verify, let actual = try AppBundle::getAxRect(window: window, job: job),
                request.matches(actual) { return }
             try disableAnimations(app: axApp.threadGuarded, job) {
-                try setFrame(window, topLeft, size, job, recoverDisplayEdge: policy == .write, afterDrop: afterDrop)
+                try setFrame(window, topLeft, size, job, recoverDisplayEdge: policy == .write)
             }
         }
     }
@@ -573,44 +568,28 @@ struct FrameRequest: Sendable {
         native == other.native && topLeft == other.topLeft && size == other.size
     }
 
+    /// AppKit can ignore small reductions near a display edge even when
+    /// the resize corner is back on screen. Step past the snap distance on
+    /// just the affected axes, then grow to the exact tile once.
     static func settlingSize(actual: CGSize, target: CGSize) -> CGSize? {
-        let dh = actual.height - target.height
-        guard abs(actual.width - target.width) < 1, (1...32).contains(dh), target.height > 32 else { return nil }
-        return CGSize(width: target.width, height: target.height - 16)
+        func inset(_ current: CGFloat, _ desired: CGFloat) -> CGFloat {
+            (1...32).contains(current - desired) && desired > 32 ? desired - 24 : desired
+        }
+        let step = CGSize(width: inset(actual.width, target.width), height: inset(actual.height, target.height))
+        return step == target ? nil : step
     }
 
-    /// AX can report success while constraining the bottom-right resize handle
-    /// to the adjacent screen. A drag can cross either edge by hundreds of
-    /// points, leaving BOTH dimensions wrong. Compute the smallest translation
-    /// that puts the old handle safely inside the destination before retrying.
+    /// A successful AX resize can still leave the bottom-right corner on
+    /// another display. Zooming, restoring a stack and dropping a tile can
+    /// all leave one dimension too large and the other much too small.
+    /// Bring the old corner just inside the target display for one retry.
     static func settlingOrigin(
-        at origin: Point, actual: CGSize, target: CGSize, afterDrop: Bool = false,
-        displayAt: (CGPoint) -> CGRect?,
+        at origin: Point, actual: CGSize, target: CGSize, displayAt: (CGPoint) -> CGRect?,
     ) -> Point? {
-        let dx = actual.width - target.width
-        let dy = actual.height - target.height
-        if afterDrop {
-            guard dx >= 1 || dy >= 1 else { return nil }
-        } else {
-            // AppKit sometimes accepts the new origin but keeps the old
-            // size when adding a tab bar pushes the resize handle below
-            // the display. Retry only small, single-axis overruns.
-            guard ((1...32).contains(dx) && abs(dy) < 1) ||
-                  ((1...64).contains(dy) && abs(dx) < 1) else { return nil }
-        }
+        guard actual.width - target.width >= 1 || actual.height - target.height >= 1 else { return nil }
         let frame = CGRect(origin: origin.asCGPoint, size: target)
         guard let display = displayAt(CGPoint(x: frame.midX, y: frame.midY)),
               display.contains(frame) else { return nil }
-        if !afterDrop {
-            if dy >= 1 {
-                guard origin.y + actual.height > display.maxY else { return nil }
-                let shifted = Point(x: origin.x, y: origin.y - ceil(dy) - 2)
-                return shifted.y >= display.minY ? shifted : nil
-            }
-            guard origin.x + actual.width > display.maxX else { return nil }
-            let shifted = Point(x: origin.x - ceil(dx) - 2, y: origin.y)
-            return shifted.x >= display.minX ? shifted : nil
-        }
         func inside(_ start: CGFloat, _ length: CGFloat, _ minEdge: CGFloat, _ maxEdge: CGFloat) -> CGFloat {
             guard start + length >= maxEdge else { return start }
             return max(minEdge, floor(maxEdge - length) - 2)
@@ -691,7 +670,7 @@ private func displayBounds(at point: CGPoint) -> CGRect? {
 
 private func setFrame(
     _ window: AXUIElement, _ topLeft: Point?, _ size: CGSize?, _ job: RunLoopJob,
-    final: Bool = true, recoverDisplayEdge: Bool = false, afterDrop: Bool = false,
+    final: Bool = true, recoverDisplayEdge: Bool = false,
 ) throws {
     // Set size and then the position. The order is important https://github.com/nikitabobko/AeroSpace/issues/143
     //                                                        https://github.com/nikitabobko/AeroSpace/issues/335
@@ -704,17 +683,18 @@ private func setFrame(
     // Only read back the final write. Never repeatedly fight an application's
     // minimum size or interrupt a subsequent move with a delayed retry.
     guard let actual = window.get(Ax.sizeAttr) else { return }
-    if (recoverDisplayEdge || afterDrop),
-       let inside = FrameRequest.settlingOrigin(at: topLeft, actual: actual, target: size,
-                                                afterDrop: afterDrop, displayAt: displayBounds),
+    let inset = FrameRequest.settlingSize(actual: actual, target: size)
+    if recoverDisplayEdge,
+       let inside = FrameRequest.settlingOrigin(at: topLeft, actual: actual, target: size, displayAt: displayBounds),
        window.get(Ax.topLeftCornerAttr) == topLeft {
         try job.checkCancellation()
         guard window.set(Ax.topLeftCornerAttr, inside) else { return }
         // Keep these synchronous on this window's AX queue. Once displaced,
         // always put the origin back, even if a newer request cancels this job.
+        if let inset { window.set(Ax.sizeAttr, inset) }
         window.set(Ax.sizeAttr, size)
         window.set(Ax.topLeftCornerAttr, topLeft)
-    } else if let inset = FrameRequest.settlingSize(actual: actual, target: size) {
+    } else if let inset {
         try job.checkCancellation()
         window.set(Ax.sizeAttr, inset)
         window.set(Ax.sizeAttr, size)

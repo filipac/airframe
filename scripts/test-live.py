@@ -186,6 +186,90 @@ def check_root_geometry(command, events, middle, frame_ids, reduce_motion):
     print("Resize, interruptions, balance, moves, swaps, layouts and fullscreen restored the exact split.", flush=True)
 
 
+def check_group_zoom_edges(command, events, windows, native):
+    """Check actual AppKit bounds, including the lower tile near a monitor seam."""
+    left, middle, right = windows
+
+    def frames():
+        time.sleep(.38)
+        return json.loads(history(events)[-1])["frames"]
+
+    original = frames()
+    x, y, _, height = original[native[left]]
+    end = original[native[right]]
+    right_edge = end[0] + end[2]
+    command("focus", "--window-id", right)
+    command("join-with", "left", "--window-id", right)
+    command("layout", "v_tiles", "--window-id", right)
+    command("balance-sizes")
+    command("desk", "mode", "scrolling", "--workspace", "C", "--columns", 3)
+    current = json.loads(command("snapshot"))
+    groups = next(space["groups"] for space in current["workspaces"] if space["name"] == "C")
+    top, bottom = groups[1]["windows"]
+    assert {top, bottom} == {middle, right}, groups
+    command("focus", "--window-id", top)
+
+    def verify_split(data, start):
+        a, b = data[native[top]], data[native[bottom]]
+        assert a[0] == b[0] == start and a[2] == b[2] == right_edge - start, data
+        assert a[1] == y and b[1] + b[3] == y + height, data
+        assert a[1] + a[3] + 7 == b[1] and abs(a[3] - b[3]) <= 1, data
+
+    split = frames()
+    sidebar = split[native[left]]
+    start = sidebar[0] + sidebar[2] + 7
+    verify_split(split, start)
+    for tabbed in (True, False):
+        command("column", "tabs")
+        before = frames()
+        if tabbed:
+            tab = before[native[top]]
+            assert tab[0] == start and tab[0] + tab[2] == right_edge and tab[1] + tab[3] == y + height, before
+        else:
+            assert before == split, (before, split)
+        for _ in range(2):
+            command("group-zoom", "on", "--window-id", top)
+            verify_split(frames(), x)
+            command("group-zoom", "off")
+            after = frames()
+            for key in ([left, top] if tabbed else windows):
+                assert after[native[key]] == before[native[key]], (before, after)
+
+    command("focus", "--window-id", right)
+    command("column", "pop-right")
+    command("desk", "mode", "config", "--workspace", "C")
+    command("balance-sizes")
+    command("focus", "--window-id", middle)
+    restored = frames()
+    assert restored == original, (original, restored)
+    print("Group Zoom · stack, tabs, right and bottom edges and exact restore passed.", flush=True)
+
+    # Move the left tile into the pair on the right, then extract each
+    # window on its original side. The selected tab must fill the strip
+    # immediately, even when adding it reduces the usable height.
+    command("focus", "--window-id", right)
+    command("column", "tab-left")
+    pair = frames()
+    tab_y = pair[native[right]][1]
+    assert tab_y > y and pair[native[right]] == [start, tab_y, right_edge - start, y + height - tab_y], pair
+    command("focus", "--window-id", left)
+    command("move", "right")
+    for index, selected in enumerate((left, middle, right, left)):
+        if index:
+            command("focus", "--window-id", selected)
+        visible = frames()
+        assert visible[native[selected]] == [x, tab_y, right_edge - x, y + height - tab_y], visible
+    command("column", "pop-left")
+    after = frames()
+    assert after[native[left]] == sidebar and after[native[right]] == pair[native[right]], (after, pair)
+    command("focus", "--window-id", right)
+    command("column", "pop-right")
+    after = frames()
+    assert after == original, (original, after)
+    command("focus", "--window-id", middle)
+    print("Three tiled tabs · first join, selection and pop-out on both sides passed.", flush=True)
+
+
 def trial(bindir, fixture, events, cfg, checks, reduce_motion):
     manager = subprocess.Popen([bindir / "AirframeApp", "--trial", "--only-pid", str(fixture.pid),
                                 "--config-path", cfg])
@@ -243,6 +327,7 @@ def trial(bindir, fixture, events, cfg, checks, reduce_motion):
             l, m, r = [native[k] for k in (left, middle, right)]
             command("focus", "--window-id", middle)
             check_root_geometry(command, events, middle, (l, m, r), reduce_motion)
+            check_group_zoom_edges(command, events, (left, middle, right), native)
             command("join-with", "left", "--window-id", middle)
             command("layout", "v_accordion", "--window-id", middle)
             command("balance-sizes")

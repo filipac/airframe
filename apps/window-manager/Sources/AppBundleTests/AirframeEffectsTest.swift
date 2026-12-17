@@ -76,29 +76,44 @@ struct AirframeEffectsTest {
         }
     }
 
-    @Test func correctOnlySmallRefusedHeightReductionsAtTheEndOfAResize() {
+    @Test func correctOnlySmallRefusedReductionsAtTheEndOfAResize() {
         let target = CGSize(width: 3792, height: 701)
         #expect(FrameRequest.settlingSize(actual: .init(width: 3792, height: 721), target: target) ==
-                CGSize(width: 3792, height: 685))
+                CGSize(width: 3792, height: 677))
         for actual in [target, .init(width: 3792, height: 700), .init(width: 3792, height: 701.5),
-                       .init(width: 3792, height: 850), .init(width: 3800, height: 721)] {
+                       .init(width: 3792, height: 850), .init(width: 3900, height: 701)] {
             #expect(FrameRequest.settlingSize(actual: actual, target: target) == nil)
         }
     }
 
-    @Test func settleOnlySmallRightEdgeOverrunsAndAvoidDisplayQueriesOnMatchingFrames() {
+    @Test func smallTabPopOutOverrunsNeedClearanceEvenWhenTheCornerIsInside() {
+        let target = CGSize(width: 1272, height: 2118)
+        // x=2561 on a 3840-point display. A 13-point overrun crossed the edge,
+        // but even one extra point could stick with the entire frame on screen.
+        for delta in [1, 5, 7, 13, 16, 23, 32] as [CGFloat] {
+            let actual = CGSize(width: target.width + delta, height: target.height)
+            #expect(FrameRequest.settlingSize(actual: actual, target: target) ==
+                    CGSize(width: 1248, height: target.height))
+        }
+        #expect(FrameRequest.settlingSize(actual: .init(width: 1278, height: 2126), target: target) ==
+                CGSize(width: 1248, height: 2094))
+        #expect(FrameRequest.settlingSize(actual: .init(width: 1250, height: 2126), target: target) ==
+                CGSize(width: 1272, height: 2094))
+        #expect(FrameRequest.settlingSize(actual: .init(width: 32, height: 32), target: .init(width: 30, height: 30)) == nil)
+    }
+
+    @Test func settleRightEdgeOverrunsAndAvoidDisplayQueriesOnMatchingFrames() {
         let target = CGSize(width: 1914, height: 2118)
         let actual = CGSize(width: 1936, height: 2118)
         let origin = Point(x: 1919, y: 37)
         let screen = CGRect(x: 0, y: 0, width: 3840, height: 2160)
         #expect(FrameRequest.settlingOrigin(at: origin, actual: actual, target: target, displayAt: { _ in screen }) ==
-                Point(x: 1895, y: 37))
+                Point(x: 1902, y: 37))
         for x in [0, 100, 1934] as [CGFloat] {
             #expect(FrameRequest.settlingOrigin(at: Point(x: x, y: 37), actual: actual, target: target,
                                                 displayAt: { _ in screen }) == nil)
         }
-        for size in [target, .init(width: 1914.5, height: target.height), .init(width: 2000, height: target.height),
-                     .init(width: 1936, height: 2100)] {
+        for size in [target, .init(width: 1914.5, height: target.height), .init(width: 1900, height: 2100)] {
             let result = FrameRequest.settlingOrigin(at: origin, actual: size, target: target) { _ in
                 Issue.record("Unnecessary display query")
                 return nil
@@ -121,7 +136,7 @@ struct AirframeEffectsTest {
             for offset in [CGPoint.zero, CGPoint(x: -3840, y: -1080)] {
                 let area = display.offsetBy(dx: offset.x, dy: offset.y)
                 let tile = frame.offsetBy(dx: offset.x, dy: offset.y)
-                let inside = FrameRequest.settlingOrigin(at: tile.origin.asMyPoint, actual: actual, target: tile.size, afterDrop: true) {
+                let inside = FrameRequest.settlingOrigin(at: tile.origin.asMyPoint, actual: actual, target: tile.size) {
                     #expect(area.contains($0))
                     return area
                 }
@@ -135,7 +150,7 @@ struct AirframeEffectsTest {
         let display = CGRect(x: 0, y: 0, width: 1920, height: 1080)
         let size = CGSize(width: 800, height: 500)
         for actual in [size, CGSize(width: 800.5, height: 500.5), CGSize(width: 680, height: 411)] {
-            let inside = FrameRequest.settlingOrigin(at: Point(x: 1120, y: 580), actual: actual, target: size, afterDrop: true) { _ in
+            let inside = FrameRequest.settlingOrigin(at: Point(x: 1120, y: 580), actual: actual, target: size) { _ in
                 Issue.record("Matching or undersized windows need no display lookup")
                 return nil
             }
@@ -143,9 +158,9 @@ struct AirframeEffectsTest {
         }
         let large = CGSize(width: 920, height: 650)
         for origin in [Point(x: 0, y: 28), Point(x: 1121, y: 580)] {
-            #expect(FrameRequest.settlingOrigin(at: origin, actual: large, target: size, afterDrop: true, displayAt: { _ in display }) == nil)
+            #expect(FrameRequest.settlingOrigin(at: origin, actual: large, target: size, displayAt: { _ in display }) == nil)
         }
-        #expect(FrameRequest.settlingOrigin(at: Point(x: 1120, y: 580), actual: large, target: size, afterDrop: true, displayAt: { _ in nil }) == nil)
+        #expect(FrameRequest.settlingOrigin(at: Point(x: 1120, y: 580), actual: large, target: size, displayAt: { _ in nil }) == nil)
     }
 
     @Test func restoringASpaceComparesActualGeometryEvenAfterClearingTheFrameCache() {
@@ -195,9 +210,34 @@ struct AirframeEffectsTest {
                        CGRect(x: -3840, y: -640, width: 3840, height: 2160)] {
             let origin = Point(x: screen.minX + 8, y: screen.minY + 72)
             let inside = FrameRequest.settlingOrigin(at: origin, actual: actual, target: target) { _ in screen }
-            #expect(inside == Point(x: origin.x, y: origin.y - 36))
+            #expect(inside == Point(x: origin.x, y: origin.y - 28))
             let interior = Point(x: origin.x, y: screen.minY + 38)
             #expect(FrameRequest.settlingOrigin(at: interior, actual: actual, target: target, displayAt: { _ in screen }) == nil)
+        }
+    }
+
+    @Test func groupZoomAndRestoreRecoverWhenTheLowerTileCatchesOnAnotherDisplay() throws {
+        // Recorded AppKit frames with a screen below the 4K monitor ending
+        // at x=2938. The window can latch there in either direction.
+        let display = CGRect(x: 0, y: 0, width: 3840, height: 2160)
+        let zoom = CGRect(x: 7, y: 1100, width: 3826, height: 1055)
+        let split = CGRect(x: 1924, y: 1100, width: 1909, height: 1055)
+        let tab = CGRect(x: 1924, y: 71, width: 1909, height: 2084)
+        for (frame, actual) in [
+            (zoom, CGSize(width: 2931, height: 1084)),
+            (split, CGSize(width: 2931, height: 1084)),
+            (split, CGSize(width: 1899, height: 1084)),
+            (tab, CGSize(width: 1935, height: 2078)),
+            (split, CGSize(width: 2000, height: 1055)),
+            (split, CGSize(width: 1936, height: 1020)),
+        ] {
+            let inside = try #require(FrameRequest.settlingOrigin(at: frame.origin.asMyPoint, actual: actual,
+                                                                  target: frame.size) { _ in display })
+            let before = CGRect(origin: inside.asCGPoint, size: actual)
+            let after = CGRect(origin: inside.asCGPoint, size: frame.size)
+            #expect(display.contains(before) && display.contains(after))
+            #expect(before.maxX < display.maxX && before.maxY < display.maxY)
+            #expect(FrameRequest.settlingOrigin(at: inside, actual: actual, target: frame.size, displayAt: { _ in display }) == nil)
         }
     }
 }
