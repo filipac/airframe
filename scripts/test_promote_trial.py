@@ -1,6 +1,12 @@
 """Exercise trial activation without touching the actual profile, apps, or desktop."""
 
+from io import StringIO
+import json
+import os
 from pathlib import Path
+import plistlib
+import signal
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -8,8 +14,17 @@ from unittest.mock import patch
 import promote_trial as trial
 
 
-class TrialTests(unittest.TestCase):
+class OfflineTest(unittest.TestCase):
     def setUp(self):
+        # Do not print simulated quit and launch instructions in the test log.
+        output = patch("sys.stdout", new_callable=StringIO)
+        self.addCleanup(output.stop)
+        output.start()
+
+
+class TrialTests(OfflineTest):
+    def setUp(self):
+        super().setUp()
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
@@ -25,7 +40,7 @@ class TrialTests(unittest.TestCase):
         self.profile.write_text(self.base)
         (self.stage / "source.json5").write_text(self.base)
         (self.stage / "airframe.json5").write_text(self.base.replace("mode: 1", "mode: 2"))
-        for name in ("validate", "require_idle"):
+        for name in ("validate", "require_idle", "stop_previous", "launch"):
             mock = patch.object(trial, name)
             self.addCleanup(mock.stop)
             setattr(self, name, mock.start())
@@ -39,7 +54,53 @@ class TrialTests(unittest.TestCase):
         trial.promote(self.root, self.profile, check_only=True)
         self.validate.assert_called_once()
         self.require_idle.assert_not_called()
+        self.stop_previous.assert_not_called()
+        self.launch.assert_not_called()
         self.assert_original(self.base)
+
+    def test_restart_promotes_only_after_exit_and_opens_the_new_signed_path_once(self):
+        def stop(root, candidate):
+            self.validate.assert_called_once()
+            self.assertEqual(root, self.root)
+            self.assertEqual(candidate, self.candidate)
+            self.assert_original(self.base)
+
+        def launch(current):
+            self.require_idle.assert_called_once()
+            self.assertEqual((current / "version").read_text(), "v2")
+            self.assertIn("mode: 2", self.profile.read_text())
+
+        self.stop_previous.side_effect = stop
+        self.launch.side_effect = launch
+        trial.promote(self.root, self.profile, restart=True)
+        self.stop_previous.assert_called_once()
+        self.launch.assert_called_once_with(self.current)
+
+    def test_restart_without_a_staged_update_uses_the_installed_profile(self):
+        self.stage.rename(self.root / "inactive")
+        trial.promote(self.root, self.profile, check_only=True)
+        self.validate.assert_called_once_with(self.current)
+        self.stop_previous.assert_not_called()
+        self.launch.assert_not_called()
+        trial.promote(self.root, self.profile, restart=True)
+        self.stop_previous.assert_called_once_with(self.root, self.current)
+        self.launch.assert_called_once_with(self.current)
+        self.assertEqual(self.profile.read_text(), self.base)
+
+    def test_interrupted_quit_does_not_promote_or_launch(self):
+        self.stop_previous.side_effect = RuntimeError("timeout")
+        with self.assertRaisesRegex(RuntimeError, "timeout"):
+            trial.promote(self.root, self.profile, restart=True)
+        self.launch.assert_not_called()
+        self.assert_original(self.base)
+
+    def test_edit_while_quitting_never_gets_overwritten(self):
+        edited = self.base + "// saved while quitting\n"
+        self.stop_previous.side_effect = lambda *_: self.profile.write_text(edited)
+        with self.assertRaisesRegex(RuntimeError, "during validation"):
+            trial.promote(self.root, self.profile, restart=True)
+        self.launch.assert_not_called()
+        self.assert_original(edited)
 
     def test_activation_preserves_user_edits_and_backs_up_prior_bundle(self):
         edited = self.base.replace("'T'", "'R'")
@@ -64,7 +125,8 @@ class TrialTests(unittest.TestCase):
         edited = self.base.replace("mode: 1", "mode: 3")
         self.profile.write_text(edited)
         with self.assertRaisesRegex(RuntimeError, "overlap"):
-            trial.promote(self.root, self.profile)
+            trial.promote(self.root, self.profile, restart=True)
+        self.stop_previous.assert_not_called()
         self.assert_original(edited)
 
     def test_profile_changed_during_validation(self):
@@ -77,7 +139,9 @@ class TrialTests(unittest.TestCase):
     def test_invalid_signature_or_profile_keeps_originals(self):
         self.validate.side_effect = RuntimeError("invalid")
         with self.assertRaisesRegex(RuntimeError, "invalid"):
-            trial.promote(self.root, self.profile)
+            trial.promote(self.root, self.profile, restart=True)
+        self.stop_previous.assert_not_called()
+        self.launch.assert_not_called()
         self.assert_original(self.base)
 
     def test_late_disk_error_restores_both_bundles(self):
@@ -85,6 +149,113 @@ class TrialTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "disk full"):
                 trial.promote(self.root, self.profile)
         self.assert_original(self.base)
+
+
+class RestartTests(OfflineTest):
+    """A fake process table and signed-helper control port. No actual signals or launches."""
+
+    def setUp(self):
+        super().setUp()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name) / "Testing with spaces"
+        self.app = self.root / "dist/Airframe.app"
+        self.processes = {}
+        self.events = []
+        self.control = trial.HELPER_ID + ".control"
+        for target, replacement in [(subprocess, "run"), (os, "kill"), (Path, "home")]:
+            mock = patch.object(target, replacement)
+            self.addCleanup(mock.stop)
+            setattr(self, "mock_" + replacement, mock.start())
+        self.mock_run.side_effect = self.command
+        self.mock_home.return_value = self.root
+
+    def add_process(self, pid, name, bundle_id, uid=None):
+        contents = self.root / f"{pid}.app/Contents"
+        contents.mkdir(parents=True)
+        (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": bundle_id, "CFBundleExecutable": name}))
+        self.processes[pid] = (os.getuid() if uid is None else uid, contents / "MacOS" / name)
+
+    def command(self, args, **kwargs):
+        if args[0] == "/usr/bin/pgrep":
+            self.assertEqual(args[1:4], ["-u", str(os.getuid()), "-x"])
+            output = "\n".join(str(pid) for pid, (_, exe) in self.processes.items() if exe.name == args[-1])
+            return subprocess.CompletedProcess(args, 0 if output else 1, output)
+        if args[0] == "/bin/ps":
+            uid, path = self.processes[int(args[3])]
+            return subprocess.CompletedProcess(args, 0, f" {uid} {path}\n")
+        if args[1] == "--inventory":
+            self.events.append("frames")
+        elif args[1] == "snapshot":
+            self.events.append("desk")
+            return subprocess.CompletedProcess(args, 0, '{"windows":[{"title":"private","id":9}]}')
+        elif args[1] in ("identity", "quit"):
+            self.assertEqual(args[0], self.app / "Contents/Helpers/AirframeCompanion.app/Contents/MacOS/aerospace-companion")
+            if args[1] == "identity":
+                return subprocess.CompletedProcess(args, 0, self.control)
+            self.events.append("helper quit")
+            self.processes.pop(23)
+        else:
+            self.fail(f"Unexpected command {args}")
+        return subprocess.CompletedProcess(args, 0)
+
+    def test_only_airframe_quits_and_titles_are_removed(self):
+        self.add_process(22, trial.MANAGER, trial.BUNDLE)
+        self.add_process(23, trial.HELPER, trial.HELPER_ID)
+        self.add_process(24, trial.HELPER, "dev.aerospace-companion")
+
+        def exit_manager(pid, sig):
+            self.events.append("manager quit")
+            self.processes.pop(pid)
+
+        self.mock_kill.side_effect = exit_manager
+        trial.stop_previous(self.root, self.app)
+        self.mock_kill.assert_called_once_with(22, signal.SIGTERM)
+        self.assertEqual(self.events, ["frames", "desk", "manager quit", "helper quit"])
+        self.assertEqual(list(self.processes), [24])
+        backup, = self.root.rglob("desk.json")
+        self.assertEqual(json.loads(backup.read_text()), {"windows": [{"id": 9}]})
+        self.assertEqual(backup.parent.stat().st_mode & 0o777, 0o700)
+
+    def test_no_running_copy_only_saves_frames(self):
+        trial.stop_previous(self.root, self.app)
+        self.assertEqual(self.events, ["frames"])
+        self.mock_kill.assert_not_called()
+
+    def test_stale_helper_without_manager_also_exits(self):
+        self.add_process(23, trial.HELPER, trial.HELPER_ID)
+        trial.stop_previous(self.root, self.app)
+        self.assertEqual(self.events, ["frames", "helper quit"])
+        self.mock_kill.assert_not_called()
+
+    def test_rejects_an_unrelated_manager_or_foreign_uid(self):
+        for pid, bundle_id, uid in [(25, "other.app", os.getuid()), (26, trial.BUNDLE, os.getuid() + 1)]:
+            self.processes.clear()
+            self.add_process(pid, trial.MANAGER, bundle_id, uid)
+            with self.assertRaisesRegex(RuntimeError, "verify Airframe"):
+                trial.stop_previous(self.root, self.app)
+            self.mock_kill.assert_not_called()
+
+    def test_unverified_companion_port_aborts_before_quitting_anything(self):
+        self.add_process(22, trial.MANAGER, trial.BUNDLE)
+        self.add_process(23, trial.HELPER, trial.HELPER_ID)
+        self.control = "dev.aerospace-companion.control"
+        with self.assertRaisesRegex(RuntimeError, "verify the bundled"):
+            trial.stop_previous(self.root, self.app)
+        self.mock_kill.assert_not_called()
+        self.assertEqual(self.events, [])
+
+    def test_timeout_never_escalates_to_force_quit(self):
+        self.add_process(22, trial.MANAGER, trial.BUNDLE)
+        with patch.object(trial.time, "monotonic", side_effect=[0, 16]):
+            with self.assertRaisesRegex(RuntimeError, "did not finish quitting"):
+                trial.stop_previous(self.root, self.app)
+        self.mock_kill.assert_called_once_with(22, signal.SIGTERM)
+
+    def test_launch_command_uses_the_supplied_bundle_and_trial_mode(self):
+        self.mock_run.side_effect = None
+        trial.launch(self.app)
+        self.mock_run.assert_called_once_with(["/usr/bin/open", self.app, "--args", "--trial"], check=True)
 
 
 if __name__ == "__main__":
