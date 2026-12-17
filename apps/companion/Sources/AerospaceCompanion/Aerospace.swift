@@ -31,6 +31,8 @@ struct AWorkspace: Identifiable, Equatable {
     var groups: [DesktopSnapshot.Group] = []
     var activeGroup: Int?
     var zoomed = false
+    var screenMode: DeskScreenMode?
+    var viewport: ScrollingViewport?
     var id: String { name }
 }
 
@@ -40,6 +42,7 @@ struct AMonitor: Identifiable, Equatable {
     /// 1-based index into NSScreen.screens
     let screenIndex: Int
     let isMain: Bool
+    var uuid: String?
 }
 
 extension ManagerSession {
@@ -217,11 +220,15 @@ final class ManagerClient: Sendable {
                             configPath: state.configPath, capabilities: Set(state.status.capabilities))
         snap.desks = state.desks
         snap.monitors = state.monitors.map {
-            AMonitor(id: $0.id, name: $0.name, screenIndex: $0.screenIndex, isMain: $0.isMain)
+            AMonitor(id: $0.id, name: $0.name, screenIndex: $0.screenIndex, isMain: $0.isMain, uuid: $0.uuid)
         }.sorted { $0.id < $1.id }
+        let hasScreenModes = snap.capabilities.contains("desk-screen-mode")
         snap.workspaces = state.workspaces.map {
-            AWorkspace(name: $0.name, monitorId: $0.monitor, focused: $0.focused, visible: $0.visible,
-                       rootLayout: $0.layout, session: session, groups: $0.groups, activeGroup: $0.activeGroup, zoomed: $0.zoomed)
+            let mode = hasScreenModes ? $0.screenMode.flatMap(DeskScreenMode.init(rawValue:)) : nil
+            return AWorkspace(name: $0.name, monitorId: $0.monitor, focused: $0.focused, visible: $0.visible,
+                              rootLayout: $0.layout, session: session, groups: $0.groups, activeGroup: $0.activeGroup,
+                              zoomed: $0.zoomed, screenMode: mode == .config ? nil : mode,
+                              viewport: hasScreenModes ? ScrollingViewport($0) : nil)
         }
         // A parked sibling must remain selectable. Never filter Airframe by CGWindow on-screen state.
         snap.windows = try state.windows.map { window in

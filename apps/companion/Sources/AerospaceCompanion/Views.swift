@@ -462,23 +462,30 @@ struct WorkspaceCard: View {
             HStack(spacing: 8) {
                 Text(workspace.name)
                     .font(.system(size: large ? 22 : 17, weight: .bold, design: .monospaced))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .help(workspace.name)
                     .foregroundStyle(workspace.focused ? Color.black : .white)
                     .padding(.horizontal, large ? 9 : 7)
                     .frame(minWidth: large ? 38 : 30, minHeight: large ? 32 : 26)
                     .background(RoundedRectangle(cornerRadius: 6)
                         .fill(workspace.focused ? Theme.accent : Color.white.opacity(0.13)))
                 if large, let monitor = store.displayedSnapshot.monitors.first(where: { $0.id == workspace.monitorId }) {
-                    Text(monitor.name).font(.system(size: 11)).foregroundStyle(Theme.dim)
+                    Text(monitor.name).font(.system(size: 11)).foregroundStyle(Theme.dim).lineLimit(1)
                 }
                 if workspace.visible && !workspace.focused {
                     Text("visible").font(.system(size: 11)).foregroundStyle(Theme.dim)
                 }
                 Spacer()
                 if let rank, rank <= 9 { KeyCap(label: String(rank)) }
-                Text(layoutLabel(workspace.rootLayout))
-                    .font(.system(size: 11))
-                    .lineLimit(1)
-                    .foregroundStyle(Theme.dim)
+                if workspace.screenMode == .scrolling {
+                    ScrollingViewportLabel(viewport: workspace.viewport)
+                } else {
+                    Text(layoutLabel(workspace.rootLayout))
+                        .font(.system(size: 11))
+                        .lineLimit(1)
+                        .foregroundStyle(Theme.dim)
+                }
             }
             if store.displayedSnapshot.supportsGroups, workspace.groups.count > 1 {
                 WorkspaceGroupMap(store: store, workspace: workspace)
@@ -517,6 +524,9 @@ struct WorkspaceChip: View {
     var body: some View {
         Text(workspace.name)
             .font(.system(size: 13, weight: .semibold, design: .monospaced))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .help(workspace.name)
             .foregroundStyle(hovering ? .white : Theme.dim)
             .frame(maxWidth: .infinity, minHeight: 28)
             .background(RoundedRectangle(cornerRadius: 6).fill(hovering ? Theme.cardHover : Theme.card))

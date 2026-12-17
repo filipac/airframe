@@ -24,7 +24,8 @@ final class Store: ObservableObject {
     var switchingDesk: String? { deskSwitch?.target }
     var loadingDesk: String? { deskSwitch?.preview == nil ? switchingDesk : nil }
     @Published private(set) var sendingWindow: WindowDeskMove?
-    var busyDesk: String? { switchingDesk ?? sendingWindow?.destination }
+    @Published private(set) var changingScreenMode: DeskScreenModeState?
+    var busyDesk: String? { switchingDesk ?? sendingWindow?.destination ?? changingScreenMode?.picker.desks.active }
 
     /// Only the presentation layer reads these. Commands always use `snap`.
     var displayedSnapshot: Snapshot {
@@ -218,6 +219,7 @@ final class Store: ObservableObject {
         if switched { lastEventRevision = nil }
         if switched || changedDesk {
             sendingWindow = nil
+            changingScreenMode = nil
             pending = nil
             hints = [:]
             marked = []
@@ -541,6 +543,17 @@ final class Store: ObservableObject {
         deskSwitch = nil
     }
 
+    func setScreenMode(_ mode: DeskScreenMode, scope: DeskScreenModeState.Scope, from state: DeskScreenModeState) {
+        guard !awaitingSnapshot, busyDesk == nil, !browserMode else { return }
+        guard state.revision >= (lastEventRevision ?? 0), state == DeskScreenModeState(snap),
+              let command = state.command(mode, scope: scope), let target = state.target(scope) else {
+            status = Status(command: "Screen mode", error: "The desk, workspace or display changed. Choose a mode again.")
+            return
+        }
+        let label = "\(scope.actionTitle(mode)) · \(target)"
+        execMany([command], label: label, undoable: false, screenMode: state)
+    }
+
     func sendWindow(_ move: WindowDeskMove) {
         guard !awaitingSnapshot, busyDesk == nil, !browserMode else { return }
         guard move.revision >= (lastEventRevision ?? 0), move.isCurrent(in: snap) else {
@@ -566,30 +579,36 @@ final class Store: ObservableObject {
     /// Runs commands in order as one step: one status line, one undo entry.
     func execMany(_ commands: [[String]], label: String? = nil, closes: Bool = false, flash id: String? = nil,
                   inverse: [[String]]? = nil, undoable: Bool = true,
-                  deskMove: WindowDeskMove? = nil, layoutMove: WorkspaceLayoutMove? = nil) {
+                  deskMove: WindowDeskMove? = nil, layoutMove: WorkspaceLayoutMove? = nil,
+                  screenMode: DeskScreenModeState? = nil) {
         guard !awaitingSnapshot, busyDesk == nil, !commands.isEmpty,
               commands.allSatisfy({ !$0.isEmpty }), let session = snap.session else { return }
         if let deskMove {
             sendingWindow = deskMove
             deskCache.invalidate(deskMove.destination)
         }
+        if let screenMode { changingScreenMode = screenMode }
         if closes { close() }
         if let id { flashCommand(id) }
         let before = snap
         let hide = config.hideBackgroundTabs != false
         work.async { [client] in
-            let revision = deskMove?.revision ?? layoutMove?.revision
+            let revision = deskMove?.revision ?? layoutMove?.revision ?? screenMode?.revision
             let result = client.execute(commands, on: session, expectedRevision: revision)
             let after = client.fetch(hideBackgroundTabs: hide)
             DispatchQueue.main.async {
                 guard self.snap.session == session else { return }
                 if let deskMove, self.sendingWindow == deskMove { self.sendingWindow = nil }
+                if let screenMode {
+                    guard self.changingScreenMode == screenMode else { return }
+                    self.changingScreenMode = nil
+                }
                 self.apply(after)
                 guard after.session == session else { return }
                 if before.desks?.active != self.snap.desks?.active { return }
                 let first = "\(session.name.lowercased()) " + commands[0].joined(separator: " ")
                 let success = label ?? (commands.count > 1 ? "\(first)  (+\(commands.count - 1) more)" : first)
-                let summary = result.error == nil || deskMove != nil || layoutMove != nil
+                let summary = result.error == nil || deskMove != nil || layoutMove != nil || screenMode != nil
                     ? success : "\(result.completed)/\(commands.count) completed"
                 self.status = Status(command: summary, error: result.error)
                 if result.error == nil, undoable, !closes {

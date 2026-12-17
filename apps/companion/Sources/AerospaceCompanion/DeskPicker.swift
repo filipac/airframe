@@ -43,19 +43,23 @@ struct DeskPicker: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
                         ForEach(state.desks.names, id: \.self) { name in
-                            DeskButton(name: name, active: name == selected, busy: store.busyDesk == name) {
+                            DeskButton(name: name, active: name == selected,
+                                       busy: store.busyDesk == name && store.changingScreenMode == nil) {
                                 store.selectDesk(name, from: state)
                             }
                             .id(name)
                         }
                     }
                 }
-                .frame(height: 30)
+                .frame(minWidth: 130, maxHeight: 30)
                 .disabled(state.desks.suspended || store.busyDesk != nil)
                 .onAppear { proxy.scrollTo(selected, anchor: .center) }
                 .onChange(of: selected) { _, active in
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { proxy.scrollTo(active, anchor: .center) }
                 }
+            }
+            if let mode = DeskScreenModeState(store.snap) {
+                DeskScreenModeMenu(store: store, state: mode)
             }
             if state.desks.suspended {
                 Label("Return to a linked desktop to switch", systemImage: "pause.circle")
