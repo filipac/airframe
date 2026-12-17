@@ -24,7 +24,7 @@ final class AgentTerminal: NSObject {
     private var process: NSRunningApplication?
     private var owner: AgentTerminalIdentity?
     private var panel: AgentTerminalPanel?
-    private var previousApp: NSRunningApplication?
+    private var externalFocus: (app: NSRunningApplication, context: AgentTerminalFocus)?
     private var launchingFrom: Set<pid_t>?
     private var observer: AXObserver?
     private var pendingResize: Task<Void, Never>?
@@ -86,6 +86,8 @@ final class AgentTerminal: NSObject {
             strip.onSelect = { [weak self] in self?.request(.select($0)) }
             let center = NSWorkspace.shared.notificationCenter
             center.addObserver(self, selector: #selector(applicationChanged(_:)),
+                name: NSWorkspace.didActivateApplicationNotification, object: nil)
+            center.addObserver(self, selector: #selector(applicationChanged(_:)),
                 name: NSWorkspace.didDeactivateApplicationNotification, object: nil)
             center.addObserver(self, selector: #selector(applicationChanged(_:)),
                 name: NSWorkspace.didTerminateApplicationNotification, object: nil)
@@ -100,6 +102,7 @@ final class AgentTerminal: NSObject {
 
     func shutdown() {
         configured = false
+        externalFocus = nil
         exitSources.values.forEach { $0.cancel() }
         exitSources.removeAll()
         configWatchers.forEach { $0.stop() }
@@ -167,13 +170,41 @@ final class AgentTerminal: NSObject {
     }
 
     @objc private func applicationChanged(_ notification: Notification) {
-        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-              let id = tabs.order.first(where: { $0.pid == app.processIdentifier }) else { return }
+        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+        if notification.name == NSWorkspace.didActivateApplicationNotification {
+            if displayed != nil && !transitioning { rememberExternalFocus(app) }
+            return
+        }
+        guard let id = tabs.order.first(where: { $0.pid == app.processIdentifier }) else { return }
         if notification.name == NSWorkspace.didTerminateApplicationNotification {
             sessionEnded(id)
         } else if owner == id {
             closePrompt = nil
             scheduleRecenter(saveSize: false)
+        }
+    }
+
+    private func rememberExternalFocus(_ app: NSRunningApplication?) {
+        guard let app, !app.isTerminated, app.processIdentifier != myPid,
+              !owns(pid: app.processIdentifier) else { return }
+        externalFocus = (app, .current)
+    }
+
+    private func returnFocus(after terminal: pid_t) {
+        defer { externalFocus = nil }
+        guard configured, permitted, !DeskActions.suspended, !DeskActions.restoringNativeSpace else { return }
+        let front = NSWorkspace.shared.frontmostApplication
+        let external = externalFocus.flatMap { $0.app.isTerminated ? nil : $0 }
+        let focus = globalFocus
+        let destination = AgentTerminalFocus.current.destination(
+            terminal: terminal, frontmost: front?.isTerminated == false ? front?.processIdentifier : nil,
+            underlying: focus.windowOrNil?.app.pid, external: external?.app.processIdentifier, previous: external?.context,
+        )
+        switch destination {
+            case .keep: break
+            case .application: external?.app.activate()
+            case .window:
+                if focus.workspace.isVisible { focus.windowOrNil?.nativeFocus() }
         }
     }
 
@@ -201,8 +232,7 @@ final class AgentTerminal: NSObject {
                 }
             }
         } else {
-            if let previousApp, !previousApp.isTerminated { previousApp.activate() }
-            previousApp = nil
+            returnFocus(after: id.pid)
         }
     }
 
@@ -447,21 +477,24 @@ final class AgentTerminal: NSObject {
                 rememberResize(frame)
                 switching = action != .toggle
                 destination = display ?? current
+                rememberExternalFocus(NSWorkspace.shared.frontmostApplication)
                 if let issue = await hide(frame, duration: switching ? 0 : duration) { return issue }
                 if !switching {
-                    if process?.isActive == true, let previousApp, !previousApp.isTerminated { previousApp.activate() }
-                    previousApp = nil
+                    if let old { returnFocus(after: old.pid) }
                     return nil
                 }
             }
         }
-        if !switching { previousApp = NSWorkspace.shared.frontmostApplication }
+        if !switching {
+            externalFocus = nil
+            rememberExternalFocus(NSWorkspace.shared.frontmostApplication)
+        }
         let problem = await show(next, on: destination, duration: switching ? 0 : duration)
         if let problem {
             // A failed tab launch must not strand the original shell offscreen.
             if switching, let old, Self.application(for: old) != nil {
                 _ = await show(old, on: destination, duration: 0)
-            } else if process?.isActive == true { previousApp?.activate() }
+            } else if let owner { returnFocus(after: owner.pid) }
             return problem
         }
         return nil
@@ -472,7 +505,7 @@ final class AgentTerminal: NSObject {
         strip.hide()
         shortcuts.stop()
         if duration > 0 { await panel.animate(frame, from: frame, opening: false, durationMS: duration) }
-        guard configured, permitted, await AgentTerminalPanel.requestToggle(process, owner: owner, panel: panel),
+        guard configured, permitted, await AgentTerminalPanel.requestToggle(process, owner: owner, panel: panel, opening: false),
               await waitForPanel(panel, visible: false) != nil else {
             await panel.apply(frame, from: nil)
             refreshStrip()
@@ -496,7 +529,7 @@ final class AgentTerminal: NSObject {
             return "Couldn’t verify the agent terminal’s Ghostty process."
         }
         if state == .hidden {
-            guard await AgentTerminalPanel.requestToggle(process, owner: owner, panel: panel) else {
+            guard await AgentTerminalPanel.requestToggle(process, owner: owner, panel: panel, opening: true) else {
                 return "Couldn’t reach the Ghostty panel. Check Accessibility and close any secure input fields."
             }
         }

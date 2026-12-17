@@ -431,7 +431,16 @@ final class WindowDeck: NSObject {
             try await runLightSession(.menuBarButton, token) {
                 guard self.available, let current = self.inventory.snapshot, opening == self.presentationID,
                       let command = target.focusCommand(in: current, instance: DesktopState.shared.instance) else { return }
-                _ = await command.run(.defaultEnv, .emptyStdin)
+                // The terminal floats outside the tree, so the selected window
+                // can already be the logical focus. A light session only raises
+                // native focus when the logical window changes.
+                let underlay = globalFocus.windowOrNil
+                let result = await command.run(.defaultEnv, .emptyStdin)
+                if result.exitCode.rawValue == EXIT_CODE_ZERO, let underlay, underlay === globalFocus.windowOrNil,
+                   underlay.windowId.rawId == target.entry.windowID,
+                   let front = NSWorkspace.shared.frontmostApplication, AgentTerminal.shared.owns(pid: front.processIdentifier) {
+                    underlay.nativeFocus()
+                }
             }
         }
     }

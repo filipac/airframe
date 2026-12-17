@@ -95,19 +95,17 @@ actor AgentTerminalPanel {
         _ process: NSRunningApplication,
         owner: AgentTerminalIdentity,
         panel: AgentTerminalPanel,
+        opening: Bool,
     ) async -> Bool {
         guard !isUnitTest, !serverArgs.isReadOnly, serverArgs.onlyPID == nil,
               AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
               AgentTerminalIdentity(process) == owner else { return false }
+        // QuickTerminalController captures the frontmost app when it opens
+        // in the background and unconditionally activates it on hide. Make
+        // Ghostty active before opening so Airframe alone owns the handoff.
+        if opening, !(await activate(process, owner: owner)) { return false }
         if await panel.pressQuickTerminal() { return true }
-        if !process.isActive {
-            process.activate()
-            for _ in 0..<12 {
-                if process.isActive { break }
-                do { try await Task.sleep(for: .milliseconds(20)) } catch { return false }
-            }
-        }
-        guard AgentTerminalIdentity(process) == owner, !IsSecureEventInputEnabled(),
+        guard await activate(process, owner: owner), !IsSecureEventInputEnabled(),
               let source = CGEventSource(stateID: .privateState),
               let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_F20), keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_F20), keyDown: false) else { return false }
@@ -116,5 +114,17 @@ actor AgentTerminalPanel {
         down.postToPid(owner.pid)
         up.postToPid(owner.pid)
         return true
+    }
+
+    @MainActor private static func activate(_ process: NSRunningApplication, owner: AgentTerminalIdentity) async -> Bool {
+        guard AgentTerminalIdentity(process) == owner else { return false }
+        if !process.isActive {
+            process.activate()
+            for _ in 0..<12 {
+                if process.isActive { break }
+                do { try await Task.sleep(for: .milliseconds(20)) } catch { return false }
+            }
+        }
+        return process.isActive && AgentTerminalIdentity(process) == owner && !Task.isCancelled
     }
 }

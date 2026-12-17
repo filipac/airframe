@@ -57,6 +57,8 @@ With `'include-running-apps'` enabled, selecting an app without a window asks ma
 
 Install [Ghostty](https://ghostty.org/) and press **⌥ + backtick**. A dedicated Quick Terminal zooms in above the focused display’s tiles. Start a shell task such as Herdr. Press the shortcut again to hide the panel without ending the task. Reopening it brings back the selected shell and scrollback, even across Airframe restarts while Ghostty stays running.
 
+The panel stays above your windows while you use Window Deck. Pick a window on another workspace and hide the panel to keep working in the window you picked.
+
 | In the terminal | Action |
 | --- | --- |
 | **⌘T** or **+** | Start a new shell in its own Ghostty process, up to nine tabs. |
