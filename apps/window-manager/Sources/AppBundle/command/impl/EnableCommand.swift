@@ -29,6 +29,7 @@ struct EnableCommand: Command {
         TrayMenuModel.shared.isEnabled = newState
         if !isUnitTest {
             GroupDrag.shared.cancel()
+            GroupDragInput.configure()
             WindowDeck.shared.dismiss()
             WindowDeck.shared.configure()
             if newState { AgentTerminal.shared.configure() }

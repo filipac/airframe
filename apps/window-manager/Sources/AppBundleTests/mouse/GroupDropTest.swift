@@ -147,14 +147,111 @@ struct GroupDropTest {
         try checkPreview(drop.preview, b)
     }
 
-    @Test func gapsSameGroupAndAnotherDisplayAreNotTargets() async throws {
+    @Test func outsideTheLayoutSameGroupInteriorAndAnotherDisplayAreNotTargets() async throws {
         let (first, second, editor) = try await split()
         let source = try #require(GroupDragOrigin(second))
-        for point in [Point(x: -1500, y: 320), Point(x: 20, y: 1), Point(x: 700, y: 500), Point(x: 1166, y: 300)] {
+        for point in [Point(x: -1500, y: 320), Point(x: 20, y: 1), Point(x: 700, y: 500), Point(x: 1920, y: 300)] {
             #expect(GroupDrop(source, at: point) == nil)
         }
         #expect(first.parent === second.parent && editor.parent === root)
         #expect(root.children.count == 2)
+    }
+
+    @Test(arguments: [0, 1, 2])
+    func detachesIntoAColumnAtEitherEdgeOrTheDivider(index: Int) async throws {
+        let (first, source, editor) = try await split()
+        let origin = try #require(GroupDragOrigin(source))
+        let point = Point(x: [2, 1166, 1919][index], y: 450)
+        let drop = try #require(GroupDrop(origin, at: point))
+        #expect(drop.preview.caption == "New column")
+        #expect(drop.preview.index == index && drop.preview.count == 3)
+        #expect(source.parent === first.parent && root.children.count == 2)
+        #expect(drop.commit())
+        try await workspace.layoutWorkspace()
+        var expected: [TreeNode] = [first, editor]
+        expected.insert(source, at: index)
+        #expect(root.children == expected)
+        #expect(workspace.groupScope?.activeBranch === source)
+        #expect(abs(first.hWeight / editor.hWeight - 1152.0 / 748.0) < 0.0001)
+        try checkPreview(drop.preview, source)
+        #expect(!drop.commit())
+    }
+
+    @Test func canPullAWindowBackOutAfterJoiningTheLastTwoWindows() async throws {
+        let source = TestWindow.new(id: 1, parent: root)
+        let editor = TestWindow.new(id: 2, parent: root)
+        #expect(source.focusWindow())
+        try await workspace.layoutWorkspace()
+        let origin = try #require(GroupDragOrigin(source))
+        let join = try #require(GroupDrop(origin, at: Point(x: 1350, y: 700)))
+        #expect(join.commit())
+        try await workspace.layoutWorkspace()
+        #expect(root.orientation == .v && root.children == [editor, source])
+        let combined = try #require(GroupDragOrigin(source))
+        let detach = try #require(GroupDrop(combined, at: .init(x: 25, y: 660)))
+        #expect(detach.preview.caption == "New column")
+        #expect(detach.commit())
+        try await workspace.layoutWorkspace()
+        #expect(root.orientation == .h && root.children == [source, editor])
+        try checkPreview(detach.preview, source)
+    }
+
+    @Test func detachesFromAnAspectLimitedAccordionWithoutLosingItsOrder() async throws {
+        config.singleWindowAspectRatio = .init(width: 4, height: 3)
+        config.applyAspectToAccordion = .all
+        root.changeOrientation(.v)
+        root.layout = .accordion
+        let first = TestWindow.new(id: 1, parent: root)
+        let source = TestWindow.new(id: 2, parent: root)
+        let last = TestWindow.new(id: 3, parent: root)
+        #expect(source.focusWindow())
+        try await workspace.layoutWorkspace()
+        let origin = try #require(GroupDragOrigin(source))
+        let drop = try #require(GroupDrop(origin, at: Point(x: 1919, y: 500)))
+        #expect(drop.preview.caption == "New column")
+        #expect(drop.commit())
+        try await workspace.layoutWorkspace()
+        #expect(root.orientation == .h && root.children == [origin.split, source])
+        #expect(origin.split.children == [first, last] && origin.split.layout == .accordion)
+        try checkPreview(drop.preview, source)
+    }
+
+    @Test func horizontalGroupsCanSplitIntoNewRowsWithNoGaps() async throws {
+        config.gaps = .zero
+        root.changeOrientation(.v)
+        let group = TilingContainer.newHTiles(parent: root, adaptiveWeight: 540, index: INDEX_BIND_LAST)
+        let first = TestWindow.new(id: 1, parent: group)
+        let source = TestWindow.new(id: 2, parent: group)
+        let last = TestWindow.new(id: 3, parent: root, adaptiveWeight: 540)
+        #expect(source.focusWindow())
+        try await workspace.layoutWorkspace()
+        let origin = try #require(GroupDragOrigin(source))
+        let drop = try #require(GroupDrop(origin, at: Point(x: 390, y: 541)))
+        #expect(drop.preview.caption == "New row" && drop.preview.index == 1)
+        #expect(drop.commit())
+        try await workspace.layoutWorkspace()
+        #expect(root.children == [first, source, last])
+        try checkPreview(drop.preview, source)
+    }
+
+    @Test func insertingPreservesHiddenNativeTabsAndRejectsStaleNeighbors() async throws {
+        let (first, source, editor) = try await split()
+        let hidden = TestWindow.new(id: 4, parent: root)
+        hidden.bind(to: root, adaptiveWeight: 10, index: 1)
+        hidden.lifeStatus = .invisible
+        try await workspace.layoutWorkspace()
+        let origin = try #require(GroupDragOrigin(source))
+        let point = Point(x: 1168, y: 290)
+        let stale = try #require(GroupDrop(origin, at: point))
+        editor.unbindFromParent()
+        let replacement = TestWindow.new(id: 3, parent: root, adaptiveWeight: 748)
+        try await workspace.layoutWorkspace()
+        #expect(!stale.commit())
+        let drop = try #require(GroupDrop(origin, at: point))
+        #expect(drop.commit())
+        try await workspace.layoutWorkspace()
+        #expect(root.children == [first, hidden, source, replacement])
+        try checkPreview(drop.preview, source)
     }
 
     @Test func staleHoverDoesNotBindToAClosedOrReplacedGroup() async throws {

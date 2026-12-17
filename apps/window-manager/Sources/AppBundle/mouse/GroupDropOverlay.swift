@@ -65,7 +65,7 @@ final class GroupDropView: NSView {
         group = preview.group.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
         slot = preview.slot.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
         self.tint = tint
-        caption = preview.layout == .accordion ? "Accordion" : preview.axis == .h ? "Horizontal tiles" : "Vertical tiles"
+        caption = preview.caption
         position = "\(preview.index + 1) of \(preview.count)"
         super.init(frame: CGRect(origin: .zero, size: bounds.size))
         wantsLayer = true

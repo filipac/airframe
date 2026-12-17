@@ -10,6 +10,14 @@ extension Workspace {
         try await layoutWorkspace(projection: projection)
     }
 
+    /// The base tile area before a lone window or accordion is aspect-constrained.
+    /// Detaching a tile from that stack restores the full available width.
+    @MainActor func tilingBounds(_ rect: Rect) -> Rect {
+        // Keep one point of clearance for flush edges on stacked monitors.
+        let height = rect.height - (rect.maxY >= workspaceMonitorInfo.visibleRect.maxY ? 1 : 0)
+        return rect.slice(.v, offset: 0, extent: height)
+    }
+
     @MainActor
     func layoutWorkspace(projection: WorkspaceProjection) async throws {
         let context = LayoutContext(self, zoom: projection.zoom)
@@ -22,12 +30,9 @@ extension Workspace {
             return
         }
         let rect = workspaceMonitorInfo.visibleRectPaddedByOuterGaps
-        // Preserve the one-point clearance for flush edges on stacked monitors.
-        // An existing bottom gap already provides it. A redundant point here made
-        // some AppKit windows stick at the fullscreen height during restoration.
         var point = rect.topLeftCorner
         var width = rect.width
-        let height = rect.height - (rect.maxY >= workspaceMonitorInfo.visibleRect.maxY ? 1 : 0)
+        let height = tilingBounds(rect).height
         var virtual = rect
         if context.zoom == nil, let ratio = config.singleWindowAspectRatio, shouldApplyAspectRatio(to: rootTilingContainer) {
             let constrainedWidth = height * ratio.width / ratio.height

@@ -17,7 +17,7 @@ struct GroupDragOrigin {
               workspace.zoomedGroupScope == nil, workspace.centerFocusedWindow == nil,
               let parent = window.parent as? TilingContainer, window.lifeStatus.isInhabited,
               !window.isHiddenInCorner, !window.isFullscreen, DeskActions.canMoveLayout,
-              let scope = workspace.groupScope, scope.container.layout == .tiles,
+              let scope = workspace.groupScope, scope.container.lifeStatus == .alive,
               scope.branches.count > 1, let index = scope.branchIndex(of: window),
               workspace.rootTilingContainer.mostRecentLiveTilingWindow?.isFullscreen != true else { return nil }
         source = window
@@ -40,6 +40,12 @@ struct GroupDropPreview: Equatable {
     let axis: Orientation
     let index: Int
     let count: Int
+    var createsGroup = false
+
+    var caption: String {
+        if createsGroup { return axis == .h ? "New column" : "New row" }
+        return layout == .accordion ? "Accordion" : axis == .h ? "Horizontal tiles" : "Vertical tiles"
+    }
 }
 
 /// Resolve the *group*, not a swap partner. A preview never detaches a node,
@@ -47,14 +53,26 @@ struct GroupDropPreview: Equatable {
 @MainActor
 struct GroupDrop {
     let origin: GroupDragOrigin
-    let destination: TreeNode
     let preview: GroupDropPreview
     private let location: Point
-    private let receiver: TilingContainer?
-    private let insertionIndex: Int
+    private let action: Action
+
+    private enum Action: Equatable {
+        case join(TreeNode, TilingContainer?, Int)
+        case insert(between: TreeNode?, and: TreeNode?)
+        case separate([TreeNode])
+    }
 
     init?(_ origin: GroupDragOrigin, at point: Point) {
-        guard origin.isCurrent, let scope = origin.workspace.groupScope,
+        guard origin.isCurrent, let scope = origin.workspace.groupScope else { return nil }
+        let gaps = ResolvedGaps(gaps: config.gaps, monitor: origin.workspace.workspaceMonitorInfo)
+        self.origin = origin
+        location = point
+        if let plan = Self.newGroup(origin, scope: scope, at: point, gaps: gaps) {
+            (preview, action) = plan
+            return
+        }
+        guard scope.container.layout == .tiles,
               let target = scope.branches.first(where: { $0 !== origin.branch && $0.lastAppliedLayoutPhysicalRect?.contains(point) == true }),
               let bounds = target.lastAppliedLayoutPhysicalRect,
               let targetWindow = target.mostRecentLiveTilingWindow, !targetWindow.isHiddenInCorner,
@@ -79,36 +97,101 @@ struct GroupDrop {
             } ?? children.count
         }
 
-        let gaps = ResolvedGaps(gaps: config.gaps, monitor: origin.workspace.workspaceMonitorInfo)
         guard let projected = Self.projectedBounds(origin, scope: scope, target: target, bounds: bounds, gaps: gaps) else { return nil }
         let count = children.count + 1
         let frame: Rect
         switch layout {
             case .tiles:
-                let weights = children.map { $0.getWeight(axis) }
-                let total = weights.reduce(0, +)
-                guard total > 0 else { return nil }
-                // WEIGHT_AUTO is the mean of the existing children. Scale the
-                // previous shares proportionally, even for an uneven split.
-                let extent = projected.getDimension(axis) / CGFloat(count)
-                let offset = weights.prefix(slot).reduce(0, +) / total * (projected.getDimension(axis) - extent)
-                frame = projected.tile(axis, index: slot, count: count, offset: offset,
-                                       extent: extent, gap: CGFloat(gaps.inner.get(axis)))
+                guard let tile = Self.insertionTile(in: projected, axis: axis, children: children, at: slot, gaps: gaps) else { return nil }
+                frame = tile
             case .accordion:
                 frame = projected.accordion(axis, index: slot, count: count, active: slot, padding: CGFloat(config.accordionPadding))
         }
         guard frame.width > 0, frame.height > 0 else { return nil }
-        self.origin = origin
-        location = point
-        destination = target
-        receiver = container
         // Hidden native tabs take up a real child index but no visual slot.
-        insertionIndex = slot == children.count ? INDEX_BIND_LAST : (container == nil ? 0 : children[slot].ownIndex(in: .all) ?? INDEX_BIND_LAST)
+        let index = slot == children.count ? INDEX_BIND_LAST : (container == nil ? 0 : children[slot].ownIndex(in: .all) ?? INDEX_BIND_LAST)
+        action = .join(target, container, index)
         preview = GroupDropPreview(
             group: CGRect(origin: bounds.topLeftCorner.asCGPoint, size: bounds.size),
             slot: CGRect(origin: frame.topLeftCorner.asCGPoint, size: frame.size),
             layout: layout, axis: axis, index: slot, count: count
         )
+    }
+
+    /// WEIGHT_AUTO gives a new tile the mean weight. Keep the proportions
+    /// between the existing tiles when making room for the new one.
+    private static func insertionTile(in bounds: Rect, axis: Orientation, children: [TreeNode], at slot: Int,
+                                      gaps: ResolvedGaps) -> Rect? {
+        let weights = children.map { $0.getWeight(axis) }
+        let total = weights.reduce(0, +)
+        guard total > 0 else { return nil }
+        let count = weights.count + 1
+        let extent = bounds.getDimension(axis) / CGFloat(count)
+        let offset = weights.prefix(slot).reduce(0, +) / total * (bounds.getDimension(axis) - extent)
+        return bounds.tile(axis, index: slot, count: count, offset: offset, extent: extent, gap: CGFloat(gaps.inner.get(axis)))
+    }
+
+    private static func newGroup(_ origin: GroupDragOrigin, scope: GroupScope, at point: Point,
+                                 gaps: ResolvedGaps) -> (GroupDropPreview, Action)? {
+        let split = scope.container
+        guard let bounds = split.lastAppliedLayoutPhysicalRect,
+              origin.workspace.workspaceMonitorInfo.visibleRect.contains(point) else { return nil }
+        let groups = scope.branches
+        let frame: Rect
+        let index: Int
+        let count: Int
+        let axis: Orientation
+        let action: Action
+
+        if split.layout == .tiles, origin.branch is TilingContainer,
+           origin.branch.allInhabitedLeafWindowsRecursive.count > 1 {
+            // Reserve a narrow strip at the two ends of the split and on
+            // either side of every divider, including a zero-width gap.
+            axis = split.orientation
+            guard let slot = insertionSlot(at: point, axis: axis, bounds: bounds, groups: groups),
+                  let tile = insertionTile(in: bounds, axis: axis, children: groups, at: slot, gaps: gaps) else { return nil }
+            frame = tile
+            index = slot
+            count = groups.count + 1
+            action = .insert(between: slot > 0 ? groups[slot - 1] : nil, and: slot < groups.count ? groups[slot] : nil)
+        } else {
+            // A join can leave one full-width stack. Its outer split was
+            // normalized away, so recreate a horizontal one on a side drop.
+            guard (split.layout == .accordion || split.orientation == .v), groups.allSatisfy({ $0 is Window }),
+                  let slot = insertionSlot(at: point, axis: .h, bounds: bounds, groups: [split]) else { return nil }
+            let full = origin.workspace.tilingBounds(origin.workspace.workspaceMonitorInfo.visibleRectPaddedByOuterGaps)
+            let extent = full.width / 2
+            frame = full.tile(.h, index: slot, count: 2, offset: slot == 0 ? 0 : extent,
+                              extent: extent, gap: CGFloat(gaps.inner.horizontal))
+            axis = .h
+            index = slot
+            count = 2
+            action = .separate(groups)
+        }
+        guard frame.width > 0, frame.height > 0 else { return nil }
+        let slot = CGRect(origin: frame.topLeftCorner.asCGPoint, size: frame.size)
+        return (GroupDropPreview(group: slot, slot: slot, layout: .tiles, axis: axis,
+                                 index: index, count: count, createsGroup: true), action)
+    }
+
+    private static func insertionSlot(at point: Point, axis: Orientation, bounds: Rect, groups: [TreeNode]) -> Int? {
+        let cross = point.getProjection(axis.opposite)
+        let start = bounds.topLeftCorner.getProjection(axis.opposite)
+        guard cross >= start, cross < start + bounds.getDimension(axis.opposite) else { return nil }
+        let position = point.getProjection(axis)
+        let span = bounds.getDimension(axis)
+        let edge = min(44, max(18, span * 0.02), span / CGFloat(groups.count) / 5)
+        let leading = bounds.topLeftCorner.getProjection(axis)
+        if position <= leading + edge { return 0 }
+        if position >= leading + span - edge { return groups.count }
+        for i in 1..<groups.count {
+            guard let left = groups[i - 1].lastAppliedLayoutPhysicalRect,
+                  let right = groups[i].lastAppliedLayoutPhysicalRect else { continue }
+            let inset = min(18, edge, left.getDimension(axis) / 5, right.getDimension(axis) / 5)
+            if position >= left.bottomRightCorner.getProjection(axis) - inset,
+               position <= right.topLeftCorner.getProjection(axis) + inset { return i }
+        }
+        return nil
     }
 
     private static func projectedBounds(_ origin: GroupDragOrigin, scope: GroupScope, target: TreeNode,
@@ -137,19 +220,29 @@ struct GroupDrop {
 
     @discardableResult
     func commit() -> Bool {
-        guard let current = GroupDrop(origin, at: location), current.destination === destination,
-              current.preview == preview, current.insertionIndex == insertionIndex else { return false }
+        guard let current = GroupDrop(origin, at: location), current.action == action, current.preview == preview else { return false }
         resetClosedWindowsCache()
-        let group: TilingContainer
-        if let receiver {
-            group = receiver
-        } else {
-            let binding = destination.unbindFromParent()
-            group = TilingContainer(parent: binding.parent, adaptiveWeight: binding.adaptiveWeight,
-                                    preview.axis, .tiles, index: binding.index)
-            destination.bind(to: group, adaptiveWeight: WEIGHT_AUTO, index: 0)
+        switch action {
+            case .join(let destination, let receiver, let insertionIndex):
+                let group: TilingContainer
+                if let receiver {
+                    group = receiver
+                } else {
+                    let binding = destination.unbindFromParent()
+                    group = TilingContainer(parent: binding.parent, adaptiveWeight: binding.adaptiveWeight,
+                                            preview.axis, .tiles, index: binding.index)
+                    destination.bind(to: group, adaptiveWeight: WEIGHT_AUTO, index: 0)
+                }
+                origin.source.bind(to: group, adaptiveWeight: WEIGHT_AUTO, index: insertionIndex)
+            case .insert(_, let next):
+                let index = next?.ownIndex(in: .all) ?? INDEX_BIND_LAST
+                origin.source.bind(to: origin.split, adaptiveWeight: WEIGHT_AUTO, index: index)
+            case .separate:
+                let old = origin.split.unbindFromParent()
+                let columns = TilingContainer.newHTiles(parent: old.parent, adaptiveWeight: old.adaptiveWeight, index: old.index)
+                origin.split.bind(to: columns, adaptiveWeight: 1, index: 0)
+                origin.source.bind(to: columns, adaptiveWeight: 1, index: preview.index)
         }
-        origin.source.bind(to: group, adaptiveWeight: WEIGHT_AUTO, index: insertionIndex)
         origin.workspace.scaleWeightsOnNextLayout = true
         origin.workspace.normalizeContainers()
         origin.source.markAsMostRecentChild()

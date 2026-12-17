@@ -65,6 +65,7 @@ struct ReloadConfigResult {
         if !automatic || previous.desks != config.desks { DeskActions.configure() }
         if !isUnitTest {
             GroupDrag.shared.cancel()
+            GroupDragInput.configure()
             if !automatic || previous.agentTerminal != config.agentTerminal || previous.autoReloadConfig != config.autoReloadConfig {
                 AgentTerminal.shared.configure()
             }

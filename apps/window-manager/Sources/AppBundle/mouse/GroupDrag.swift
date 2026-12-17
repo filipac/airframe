@@ -2,8 +2,8 @@ import AppKit
 import Carbon
 import Common
 
-/// Option also copies files, selects text and resizes from the center. Only
-/// take ownership once the *window itself* has translated without resizing.
+/// Title-bar tracking requires a real window translation. For a captured
+/// press Airframe controls the translation after the same threshold.
 struct GroupDragMotion {
     let start: CGPoint
     let frame: CGRect
@@ -18,6 +18,21 @@ struct GroupDragMotion {
 
     func moved(_ point: CGPoint) -> Bool {
         hypot(point.x - start.x, point.y - start.y) >= 4
+    }
+
+    func canCapture() -> Bool { frame.insetBy(dx: 7, dy: 7).contains(start) }
+
+    enum Capture: Equatable {
+        case click, move(CGPoint), discard
+    }
+
+    /// Use the original grab offset even when the pointer leaves the window.
+    /// Once the threshold has been crossed, returning to the start is not a click.
+    mutating func capture(at point: CGPoint, flags: NSEvent.ModifierFlags) -> Capture {
+        guard !cancelled, Self.matches(flags) else { cancel(); return .discard }
+        guard dragging || moved(point) else { return .click }
+        dragging = true
+        return .move(CGPoint(x: frame.minX + point.x - start.x, y: frame.minY + point.y - start.y))
     }
 
     mutating func observe(_ bounds: CGRect, pointer: CGPoint) -> Bool {
@@ -69,17 +84,25 @@ final class GroupDrag {
         let window: MacWindow
         let native: CGWindowID
         var motion: GroupDragMotion
+        let press: CGEvent?
+        var latest: (pointer: CGPoint, origin: CGPoint)?
+        var rendered: CGPoint?
 
-        @MainActor init(_ origin: GroupDragOrigin, window: MacWindow, native: CGWindowID, motion: GroupDragMotion) {
+        @MainActor init(_ origin: GroupDragOrigin, window: MacWindow, native: CGWindowID,
+                        motion: GroupDragMotion, press: CGEvent?) {
+            self.press = press
             self.target = GroupDragTarget(origin)
             self.window = window
             self.native = native
             self.motion = motion
         }
 
+        @MainActor var valid: Bool {
+            MacWindow.allWindowsMap[window.windowId] === window && window.macApp.nativeWindowId(of: window.windowId) == native
+        }
+
         @MainActor var bounds: CGRect? {
-            guard MacWindow.allWindowsMap[window.windowId] === window,
-                  window.macApp.nativeWindowId(of: window.windowId) == native else { return nil }
+            guard valid else { return nil }
             return GroupDrag.bounds(native, owner: window.app.pid)
         }
     }
@@ -97,32 +120,69 @@ final class GroupDrag {
         return CGRect(dictionaryRepresentation: value as CFDictionary)
     }
 
+    var hasPendingPress: Bool { session?.press != nil }
+
+    func capture(_ type: CGEventType, _ event: CGEvent) -> GroupDragInput.Delivery {
+        let flags = NSEvent.ModifierFlags(rawValue: UInt(event.flags.rawValue))
+        if type == .leftMouseDown {
+            if let stale = session, stale.press != nil { abandon(stale) }
+            guard config.optionDragAnywhere, GroupDragMotion.matches(flags), !IsSecureEventInputEnabled(),
+                  let press = event.copy(), let drag = makeSession(event, press: press) else { return .forward }
+            begin(drag)
+            return .consume
+        }
+        guard let drag = session, let press = drag.press else { return .forward }
+        let pointer = event.location
+        let decision = drag.motion.capture(at: pointer, flags: flags)
+        if case .move(let origin) = decision { drag.latest = (pointer, origin) }
+        guard type == .leftMouseUp else { return .consume }
+        if !drag.motion.dragging {
+            stop(drag)
+            guard decision == .click, drag.valid, drag.target.origin.isCurrent, !IsSecureEventInputEnabled(),
+                  GroupDragInput.receiver(event) == drag.native else { return .consume }
+            return .click(press)
+        }
+        // Never synthesize a click on a real drag, even if it ended before
+        // the first frame tick or the destination was rejected.
+        complete(drag, at: pointer.asMyPoint, flags: flags, frame: drag.bounds)
+        return .consume
+    }
+
+    /// The original title-bar path also works if a tap couldn't be installed.
     func mouseDown(_ event: NSEvent) {
-        if let session { stop(session) }
-        guard config.optionDragGroups, GroupDragMotion.matches(event.modifierFlags),
-              TrayMenuModel.shared.isEnabled, !WindowDeck.shared.isVisible,
-              currentlyManipulatedWithMouseWindowId == nil, !DeskActions.restoringNativeSpace,
-              let cg = event.cgEvent else { return }
+        guard !hasPendingPress else { return }
+        if let stale = session { abandon(stale) }
+        guard GroupDragMotion.matches(event.modifierFlags), let cg = event.cgEvent,
+              let drag = makeSession(cg, press: nil) else { return }
+        begin(drag)
+    }
+
+    private func makeSession(_ cg: CGEvent, press: CGEvent?) -> Session? {
+        guard config.optionDragGroups, TrayMenuModel.shared.isEnabled, DesktopState.shared.ready,
+              !WindowDeck.shared.isVisible, !DeskActions.restoringNativeSpace, DeskActions.canMoveLayout,
+              currentlyManipulatedWithMouseWindowId == nil else { return nil }
         let point = cg.location.asMyPoint
         let workspace = point.monitorApproximation.visibleWorkspace
-        let id = cg.getIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent)
         let hit: Window?
-        if id > 0 {
-            // A floating panel or another app may cover a tile. Never arm
-            // the tile underneath a known, different native window.
-            guard let native = UInt32(exactly: id) else { return }
-            hit = workspace.rootTilingContainer.allInhabitedLeafWindowsRecursive.first { node in
+        if let native = GroupDragInput.receiver(cg) {
+            hit = workspace.allInhabitedLeafWindowsRecursive.first { node in
                 guard let mac = node as? MacWindow else { return false }
                 return mac.macApp.nativeWindowId(of: mac.windowId) == native
             }
         } else {
+            guard press == nil else { return nil }
             hit = point.findWindowRecursively(in: workspace.rootTilingContainer, virtual: false, fullscreenCoversAll: true)
         }
         guard let window = hit as? MacWindow, window.macApp.transitionTarget(window.windowId) == nil,
               let origin = GroupDragOrigin(window),
               let native = window.macApp.nativeWindowId(of: window.windowId), DeskActions.canPosition(window),
-              let frame = Self.bounds(native, owner: window.app.pid), frame.contains(cg.location) else { return }
-        let drag = Session(origin, window: window, native: native, motion: .init(start: cg.location, frame: frame))
+              let frame = Self.bounds(native, owner: window.app.pid), frame.contains(cg.location) else { return nil }
+        let motion = GroupDragMotion(start: cg.location, frame: frame)
+        guard press == nil || motion.canCapture() else { return nil }
+        return Session(origin, window: window, native: native, motion: motion, press: press)
+    }
+
+    private func begin(_ drag: Session) {
         session = drag
         keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] key in
             if (key.type == .keyDown && key.keyCode == kVK_Escape) ||
@@ -134,21 +194,19 @@ final class GroupDrag {
         // process tracks a title bar. Sample only during this Option press.
         tracker = Task { @MainActor [weak self] in
             while !Task.isCancelled, let self, self.session === drag {
-                if !isLeftMouseButtonDown {
+                if !isLeftMouseButtonDown && !(drag.press != nil && CGEventSource.buttonState(.hidSystemState, button: .left)) {
                     // A global mouse-up is normally delivered on the next run
                     // loop turn. If lost (lock, Mission Control), never commit.
                     try? await Task.sleep(for: .milliseconds(90))
-                    if self.session === drag {
-                        self.stop(drag)
-                        scheduleCancellableCompleteRefreshSession(.resetManipulatedWithMouse)
-                    }
+                    if self.session === drag { self.abandon(drag) }
                     break
                 }
                 if !drag.motion.cancelled, !GroupDragMotion.matches(NSEvent.modifierFlags) { self.cancel() }
-                self.track(drag, at: mouseLocation)
+                if drag.press != nil { self.render(drag) }
+                else { self.track(drag, at: mouseLocation) }
                 // Title-bar tracking needs immediate feedback. An Option-click
                 // inside a document can wait for the next pair of frames.
-                try? await Task.sleep(for: .milliseconds(drag.motion.dragging ? 16 : 32))
+                try? await Task.sleep(for: .milliseconds(drag.press != nil || drag.motion.dragging ? 16 : 32))
             }
         }
     }
@@ -160,6 +218,22 @@ final class GroupDrag {
     func cancel() {
         session?.motion.cancel()
         overlay.dismiss()
+    }
+
+    /// Coalesce high-rate pointer events to at most one AX request per tick.
+    /// All UI construction and movement happens outside the event tap.
+    private func render(_ drag: Session) {
+        guard !drag.motion.cancelled, let latest = drag.latest, drag.rendered != latest.origin else { return }
+        guard config.optionDragAnywhere, drag.valid, drag.target.origin.isCurrent, DeskActions.canPosition(drag.window),
+              !WindowDeck.shared.isVisible, !IsSecureEventInputEnabled() else { cancel(); return }
+        if drag.rendered == nil {
+            drag.window.macApp.cancelFrame(drag.window.windowId)
+            currentlyManipulatedWithMouseWindowId = drag.window.windowId
+            drag.window.nativeFocus()
+        }
+        drag.rendered = latest.origin
+        drag.window.setAxFrame(latest.origin.asMyPoint, nil)
+        track(drag, at: latest.pointer.asMyPoint)
     }
 
     private func track(_ drag: Session, at point: Point) {
@@ -186,16 +260,22 @@ final class GroupDrag {
     /// drags follow the same mouse-up / focus path as before.
     func mouseUp(_ event: NSEvent) -> Bool {
         guard let drag = session else { return false }
+        guard drag.press == nil else { return true }
         let point = event.cgEvent?.location.asMyPoint ?? mouseLocation
         let frame = drag.bounds
         if let frame { _ = drag.motion.observe(frame, pointer: point.asCGPoint) }
+        guard drag.motion.dragging else { stop(drag); return false }
+        complete(drag, at: point, flags: event.modifierFlags, frame: frame)
+        return true
+    }
+
+    private func complete(_ drag: Session, at point: Point, flags: NSEvent.ModifierFlags, frame: CGRect?) {
         stop(drag)
-        guard drag.motion.dragging else { return false }
-        guard let token: RunSessionGuard = .isServerEnabled else { return true }
-        let drop = drag.target.release(at: point, motion: drag.motion, flags: event.modifierFlags)
+        guard let token: RunSessionGuard = .isServerEnabled else { return }
+        let drop = drag.target.release(at: point, motion: drag.motion, flags: flags)
         invalidateLayout()
         if let frame, drag.target.origin.isCurrent {
-            // Animate from where the user released the title bar, including
+            // Animate from where the user released the window, including
             // snap-back on cancellation. Never animate from a stale tile.
             drag.window.macApp.cancelFrame(drag.window.windowId)
             drag.window.lastAppliedLayoutPhysicalRect = Rect(topLeftX: frame.minX, topLeftY: frame.minY,
@@ -204,17 +284,24 @@ final class GroupDrag {
         Task.startUnstructured { @MainActor in
             try await runLightSession(.groupDragEnded(drag.window.windowId), token) {
                 guard let drop, frame != nil, self.session == nil, config.optionDragGroups,
-                      TrayMenuModel.shared.isEnabled, DeskActions.canPosition(drag.window),
-                      MacWindow.allWindowsMap[drag.window.windowId] === drag.window,
-                      drag.window.macApp.nativeWindowId(of: drag.window.windowId) == drag.native else { return }
+                      drag.press == nil || config.optionDragAnywhere, drag.valid,
+                      TrayMenuModel.shared.isEnabled, DeskActions.canPosition(drag.window) else { return }
                 drop.commit()
             }
         }
-        return true
+    }
+
+    private func abandon(_ drag: Session) {
+        stop(drag)
+        if drag.motion.dragging {
+            drag.window.macApp.cancelFrame(drag.window.windowId)
+            scheduleCancellableCompleteRefreshSession(.resetManipulatedWithMouse)
+        }
     }
 
     private func stop(_ drag: Session) {
         session = nil
+        if drag.press != nil { GroupDragInput.finishedPress() }
         tracker?.cancel()
         tracker = nil
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
