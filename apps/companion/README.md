@@ -1,10 +1,110 @@
-# aerospace-companion
+# Airframe and AeroSpace Companion
 
-A full-screen, semi-transparent control overlay for [AeroSpace](https://github.com/nikitabobko/AeroSpace).
-It shows every workspace and window per monitor, and puts every AeroSpace command one key or one click away.
+Use one overlay with [Airframe](../../README.md) or [AeroSpace](https://github.com/nikitabobko/AeroSpace).
+The nonactivating panel leaves your working window focused. The executable, bundle ID, pins, scenes,
+widgets, browser shortcuts and `~/.config/aerospace-companion/config.json` stay in their original locations.
 
-The overlay is a non-activating panel: the window you were working in stays focused in AeroSpace,
-so commands act on it and you can watch it move behind the overlay.
+## Build and check
+
+Run these commands from `apps/companion` in the monorepo. The local Swift package in
+`../../packages/AirframeProtocol` is linked into the executable. Airframe need not be installed.
+
+```sh
+swift test
+swift build -c release
+.build/release/aerospace-companion manager
+```
+
+The `manager` command reads the current owner and counts without starting a daemon or printing titles.
+Tests use simulated manager sessions. To render the workspace and conflict screens offscreen using
+fictional windows, run `AIRFRAME_RENDER_FIXTURE="$PWD/.build" swift test` after the initial build.
+The previews are `.build/groups.png` and `.build/conflict.png`.
+
+## Airframe’s bundled copy
+
+When Airframe includes *AirframeCompanion.app* inside its *Contents/Helpers* directory, its
+shortcuts use a dedicated daemon. The regular companion can keep running. Both read your original
+preferences and configuration. Launching the bundled copy can prompt for its own macOS permissions.
+The read-only `identity` command prints the control endpoint that a given executable would use.
+
+| Companion | Control endpoint |
+| --- | --- |
+| Standalone | `dev.aerospace-companion.control` |
+| Bundled in Airframe | `dev.pacurar.airframe.companion.control` |
+
+The bundled copy starts its own exact app path and removes the Airframe compatibility directory
+from the environment passed to child processes. Your shell’s global PATH stays unchanged.
+
+## Manager selection
+
+The header names the active manager. The daemon checks ownership when the overlay opens, on app
+launch or termination, after waking, when a subscription disconnects and before each command.
+Airframe in observer mode leaves AeroSpace in charge. A conflict, timeout or disconnected desktop
+pauses window commands. Retry with `⌘R` or wait for reconnection. Browser mode stays available.
+
+Airframe supplies one revisioned snapshot and publishes state changes. AeroSpace uses its existing
+socket commands and focus stream. While AeroSpace loads titles, a warm preview from the same
+verified process is read-only. Switching managers clears transient selections, drag targets,
+recent focus, previews and undo history. A failed batch stops at the first uncertain command.
+
+## Airframe desks
+
+![Airframe desk selector and zoomed groups shown with sample windows](../../docs/companion.png)
+
+When Airframe has desks enabled, the **Desks** row shows the active desk and all
+configured names in order. Click **Home**, **Work** or another name to switch all
+displays. Use `⌃[` and `⌃]` to cycle while the overlay is open. Your own shortcut
+bindings take precedence. Switching keeps the overlay open so you can pick a window
+on the new desk. Selections and undo history stay confined to the desk they came from.
+
+The row reads the same desk list as `airframe desk list --json` from the current
+snapshot. A click asks that Airframe instance to `desk select` the chosen name.
+For desks linked to Mission Control, the link icon identifies the display. If a
+native swipe is required, the footer shows Airframe’s instructions. A paused
+desktop disables switching until you return to a linked desktop.
+
+The row disappears on AeroSpace, offline, or when Airframe doesn’t offer desks.
+
+## Move a workspace layout
+
+Right-click a workspace’s heading and choose **Move layout to…**. Pick an empty
+workspace on the current desk. Destinations on another display include the display
+name. The source is the workspace you clicked, even if a different display has focus.
+
+Airframe moves the split tree, its proportions, floating windows and zoom state
+in one operation. The companion uses the same command as
+`airframe move-workspace --workspace C -- Notes` and checks the snapshot revision
+before applying it. If the menu is out of date, reopen it to see current destinations.
+
+Press `U` to move the layout back. Undo checks that the same windows still occupy
+the destination and the original workspace is empty. The menu is hidden on AeroSpace,
+on older managers, during a suspended desktop transition, or when there is no
+eligible destination.
+
+## Group Zoom
+
+When Airframe advertises group controls, a workspace with siblings shows their relative sizes
+and orientation. Click a group to expand it or click the expanded group to restore the split.
+The small bars denote a nested stack or tile layout. A dashed rectangle marks windows outside
+the expanded group. Selecting a window still focuses it. You can also right-click a window and
+choose **Zoom this group**.
+
+| While the overlay is open | Action |
+| --- | --- |
+| `Z` | Toggle Group Zoom on the current group |
+| `⌘[` or `⌘]` | Focus the previous or next group while preserving zoom |
+| `U` | Undo the last reversible change, including zoom |
+
+Custom bindings take precedence. Existing `[`, `]` and backslash workspace actions are unchanged.
+
+## Scenes
+
+Scenes record window-to-workspace assignments. They do not capture nested split ratios.
+`⇧Y` saves a scene and `Y` restores one. A scene can also be restored with
+`aerospace-companion scene "My layout"`. Within the originating session, logical IDs identify
+windows. Across sessions, the companion matches app and title first, then unique remaining apps.
+It skips and reports unmatched or ambiguous entries. Old scenes remain readable.
+The scene command returns 0 on success, 1 for an error and 2 when it skipped entries.
 
 ## Install
 
@@ -12,10 +112,10 @@ so commands act on it and you can watch it move behind the overlay.
 make install          # builds ~/Applications/AeroSpaceCompanion.app and links ~/.local/bin/aerospace-companion
 ```
 
-Add to `~/.aerospace.toml` (pick any free shortcut), then `aerospace reload-config`:
+Keep your existing shortcuts. For a new setup, add these bindings to the active manager’s TOML file and reload its config.
 
 ```toml
-# optional: start the background process with AeroSpace so the first open is instant
+# Optional warm-up at login
 after-startup-command = ['exec-and-forget ~/.local/bin/aerospace-companion start']
 
 [mode.main.binding]
@@ -38,10 +138,9 @@ With no identity it falls back to ad-hoc signing and macOS will ask again after 
 ## Native macOS tabs
 
 AeroSpace tracks every native tab it has seen (Finder, Fork, Terminal, Ghostty…) as a separate window
-([issue #68](https://github.com/nikitabobko/AeroSpace/issues/68)). The overlay hides those background tabs:
-a tracked window the window server is not drawing, and that AeroSpace does not mark as minimized, hidden
-or native fullscreen, is dropped. A window parked on another native macOS Space looks the same and is
-hidden too. Set `"hideBackgroundTabs": false` in `config.json` to list everything.
+([issue #68](https://github.com/nikitabobko/AeroSpace/issues/68)). The companion hides windows missing from the WindowServer’s on-screen list unless AeroSpace marks
+them as minimized, hidden or native fullscreen. A window parked on another native macOS Space looks the same and is
+hidden too. Set `"hideBackgroundTabs": false` in `config.json` to list everything. Airframe explicitly marks zoomed-out siblings and keeps them selectable without this heuristic.
 
 ## Opening position
 
@@ -65,6 +164,7 @@ Every key is printed next to its command in the overlay. The essentials:
 | `⇧` / `⌥` / `⌃` + direction | focus / swap / join with |
 | `⌘` / `⇧⌘` / `⌃⌥` + direction | window to monitor / workspace to monitor / focus monitor |
 | `1`–`9` | go to the pinned workspace of that rank |
+| `⌃[` / `⌃]` | switch to the previous or next Airframe desk |
 | `w` + name | go to workspace (closes the overlay) |
 | `m` / `⇧m` + name | send window to workspace / send and follow |
 | `s` + name | summon workspace to this monitor |
@@ -77,7 +177,7 @@ Every key is printed next to its command in the overlay. The essentials:
 | `y` + name / `⇧y` | restore a scene / save the current arrangement as a scene |
 | `d` | tidy: send every window to its `on-window-detected` workspace |
 | `u` | undo the last move, send, swap, resize, scene or tidy |
-| `:` | run any `aerospace` command |
+| `:` | run a command on the active manager |
 | in any typed input | `⌘A` select all, `⌘V` paste, `⌥⌫` delete word, `⌘⌫` clear |
 | `esc` or `⏎` | close (`esc` first clears a selection) |
 
@@ -88,9 +188,15 @@ layout toggles, moves, swaps and resizes. Closing a window and `join-with` canno
 
 ## Browser tabs
 
-`⇧B` (or the button at the top right) switches the overlay to browser mode: every tab of every running
-Safari, Helium, Chrome, Brave, Edge, Vivaldi, Arc or Chromium window. Type to filter by title or URL,
-move with the arrows, `⏎` switches to the tab, `⌘W` closes it, `esc` returns to workspaces.
+![Sample Ardia and Helium tabs filtered by browser](../../docs/browser-tabs.png)
+
+Press `⇧B` or click **Browser tabs** to search running Ardia, Helium, Safari,
+Chrome, Brave, Edge, Vivaldi, Arc and Chromium windows. Each card identifies its
+browser, including cards in **Recently used**. Choose **Ardia**, **Helium** or
+**All browsers** above the grid, or type a browser name, page title or URL.
+Move with the arrow keys, press `⏎` to open a tab or `⌘W` to close it. Use `⌘R`
+to refresh. Each press of `esc` clears the search, clears the browser filter,
+then returns to workspaces.
 The overlay opens in workspace mode unless you use the dedicated command, `aerospace-companion browser`,
 which opens straight into browser mode (and closes it when pressed again). Bind it separately:
 
@@ -102,10 +208,28 @@ alt-shift-enter = 'exec-and-forget ~/.local/bin/aerospace-companion browser'
   observes it: it notes which tab is active in the front browser window, and when a window's active tab
   changes, on every overlay open and every 30 seconds while a browser is the front app. Tabs it has not seen in use yet
   follow in the browser's own order.
-- Needs the **Automation** permission per browser; macOS asks the first time that browser is read.
+- macOS asks for **Automation** permission separately for each browser the first time it is read.
+- Tab actions use the running browser’s bundle identifier and window. With stable tab IDs,
+  the companion follows a reordered tab and rejects actions on a tab that has closed.
+  Ardia uses its own tab focus command to raise the correct window.
 - Browsers only draw the active tab of each window, so a tab has a preview only if it was the active tab
   at some point while the overlay was open. Previews are kept in memory only. Other tabs show the site name.
-- Add other Chromium or WebKit browsers in `config.json`: `"browsers": { "com.example.browser": "chromium" }`.
+  Recent use and previews are tracked separately for the same URL in different browsers.
+
+Ardia (`com.ardia.browser`) and Helium (`net.imput.helium`) work by default. Local builds
+with different IDs are also recognized by the installed app names Ardia and Helium.
+For another build, add its bundle ID or app name to `config.json`. Use `ardia` for
+Ardia’s scripting commands, `chromium` or `safari` for compatible browsers, and `off`
+to skip a browser. Bundle IDs take precedence over names.
+
+```json
+{
+  "browsers": {
+    "com.example.ardia-beta": "ardia",
+    "Helium Nightly": "chromium"
+  }
+}
+```
 
 ## Lemon widget
 
@@ -151,7 +275,14 @@ requested at startup. It is optional; without it badges are simply not shown.
 - `apps`: `name` is the app name as AeroSpace shows it. `space` + `key` focuses its most recently used
   window, or launches it. Optional `bundleId` and `args` (passed on launch).
 - `commands`: either `shell` (run with bash; closes the overlay unless `"close": false`) or `aerospace`.
+  The existing `aerospace` field routes to the active manager. Shell commands still run verbatim.
   `key` accepts forms like `i`, `shift-i`, `cmd-k`, and overrides a built-in key if they collide.
+
+## Tidy windows
+
+The `D` shortcut reads the active manager’s config path. AeroSpace TOML and Airframe JSON5
+both support assignments by `app-id` or `app-name-regex-substring`. Tidy ignores rules with
+unrecognized conditions. It sends workspace moves directly and never runs scripts from a rule.
 
 ## Mouse
 
