@@ -380,4 +380,44 @@ struct ScrollingGeometryTests {
             }
         }
     }
+
+    @Test func exactFitIncludesDividersAndNeverSkipsAnOversizeNeighbor() {
+        let bounds = Rect(topLeftX: -980, topLeftY: 7, width: 980, height: 900)
+        func range(_ values: [Double], first: Int, focus: Int) -> Range<Int> {
+            ScrollingGeometry(bounds: bounds, gap: 20, fractions: values, first: first, focus: focus).range
+        }
+        // Widths are 230, 730, 780 and 180. Only the left neighbor fits.
+        #expect(range([0.25, 0.751, 0.8, 0.2], first: 1, focus: 1) == 1..<2)
+        #expect(range([0.25, 0.75, 0.8, 0.2], first: 1, focus: 1) == 0..<2)
+        #expect(range([0.3, 0.5, 0.2], first: 0, focus: 1) == 0..<3)
+        #expect(range([0.301, 0.5, 0.2], first: 0, focus: 1) == 0..<2)
+        #expect(range([0.6, 0.6, 0.2], first: 0, focus: 0) == 0..<1)
+    }
+
+    @Test func centeredLayoutKeepsWholeThirdsAndClipsOnlyTheClosestNeighborsInsideThisDisplay() throws {
+        let bounds = Rect(topLeftX: -1900, topLeftY: -140, width: 1900, height: 980)
+        let thirds = ScrollingGeometry(bounds: bounds, gap: 8, fractions: Array(repeating: 1 / 3, count: 5),
+                                       first: 0, focus: 2, maximum: 3, centered: true)
+        #expect(thirds.range == 1..<4 && thirds.edges.isEmpty)
+        #expect(thirds.frame(at: 2)?.minX == -1264 && thirds.frame(at: 3)?.maxX == 0)
+        for gap in [0.0, 7, 16] {
+            let fractions = [0.2, 0.6, 0.3, 0.7, 0.5]
+            for i in fractions.indices {
+                for capacity in 1...5 {
+                    let view = ScrollingGeometry(bounds: bounds, gap: gap, fractions: fractions, first: 0,
+                                                 focus: i, maximum: capacity, centered: true)
+                    let selected = try #require(view.frame(at: i))
+                    #expect(abs(selected.minX + selected.width / 2 + 950) < 0.001)
+                    #expect(view.range.count <= capacity)
+                    for edge in view.edges {
+                        #expect(!view.range.contains(edge.index))
+                        #expect(edge.index == (edge.isLeft ? view.range.lowerBound - 1 : view.range.upperBound))
+                        #expect(edge.frame.width < edge.fullWidth)
+                        #expect(edge.frame.minX >= bounds.minX && edge.frame.maxX <= bounds.maxX + 0.0001)
+                        #expect(edge.frame.minY == bounds.minY && edge.frame.maxY == bounds.maxY)
+                    }
+                }
+            }
+        }
+    }
 }

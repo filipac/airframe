@@ -141,12 +141,33 @@ final class ScrollingIndicatorInput {
 final class ScrollingIndicator {
     private let input = ScrollingIndicatorInput()
     private var panel: ScrollingIndicatorPanel?
+    private var previews: [Int: ScrollingEdgePreview] = [:]
 
-    func update(_ state: ScrollingIndicatorState, in visible: CGRect,
+    func update(_ state: ScrollingIndicatorState, in visible: CGRect, viewport: ScrollingViewport, workspace: Workspace,
                 action: @escaping @MainActor (ScrollingIndicatorAction) -> Void) {
         guard !isUnitTest, !serverArgs.isReadOnly, let layout = ScrollingIndicatorLayout(state, in: visible) else {
             hide()
             return
+        }
+        var keeping = Set<Int>()
+        if !DeskActions.restoringNativeSpace {
+            for edge in viewport.geometry.edges {
+                guard let window = viewport.destination(.select(edge.index)) as? MacWindow,
+                      window.isHiddenInCorner, DeskActions.canRestore(window) else { continue }
+                let rect = edge.frame.alignedForAccessibility.appKitFrame(primaryHeight: mainMonitorInfo.height)
+                let clipped = rect.intersection(visible)
+                guard clipped.width >= 44, clipped.height >= 44 else { continue }
+                keeping.insert(edge.index)
+                let preview = previews[edge.index] ?? ScrollingEdgePreview()
+                previews[edge.index] = preview
+                let count = viewport.columns[edge.index].allInhabitedLeafWindowsRecursive.count
+                preview.update(edge, in: workspace, window: window, frame: clipped, count: count) {
+                    action(.select(edge.index))
+                }
+            }
+        }
+        for index in previews.keys where !keeping.contains(index) {
+            previews.removeValue(forKey: index)?.hidePreview()
         }
         let changed = input.update(layout, action: action)
         let panel = panel ?? ScrollingIndicatorPanel(input: input)
@@ -159,6 +180,8 @@ final class ScrollingIndicator {
     }
 
     func hide() {
+        for preview in previews.values { preview.hidePreview() }
+        previews.removeAll()
         input.hide()
         if let panel, panel.isVisible { panel.orderOut(nil) }
     }

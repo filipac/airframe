@@ -1,0 +1,37 @@
+= aerospace-column(1)
+include::util/man-attributes.adoc[]
+:manname: aerospace-column
+// tag::purpose[]
+:manpurpose: Center or resize the focused scrolling column
+// end::purpose[]
+
+== Synopsis
+[verse]
+// tag::synopsis[]
+aerospace column [-h|--help] (center|full-width|cycle-width|reset-width) [--window-id <window-id>]
+
+// end::synopsis[]
+
+== Description
+
+// tag::body[]
+{manpurpose}
+
+A column can contain a vertical stack or an accordion. These actions keep the stack together.
+They apply only to a focused tile in a scrolling workspace. Leave zoom and full screen first.
+
+include::./util/conditional-options-header.adoc[]
+
+-h, --help:: Print help
+--window-id <window-id>:: Require this window to still be focused.
+
+include::./util/conditional-arguments-header.adoc[]
+
+center:: Toggle centering on this workspace. Follow focus and preview clipped neighbors where space permits.
+full-width:: Expand the focused column to the usable width. Repeat to restore its preferred width.
+cycle-width:: Step through one third, one half and two thirds of the usable width.
+reset-width:: Return this column to its automatic share of the screen.
+
+// end::body[]
+
+include::util/man-footer.adoc[]

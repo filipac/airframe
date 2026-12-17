@@ -161,16 +161,14 @@ struct GroupDrop {
             guard let local = insertionSlot(at: point, axis: .h, bounds: view.geometry.bounds, groups: visible,
                                             source: view.columns[column], press: press) else { return nil }
             let slot = view.firstIndex + local
-            var custom = view.columns.map(\.scrollingFraction)
-            custom.insert(origin.source.scrollingFraction, at: slot)
-            let fractions = ScrollingViewport.resolvedWidths(custom, capacity: view.capacity)
-            let geometry = ScrollingGeometry(bounds: view.geometry.bounds, gap: view.geometry.gap, fractions: fractions,
-                                             first: view.firstIndex, focus: slot, maximum: view.capacity)
+            var branches = view.columns
+            branches.insert(origin.source, at: slot)
+            let geometry = view.projectedGeometry(branches, focus: slot)
             guard let tile = geometry.frame(at: slot) else { return nil }
             frame = tile
             axis = .h
             index = slot
-            count = fractions.count
+            count = branches.count
             if view.isSplit {
                 action = .insert(into: view.root, between: slot > 0 ? view.columns[slot - 1] : nil,
                                  and: slot < view.columns.count ? view.columns[slot] : nil)
@@ -251,9 +249,7 @@ struct GroupDrop {
         guard let splitFrame = origin.split.lastAppliedLayoutPhysicalRect,
               let index = branches.firstIndex(of: target) else { return nil }
         if let view = origin.workspace.scrollingViewport, view.isSplit, view.root === origin.split {
-            let fractions = ScrollingViewport.resolvedWidths(branches.map(\.scrollingFraction), capacity: view.capacity)
-            let geometry = ScrollingGeometry(bounds: view.geometry.bounds, gap: view.geometry.gap, fractions: fractions,
-                                             first: view.firstIndex, focus: index, maximum: view.capacity)
+            let geometry = view.projectedGeometry(branches, focus: index)
             return geometry.frame(at: index)
         }
         if branches.count == 1, let group = target as? TilingContainer, group.layout == .accordion,

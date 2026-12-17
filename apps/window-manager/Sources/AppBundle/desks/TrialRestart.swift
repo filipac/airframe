@@ -148,7 +148,8 @@ extension TrialLayout.Desk {
             }
             if space.zoomed { workspace.zoomedGroupContainer = workspace.groupScope(focused: nil)?.container }
             if let view = viewport?[space.name], config.desks.screenModes[name] == configured {
-                workspace.restoreScrolling(firstIndex: view.first, preferredWidths: view.widths, manual: view.manual)
+                workspace.restoreScrolling(firstIndex: view.first, preferredWidths: view.widths, manual: view.manual,
+                                           centered: view.centered == true, fullWidth: view.fullWidth)
             }
             let monitor = workspace.workspaceMonitorInfo
             // A disconnected screen must not steal another display’s visible workspace.

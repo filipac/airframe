@@ -248,4 +248,27 @@ struct DeskScreenModeTests {
         #expect(c.scrollingViewport?.geometry.range == 1..<4)
         #expect(first.isHiddenInCorner && !fourth.isHiddenInCorner)
     }
+
+    @Test func columnCommandsAreDiscoverableAndSnapshotsReportTheProjection() async throws {
+        defer { DeskActions.reset() }
+        for bad in ["column", "column center again", "column full", "column cycle-width --window-id unknown"] {
+            #expect(parseCommand(bad).errorOrNil != nil, "\(bad)")
+        }
+        let root = globalFocus.workspace.rootTilingContainer
+        TestWindow.new(id: 1, parent: root)
+        let selected = TestWindow.new(id: 2, parent: root)
+        TestWindow.new(id: 3, parent: root)
+        #expect(selected.focusWindow())
+        await run("desk mode scrolling --workspace C --columns 2")
+        await run("column center")
+        await run("column full-width")
+        try await layoutWorkspaces(enabled: true)
+        let state = DesktopState()
+        state.ready = true
+        state.refresh()
+        let space = try #require(state.deskPreview("Home", instance: state.instance)?.workspaces.first { $0.name == "C" })
+        #expect(space.scrollingCentered == true && space.scrollingFullWidthColumn == 1)
+        #expect(space.scrollingFocusedColumn == 1 && space.scrollingVisibleCount == 1)
+        #expect(space.scrollingCapacity == 2 && space.scrollingWidths == [0.5, 0.5, 0.5])
+    }
 }

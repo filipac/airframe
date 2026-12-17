@@ -62,7 +62,7 @@ enum ScrollingIndicators {
             keep.insert(display)
             let panel = visible[display] ?? ScrollingIndicator()
             visible[display] = panel
-            panel.update(state, in: screens[display].visibleFrame) { [weak workspace] action in
+            panel.update(state, in: screens[display].visibleFrame, viewport: view, workspace: workspace) { [weak workspace] action in
                 guard let workspace, let current = workspace.scrollingViewport, current.indicator == state,
                       let target = current.destination(action)?.windowId else { return }
                 Task.startUnstructured { @MainActor in

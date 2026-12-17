@@ -28,9 +28,13 @@ struct WindowDeckPeekRequest: Equatable, Sendable {
         return Self(entry: entry, native: mac.macApp.nativeWindowId(of: mac.windowId))
     }
 
+    private var source: WindowPreviewSource? {
+        guard !entry.isApp, entry.windowID != nil, let native else { return nil }
+        return WindowPreviewSource(native: native, pid: entry.pid, bundle: entry.bundleID)
+    }
+
     func matches(id: CGWindowID, pid: pid_t, bundle: String) -> Bool {
-        !entry.isApp && entry.windowID != nil && id != 0 && id == native && pid > 0 &&
-            pid == entry.pid && (entry.bundleID.isEmpty || bundle == entry.bundleID)
+        source?.matches(id: id, pid: pid, bundle: bundle) == true
     }
 
     /// Avoid capturing a full 6K surface for a much smaller overlay.
@@ -44,10 +48,25 @@ struct WindowDeckPeekRequest: Equatable, Sendable {
         case loading, unavailable, needsAccess, image(CGImage)
     }
 
-    /// One in-memory frame of the selected window only. No stream, desktop
-    /// screenshot, permission request or fallback to another window of an app.
     @concurrent nonisolated func capture(maxPixels: CGFloat = 2560) async -> Result {
-        guard !entry.isApp, native != nil, !Task.isCancelled else { return .unavailable }
+        guard let source else { return .unavailable }
+        return await source.capture(maxPixels: maxPixels)
+    }
+}
+
+/// One in-memory frame of a specific window. Window Deck and the edges of a
+/// scrolling workspace share the same ownership and permission checks.
+struct WindowPreviewSource: Equatable, Sendable {
+    let native: CGWindowID
+    let pid: pid_t
+    let bundle: String
+
+    func matches(id: CGWindowID, pid: pid_t, bundle: String) -> Bool {
+        id != 0 && id == native && pid > 0 && pid == self.pid && (self.bundle.isEmpty || bundle == self.bundle)
+    }
+
+    @concurrent nonisolated func capture(maxPixels: CGFloat) async -> WindowDeckPeekRequest.Result {
+        guard native > 0, pid > 0, !Task.isCancelled else { return .unavailable }
         guard CGPreflightScreenCaptureAccess() else { return .needsAccess }
         guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false),
               !Task.isCancelled,
@@ -55,8 +74,8 @@ struct WindowDeckPeekRequest: Equatable, Sendable {
               let app = selected.owningApplication,
               matches(id: selected.windowID, pid: app.processID, bundle: app.bundleIdentifier) else { return .unavailable }
         let filter = SCContentFilter(desktopIndependentWindow: selected)
-        guard let size = Self.pixels(for: selected.frame.size, scale: CGFloat(filter.pointPixelScale),
-                                     maxPixels: maxPixels) else { return .unavailable }
+        guard let size = WindowDeckPeekRequest.pixels(for: selected.frame.size, scale: CGFloat(filter.pointPixelScale),
+                                                      maxPixels: maxPixels) else { return .unavailable }
         let configuration = SCStreamConfiguration()
         configuration.width = Int(size.width)
         configuration.height = Int(size.height)

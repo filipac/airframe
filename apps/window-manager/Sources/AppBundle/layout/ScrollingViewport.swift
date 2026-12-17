@@ -16,15 +16,28 @@ final class ScrollingAnchor {
     }
 }
 
-/// Whole columns only. Each fraction includes its share of a divider, so two
-/// half-width columns fit exactly even for odd point sizes and nonzero gaps.
+/// Only whole columns get native frames. In centered mode, a clipped preview
+/// can occupy the space between a whole column and the edge of this display.
+/// Each fraction includes its share of a divider, even on odd-sized screens.
 struct ScrollingGeometry {
     let bounds: Rect
     let gap: CGFloat
     let widths: [CGFloat]
     let range: Range<Int>
 
-    init(bounds: Rect, gap: CGFloat, fractions: [Double], first: Int, focus: Int, maximum: Int = 5) {
+    let centered: Bool
+    private let inset: CGFloat
+
+    struct Edge {
+        let index: Int
+        let isLeft: Bool
+        let frame: Rect
+        let fullWidth: CGFloat
+    }
+
+    init(bounds: Rect, gap: CGFloat, fractions: [Double], first: Int, focus: Int,
+         maximum: Int = 5, centered: Bool = false) {
+        self.centered = centered
         self.bounds = bounds
         let gap = max(0, min(gap, bounds.width / 8))
         self.gap = gap
@@ -34,8 +47,33 @@ struct ScrollingGeometry {
         self.widths = widths
         guard widths.indices.contains(focus) else {
             range = 0..<0
+            inset = 0
             return
         }
+        let maximum = min(5, max(1, maximum))
+        if centered {
+            // Reserve the focused column first, then fit complete neighbors.
+            // Never slide it away from center to fill space at either end.
+            var start = focus
+            var end = focus + 1
+            var left = max(0, (bounds.width - widths[focus]) / 2)
+            var right = left
+            while end - start < maximum {
+                let fitsLeft = start > 0 && left + 0.0001 >= gap + widths[start - 1]
+                let fitsRight = end < widths.count && right + 0.0001 >= gap + widths[end]
+                if fitsLeft && (!fitsRight || left > right) {
+                    start -= 1
+                    left -= gap + widths[start]
+                } else if fitsRight {
+                    right -= gap + widths[end]
+                    end += 1
+                } else { break }
+            }
+            range = start..<end
+            inset = max(0, left)
+            return
+        }
+        inset = 0
 
         // Keep the viewport still if the target already fits. Otherwise pan
         // only as far as necessary, then fill any room with adjacent columns.
@@ -43,7 +81,6 @@ struct ScrollingGeometry {
         var end = focus + 1
         var used = widths[start..<end].reduce(0, +) + gap * CGFloat(focus - start)
         let limit = bounds.width + 0.0001
-        let maximum = min(5, max(1, maximum))
         while start < focus, used > limit || end - start > maximum {
             used -= widths[start] + gap
             start += 1
@@ -61,13 +98,29 @@ struct ScrollingGeometry {
         range = start..<end
     }
 
+    /// Edges are informational. They never enter the list of whole columns
+    /// and never extend a real window into a neighboring monitor.
+    var edges: [Edge] {
+        guard centered, let start = range.first, let end = range.last,
+              let left = frame(at: start), let right = frame(at: end) else { return [] }
+        var result: [Edge] = []
+        func append(_ index: Int, left: Bool, room: CGFloat) {
+            guard widths.indices.contains(index), room >= 44, room + 0.0001 < widths[index] else { return }
+            let frame = bounds.slice(.h, offset: left ? 0 : bounds.width - room, extent: room)
+            result.append(Edge(index: index, isLeft: left, frame: frame, fullWidth: widths[index]))
+        }
+        append(start - 1, left: true, room: left.minX - gap - bounds.minX)
+        append(end + 1, left: false, room: bounds.maxX - right.maxX - gap)
+        return result
+    }
+
     static func clamp(_ fraction: Double) -> Double {
         fraction.isFinite ? min(1, max(0.2, fraction)) : 0.5
     }
 
     func frame(at index: Int) -> Rect? {
         guard range.contains(index) else { return nil }
-        let offset = widths[range.lowerBound..<index].reduce(0, +) + gap * CGFloat(index - range.lowerBound)
+        let offset = inset + widths[range.lowerBound..<index].reduce(0, +) + gap * CGFloat(index - range.lowerBound)
         return bounds.slice(.h, offset: offset, extent: min(widths[index], max(0, bounds.width - offset)))
     }
 }
@@ -104,6 +157,7 @@ struct ScrollingViewport {
     let root: TilingContainer
     let columns: [TreeNode]
     let capacity: Int
+    let fullWidthIndex: Int?
     let preferredWidths: [Double]
     let geometry: ScrollingGeometry
     let focusedWindow: Window?
@@ -139,11 +193,21 @@ struct ScrollingViewport {
         let monitor = workspace.workspaceMonitorInfo
         let gaps = ResolvedGaps(gaps: config.gaps, monitor: monitor)
         capacity = workspace.scrollingCapacity
+        fullWidthIndex = workspace.scrollingFullWidthColumn.flatMap { columns.firstIndex(of: $0) }
         preferredWidths = Self.resolvedWidths(columns.map(\.scrollingFraction), capacity: capacity)
+        var widths = preferredWidths
+        if let fullWidthIndex { widths[fullWidthIndex] = 1 }
         geometry = ScrollingGeometry(bounds: workspace.tilingBounds(monitor.visibleRectPaddedByOuterGaps),
-                                     gap: CGFloat(gaps.inner.horizontal), fractions: preferredWidths,
-                                     first: first, focus: active, maximum: capacity)
+                                     gap: CGFloat(gaps.inner.horizontal), fractions: widths,
+                                     first: first, focus: active, maximum: capacity, centered: workspace.scrollingCentered)
         movingForward = geometry.range.lowerBound >= (anchor?.index ?? 0)
+    }
+
+    func projectedGeometry(_ branches: [TreeNode], focus: Int) -> ScrollingGeometry {
+        var widths = Self.resolvedWidths(branches.map(\.scrollingFraction), capacity: capacity)
+        if let fullWidthIndex, let index = branches.firstIndex(of: columns[fullWidthIndex]) { widths[index] = 1 }
+        return ScrollingGeometry(bounds: geometry.bounds, gap: geometry.gap, fractions: widths,
+                                 first: firstIndex, focus: focus, maximum: capacity, centered: geometry.centered)
     }
 
     func columnIndex(of window: Window) -> Int? {
@@ -159,6 +223,7 @@ struct ScrollingViewport {
     func setWidth(_ points: CGFloat, at index: Int) {
         let scale = geometry.bounds.width + geometry.gap
         guard scale > 0, columns.indices.contains(index) else { return }
+        if index == fullWidthIndex { root.nodeWorkspace?.scrollingFullWidthColumn = nil }
         columns[index].scrollingFraction = (points + geometry.gap) / scale
     }
 }
@@ -167,6 +232,7 @@ extension Workspace {
     // A selected count deliberately replaces any hand-resized widths. Leave
     // normal tile weights alone and let future columns inherit the same target.
     @MainActor func clearScrollingWidths() {
+        scrollingFullWidthColumn = nil
         for child in children where child is TilingContainer { child.scrollingFraction = nil }
     }
 
@@ -183,7 +249,8 @@ extension Workspace {
         return view
     }
 
-    @MainActor func restoreScrolling(firstIndex: Int, preferredWidths: [Double], manual: [Int]? = nil) {
+    @MainActor func restoreScrolling(firstIndex: Int, preferredWidths: [Double], manual: [Int]? = nil,
+                                     centered: Bool = false, fullWidth: Int? = nil) {
         guard let view = scrollingViewport, view.columns.indices.contains(firstIndex),
               preferredWidths.count == view.columns.count else { return }
         // Old snapshots only saved effective widths. Their automatic value was
@@ -195,6 +262,8 @@ extension Workspace {
             let isManual = saved?.contains(index) ?? (abs(width - legacyShare) > 0.00001)
             column.scrollingFraction = isManual ? width : nil
         }
+        scrollingCentered = centered
+        scrollingFullWidthColumn = fullWidth.flatMap { view.columns.indices.contains($0) ? view.columns[$0] : nil }
         let first = view.columns[firstIndex]
         scrollingAnchors[scrollingDisplayKey] = ScrollingAnchor(first: first, index: firstIndex,
                                                                focused: first.mostRecentLiveTilingWindow)

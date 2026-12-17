@@ -104,16 +104,118 @@ struct ScrollingNavigationTests {
         #expect(globalFocus.windowOrNil === a)
     }
 
-    @Test func exactFitIncludesDividersAndNeverSkipsAnOversizeNeighbor() {
-        let bounds = Rect(topLeftX: -980, topLeftY: 7, width: 980, height: 900)
-        func range(_ values: [Double], first: Int, focus: Int) -> Range<Int> {
-            ScrollingGeometry(bounds: bounds, gap: 20, fractions: values, first: first, focus: focus).range
+    private func run(_ command: String, ok: Bool = true, location: SourceLocation = #_sourceLocation) async throws {
+        let reply = await parseCommand(command).cmdOrDie.run(.defaultEnv, .emptyStdin)
+        #expect((reply.exitCode.rawValue == 0) == ok, "\(command)", sourceLocation: location)
+        try await layoutWorkspaces(enabled: true)
+    }
+
+    @Test func centerFollowsFocusAndEdgesNavigateToTheWholeStack() async throws {
+        defer { DeskActions.reset() }
+        let workspace = globalFocus.workspace
+        let root = workspace.rootTilingContainer
+        let stack = TilingContainer(parent: root, adaptiveWeight: 777, .v, .tiles, index: INDEX_BIND_LAST)
+        let a = TestWindow.new(id: 1, parent: stack)
+        let b = TestWindow.new(id: 2, parent: stack)
+        let editor = TestWindow.new(id: 3, parent: root)
+        let terminal = TestWindow.new(id: 4, parent: root)
+        #expect(b.focusWindow())
+        #expect(editor.focusWindow())
+        try await run("column center --window-id 3")
+        let view = try #require(workspace.scrollingViewport)
+        #expect(view.visibleCount == 1 && view.firstIndex == 1 && view.geometry.centered)
+        #expect(editor.lastAppliedLayoutPhysicalRect?.minX == 480)
+        #expect(editor.lastAppliedLayoutPhysicalRect?.width == 960)
+        #expect(a.isHiddenInCorner && b.isHiddenInCorner && !editor.isHiddenInCorner && terminal.isHiddenInCorner)
+        #expect(view.geometry.edges.map(\.index) == [0, 2])
+        #expect(view.geometry.edges.map(\.frame.width) == [480, 480])
+        #expect(view.geometry.edges.map(\.frame.minX) == [0, 1440])
+        let state = try #require(view.indicator)
+        #expect(!workspace.navigateScrolling(.select(0), from: state, target: a.windowId))
+        #expect(workspace.navigateScrolling(.select(0), from: state, target: b.windowId))
+        try await layoutWorkspaces(enabled: true)
+        #expect(!a.isHiddenInCorner && !b.isHiddenInCorner && editor.isHiddenInCorner)
+        #expect(a.lastAppliedLayoutPhysicalRect?.minX == 480 && b.lastAppliedLayoutPhysicalRect?.minX == 480)
+        #expect(workspace.scrollingViewport?.geometry.edges.map(\.index) == [1])
+        #expect(globalFocus.windowOrNil === b)
+        try await run("focus right")
+        #expect(globalFocus.windowOrNil === editor && editor.lastAppliedLayoutPhysicalRect?.minX == 480)
+        try await run("focus right")
+        #expect(globalFocus.windowOrNil === terminal && terminal.lastAppliedLayoutPhysicalRect?.minX == 480)
+        try await run("column center")
+        #expect(!workspace.scrollingCentered && workspace.scrollingViewport?.visibleCount == 2)
+        #expect(terminal.lastAppliedLayoutPhysicalRect?.maxX == 1920 && editor.lastAppliedLayoutPhysicalRect?.minX == 0)
+    }
+
+    @Test func widthCommandsRestoreManualSizeAndNeverSplitAStack() async throws {
+        defer { DeskActions.reset() }
+        let workspace = globalFocus.workspace
+        let root = workspace.rootTilingContainer
+        let stack = TilingContainer(parent: root, adaptiveWeight: 729, .v, .tiles, index: INDEX_BIND_LAST)
+        let a = TestWindow.new(id: 1, parent: stack)
+        let b = TestWindow.new(id: 2, parent: stack)
+        let other = TestWindow.new(id: 3, parent: root)
+        #expect(a.focusWindow())
+        try await run("resize width 711")
+        let previous = stack.getWeight(.h)
+        try await run("column full-width")
+        #expect(workspace.scrollingFullWidthColumn === stack)
+        #expect(a.lastAppliedLayoutPhysicalRect?.width == 1920 && b.lastAppliedLayoutPhysicalRect?.width == 1920)
+        #expect(other.isHiddenInCorner && !a.isFullscreen && !workspace.isGroupZoomed)
+        #expect(b.focusWindow())
+        try await run("column full-width")
+        #expect(a.lastAppliedLayoutPhysicalRect?.width == 711 && b.lastAppliedLayoutPhysicalRect?.width == 711)
+        #expect(!other.isHiddenInCorner && workspace.scrollingFullWidthColumn == nil)
+        for width in [960, 1280, 640] {
+            try await run("column cycle-width")
+            #expect(a.lastAppliedLayoutPhysicalRect?.width == CGFloat(width))
         }
-        // Widths are 230, 730, 780 and 180. Only the left neighbor fits.
-        #expect(range([0.25, 0.751, 0.8, 0.2], first: 1, focus: 1) == 1..<2)
-        #expect(range([0.25, 0.75, 0.8, 0.2], first: 1, focus: 1) == 0..<2)
-        #expect(range([0.3, 0.5, 0.2], first: 0, focus: 1) == 0..<3)
-        #expect(range([0.301, 0.5, 0.2], first: 0, focus: 1) == 0..<2)
-        #expect(range([0.6, 0.6, 0.2], first: 0, focus: 0) == 0..<1)
+        try await run("column reset-width")
+        #expect(stack.scrollingFraction == nil && a.lastAppliedLayoutPhysicalRect?.width == 960)
+        try await run("column full-width")
+        try await run("resize width 801")
+        #expect(workspace.scrollingFullWidthColumn == nil && a.lastAppliedLayoutPhysicalRect?.width == 801)
+        #expect(stack.getWeight(.h) == previous && a.parent === stack && b.parent === stack)
+    }
+
+    @Test func commandsRejectUnfocusedWindowsTilingAndOtherProjections() async throws {
+        defer { DeskActions.reset() }
+        let c = globalFocus.workspace
+        let a = TestWindow.new(id: 1, parent: c.rootTilingContainer)
+        TestWindow.new(id: 2, parent: c.rootTilingContainer)
+        #expect(a.focusWindow())
+        try await run("column full-width --window-id 2", ok: false)
+        try await run("column center --window-id 666", ok: false)
+        #expect(!c.scrollingCentered && c.scrollingFullWidthColumn == nil)
+        try await run("group-zoom on")
+        try await run("column center", ok: false)
+        try await run("group-zoom off")
+        try await run("center-focus on")
+        try await run("column cycle-width", ok: false)
+        try await run("center-focus off")
+        try await run("desk mode tiling --workspace C")
+        try await run("column full-width", ok: false)
+        #expect(!c.scrollingCentered && c.scrollingFullWidthColumn == nil)
+    }
+
+    @Test func movingAWorkspaceCarriesTheFullWidthColumnAndKeepsLocalCentering() async throws {
+        defer { DeskActions.reset() }
+        let source = globalFocus.workspace
+        let destination = Workspace.get(byName: "Z")
+        config.persistentWorkspaces = ["C", "Z"]
+        let first = TestWindow.new(id: 1, parent: source.rootTilingContainer)
+        TestWindow.new(id: 2, parent: source.rootTilingContainer)
+        #expect(first.focusWindow())
+        try await run("desk mode scrolling --workspace Z --columns 3")
+        try await run("column center")
+        try await run("column full-width")
+        try await run("move-workspace Z")
+        #expect(destination.scrollingFullWidthColumn === first && source.scrollingFullWidthColumn == nil)
+        #expect(source.scrollingCentered && !destination.scrollingCentered && destination.scrollingCapacity == 3)
+        #expect(first.lastAppliedLayoutPhysicalRect?.width == 1920)
+        try await run("move-workspace C")
+        #expect(source.scrollingFullWidthColumn === first && destination.scrollingFullWidthColumn == nil)
+        try await run("column full-width")
+        #expect(first.lastAppliedLayoutPhysicalRect?.minX == 480 && first.lastAppliedLayoutPhysicalRect?.width == 960)
     }
 }

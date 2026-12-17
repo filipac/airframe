@@ -47,6 +47,10 @@ struct MoveWorkspaceCommand: Command {
         destination.zoomedGroupContainer = source.zoomedGroupContainer
         destination.scrollingAnchors = source.scrollingAnchors
         source.scrollingAnchors = [:]
+        // Full width describes a particular column. The centering preference
+        // and maximum count belong to the destination workspace.
+        destination.scrollingFullWidthColumn = source.scrollingFullWidthColumn
+        source.scrollingFullWidthColumn = nil
         destination.centerFocusTarget = source.centerFocusTarget
         destination.scaleWeightsOnNextLayout = !sameDisplay || source.scaleWeightsOnNextLayout
         source.zoomedGroupContainer = nil

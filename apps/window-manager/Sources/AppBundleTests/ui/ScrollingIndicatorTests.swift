@@ -136,4 +136,27 @@ struct ScrollingIndicatorTests {
             try #require(image.representation(using: .png, properties: [:])).write(to: url)
         }
     }
+
+    @Test func edgeCropsShowTheAdjoiningSideWithNoStretch() {
+        let image = CGSize(width: 1920, height: 2160)
+        let half = CGSize(width: 480, height: 1080)
+        #expect(ScrollingPreviewCrop.source(image: image, visible: half, fullWidth: 960, left: true)
+            == CGRect(x: 960, y: 0, width: 960, height: 2160))
+        #expect(ScrollingPreviewCrop.source(image: image, visible: half, fullWidth: 960, left: false)
+            == CGRect(x: 0, y: 0, width: 960, height: 2160))
+        #expect(ScrollingPreviewCrop.source(image: .zero, visible: half, fullWidth: 960, left: true) == nil)
+        #expect(ScrollingPreviewCrop.source(image: image, visible: half, fullWidth: .infinity, left: false) == nil)
+        let square = CGSize(width: 1920, height: 1920)
+        let crop = ScrollingPreviewCrop.source(image: image, visible: square, fullWidth: 1920, left: false)
+        #expect(crop == CGRect(x: 0, y: 240, width: 1920, height: 1920))
+    }
+
+    @MainActor @Test func previewCannotTakeFocusOrCoverAnOversizeApp() {
+        _ = NSApplication.shared
+        let preview = ScrollingEdgePreview()
+        #expect(!preview.canBecomeMain && !preview.canBecomeKey && preview.level.rawValue < NSWindow.Level.normal.rawValue)
+        #expect(preview.styleMask.contains(.nonactivatingPanel))
+        #expect(!preview.isVisible)
+        preview.hidePreview()
+    }
 }

@@ -144,6 +144,11 @@
         'alt-leftSquareBracket':   'focus-group prev',
         'alt-rightSquareBracket':  'focus-group next',
 
+        // Scrolling  ·  keep the letter keys free for workspaces
+        'alt-shift-comma':          'column cycle-width',
+        'alt-shift-period':         'column center',
+        'alt-shift-slash':          'column full-width',
+
         // Focus with Option. Add Shift to move a window.
         'alt-h':                   'focus left',
         'alt-j':                   'focus down',

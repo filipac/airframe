@@ -6,6 +6,7 @@ public enum CmdKind: String, CaseIterable, Equatable, Sendable {
     case centerFocus = "center-focus"
     case close
     case closeAllWindowsButCurrent = "close-all-windows-but-current"
+    case column
     case config
     case debugWindows = "debug-windows"
     case echo
@@ -72,6 +73,8 @@ func initSubcommands() -> [String: any SubCommandParserProtocol] {
                 result[kind.rawValue] = SubCommandParser(CloseCmdArgs.init)
             case .closeAllWindowsButCurrent:
                 result[kind.rawValue] = SubCommandParser(CloseAllWindowsButCurrentCmdArgs.init)
+            case .column:
+                result[kind.rawValue] = SubCommandParser(parseColumnCmdArgs)
             case .config:
                 result[kind.rawValue] = SubCommandParser(parseConfigCmdArgs)
             case .debugWindows:

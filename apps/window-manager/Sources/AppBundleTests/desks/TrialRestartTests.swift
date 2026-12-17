@@ -171,4 +171,29 @@ struct TrialRestartTests {
         TestWindow.new(id: 33, parent: current.rootTilingContainer)
         #expect(current.scrollingViewport?.preferredWidths == [1 / 3, 0.5, 1 / 3])
     }
+
+    @Test func centeredAndFullWidthRestoreWithOriginalWidthsUnderneath() throws {
+        defer { DeskActions.reset() }
+        let c = globalFocus.workspace
+        let first = TestWindow.new(id: 1, parent: c.rootTilingContainer)
+        TestWindow.new(id: 2, parent: c.rootTilingContainer)
+        #expect(first.focusWindow())
+        #expect(DeskActions.setScreenMode(.scrolling, display: nil, workspace: "C", columns: 2))
+        first.scrollingFraction = 0.42
+        c.scrollingCentered = true
+        c.scrollingFullWidthColumn = first
+        let saved = try capture().desks[0]
+        #expect(saved.viewport?["C"]?.fullWidth == 0)
+        reset()
+        let root = globalFocus.workspace.rootTilingContainer
+        let a = TestWindow.new(id: 31, parent: root)
+        let b = TestWindow.new(id: 32, parent: root)
+        saved.restore([1: a, 2: b], frames: [:], active: true)
+        let current = globalFocus.workspace
+        #expect(current.scrollingCentered && current.scrollingFullWidthColumn === a)
+        #expect(current.scrollingViewport?.preferredWidths == [0.42, 0.5])
+        #expect(current.scrollingViewport?.geometry.edges.isEmpty == true)
+        current.scrollingFullWidthColumn = nil
+        #expect(current.scrollingViewport?.geometry.edges.first?.index == 1)
+    }
 }
