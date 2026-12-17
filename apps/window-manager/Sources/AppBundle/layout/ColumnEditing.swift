@@ -58,6 +58,7 @@ extension Workspace {
     @MainActor func joinWindow(_ window: Window, with target: TreeNode, in root: TilingContainer, asTabs: Bool) -> Bool {
         guard target.parent === root, root.nodeWorkspace === self, window.nodeWorkspace === self,
               window !== target, window.childBelow(root) !== target else { return false }
+        let returningIndex = window.returningTabIndex(with: target)
         let width = target.scrollingFraction
         let full = scrollingFullWidthColumn === target
         let group: TilingContainer
@@ -71,14 +72,23 @@ extension Workspace {
             group = TilingContainer.newVTiles(parent: root, adaptiveWeight: old.adaptiveWeight, index: old.index)
             target.bind(to: group, adaptiveWeight: WEIGHT_AUTO, index: 0)
         }
-        window.bind(to: group, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+        let index = asTabs && returningIndex == 0 ? 0 : INDEX_BIND_LAST
+        window.moveToGroup(group, index: index)
         group.scrollingFraction = width
-        if asTabs { group.isTabbed = true }
+        if asTabs || returningIndex != nil { group.setTabPresentation(asTabs) }
         scaleWeightsOnNextLayout = true
         normalizeContainers()
         if full { scrollingFullWidthColumn = group.isBound ? group : rootTilingContainer }
-        window.markAsMostRecentChild()
-        return window.focusWindow()
+        // A targeted join-with may edit a background tile. Keep the current
+        // focus and, if it belongs to the pair, show that tab.
+        let focused = globalFocus.windowOrNil
+        let joined = group.isBound ? group : rootTilingContainer
+        if let focused, focused.parent === joined {
+            focused.markAsMostRecentChild()
+        } else {
+            window.markAsMostRecentChild()
+        }
+        return true
     }
 }
 
@@ -86,12 +96,11 @@ extension ScrollingViewport {
     func pop(_ window: Window, right: Bool) -> Bool {
         guard let workspace = root.nodeWorkspace, let index = columnIndex(of: window),
               let group = columns[index] as? TilingContainer,
-              window.parent === group, let members = WindowTabs.members(of: group) else { return false }
+              window.parent === group, WindowTabs.members(of: group) != nil else { return false }
         let width = group.scrollingFraction
         let parent = workspace.tilingContainerForNewColumn()
         guard let slot = group.ownIndex(in: .all), group.parent === parent else { return false }
-        if members.count == 2 { group.isTabbed = false }
-        window.bind(to: parent, adaptiveWeight: WEIGHT_AUTO, index: slot + (right ? 1 : 0))
+        window.moveToGroup(parent, index: slot + (right ? 1 : 0))
         window.scrollingFraction = width
         workspace.scaleWeightsOnNextLayout = true
         workspace.normalizeContainers()

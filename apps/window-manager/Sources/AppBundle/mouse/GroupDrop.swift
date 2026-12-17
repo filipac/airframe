@@ -97,9 +97,10 @@ struct GroupDrop {
         let children = container?.inhabitedChildren ?? [target]
         guard !children.isEmpty else { return nil }
         let slot: Int
-        let joinsTabs = container?.isTabGroup == true
+        let returningIndex = origin.source.returningTabIndex(with: target)
+        let joinsTabs = container?.isTabGroup == true || returningIndex != nil
         if joinsTabs {
-            slot = children.count
+            slot = returningIndex ?? children.count
         } else if let container, layout == .accordion {
             guard let active = container.mostRecentInhabitedChild, let index = children.firstIndex(of: active) else { return nil }
             slot = index + (point.getProjection(axis) < bounds.center.getProjection(axis) ? 0 : 1)
@@ -114,8 +115,8 @@ struct GroupDrop {
         guard let projected = Self.projectedBounds(origin, scope: scope, target: target, bounds: bounds, gaps: gaps) else { return nil }
         let count = children.count + 1
         let frame: Rect
-        if joinsTabs, let tabs = WindowTabs(target, frame: projected) {
-            frame = tabs.content
+        if joinsTabs, let content = WindowTabs.contentFrame(in: projected) {
+            frame = content
         } else {
             switch layout {
             case .tiles:
@@ -199,7 +200,7 @@ struct GroupDrop {
         } else {
             // A join can leave one full-width stack. Its outer split was
             // normalized away, so recreate a horizontal one on a side drop.
-            guard (split.layout == .accordion || split.orientation == .v), groups.allSatisfy({ $0 is Window }),
+            guard (split.isTabGroup || split.layout == .accordion || split.orientation == .v), groups.allSatisfy({ $0 is Window }),
                   let slot = insertionSlot(at: point, axis: .h, bounds: bounds, groups: [split], source: split, press: press) else { return nil }
             let full = origin.workspace.tilingBounds(origin.workspace.workspaceMonitorInfo.visibleRectPaddedByOuterGaps)
             let extent = full.width / 2
@@ -295,16 +296,17 @@ struct GroupDrop {
                                             preview.axis, .tiles, index: binding.index)
                     destination.bind(to: group, adaptiveWeight: WEIGHT_AUTO, index: 0)
                 }
-                origin.source.bind(to: group, adaptiveWeight: WEIGHT_AUTO, index: insertionIndex)
+                origin.source.moveToGroup(group, index: insertionIndex)
+                if preview.joinsTabs { group.setTabPresentation(true) }
                 if origin.scrolling { group.scrollingFraction = width }
             case .insert(let parent, _, let next):
                 let index = next?.ownIndex(in: .all) ?? INDEX_BIND_LAST
-                origin.source.bind(to: parent, adaptiveWeight: WEIGHT_AUTO, index: index)
+                origin.source.moveToGroup(parent, index: index)
             case .separate:
                 let old = origin.split.unbindFromParent()
                 let columns = TilingContainer.newHTiles(parent: old.parent, adaptiveWeight: old.adaptiveWeight, index: old.index)
                 origin.split.bind(to: columns, adaptiveWeight: 1, index: 0)
-                origin.source.bind(to: columns, adaptiveWeight: 1, index: preview.index)
+                origin.source.moveToGroup(columns, index: preview.index, weight: 1)
         }
         origin.workspace.scaleWeightsOnNextLayout = true
         origin.workspace.normalizeContainers()

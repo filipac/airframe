@@ -16,6 +16,9 @@ struct JoinWithCommand: Command {
         }
         target.workspace.endZoomIfEditingOutsideGroup(parent)
         let joinWithTarget = parent.children[neighborIndex]
+        if currentWindow.returningTabIndex(with: joinWithTarget) != nil {
+            return .from(bool: target.workspace.joinWindow(currentWindow, with: joinWithTarget, in: parent, asTabs: true))
+        }
         let prevBinding = joinWithTarget.unbindFromParent()
         let newParent = TilingContainer(
             parent: parent,
@@ -24,10 +27,9 @@ struct JoinWithCommand: Command {
             .tiles,
             index: prevBinding.index,
         )
-        currentWindow.unbindFromParent()
 
         joinWithTarget.bind(to: newParent, adaptiveWeight: WEIGHT_AUTO, index: 0)
-        currentWindow.bind(to: newParent, adaptiveWeight: WEIGHT_AUTO, index: direction.isPositive ? 0 : INDEX_BIND_LAST)
+        currentWindow.moveToGroup(newParent, index: direction.isPositive ? 0 : INDEX_BIND_LAST)
         return .succ
     }
 }

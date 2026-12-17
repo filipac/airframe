@@ -162,7 +162,7 @@ private let moveOutMacosUnconventionalWindow = "moving macOS fullscreen, minimiz
             check(parent.orientation == direction.orientation)
             guard let ownIndex = proposedSibling.ownIndex(in: .all) else { return .fail(io.err(bugPrompt())) }
             parent.nodeWorkspace?.endZoomIfEditingOutsideGroup(parent)
-            window.bind(to: parent, adaptiveWeight: WEIGHT_AUTO, index: ownIndex + direction.insertionOffset)
+            window.moveToGroup(parent, index: ownIndex + direction.insertionOffset)
             return .succ
         case .workspace(let parent):
             return hitWorkspaceBoundaries(window, parent, io, args, direction, env)
@@ -186,7 +186,7 @@ private let moveOutMacosUnconventionalWindow = "moving macOS fullscreen, minimiz
     _ = TilingContainer(parent: workspace, adaptiveWeight: WEIGHT_AUTO, direction.orientation, .tiles, index: 0)
     check(prevRoot != workspace.rootTilingContainer)
     prevRoot.bind(to: workspace.rootTilingContainer, adaptiveWeight: WEIGHT_AUTO, index: 0)
-    window.bind(to: workspace.rootTilingContainer, adaptiveWeight: WEIGHT_AUTO, index: direction.insertionOffset)
+    window.moveToGroup(workspace.rootTilingContainer, index: direction.insertionOffset)
 }
 
 @MainActor private func deepMoveIn(window: Window, into container: TilingContainer, moveDirection: CardinalDirection, _ io: CmdIo) -> BinaryExitCode {

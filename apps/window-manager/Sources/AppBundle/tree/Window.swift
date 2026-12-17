@@ -13,6 +13,7 @@ open class Window: TreeNode, Hashable {
     @MainActor var lastFloatingFrame: Rect?
     @MainActor var pendingFloatingFrame: Rect?
     @MainActor var needsReveal = false
+    @MainActor var detachedTab: DetachedTab?
     var isFullscreen: Bool = false
     var noOuterGapsInFullscreen: Bool = false
     var layoutReason: LayoutReason = .standard

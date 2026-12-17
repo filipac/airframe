@@ -45,7 +45,7 @@ struct ColumnCommand: Command {
                 guard let group = column as? TilingContainer, WindowTabs.members(of: group) != nil else {
                     return .fail(io.err("Stack two windows first or choose Tab with left or right."))
                 }
-                group.isTabbed.toggle()
+                group.setTabPresentation(!group.isTabbed)
             case .stackLeft, .stackRight, .tabLeft, .tabRight:
                 let right = action == .stackRight || action == .tabRight
                 guard let index, viewport.stack(window, at: index + (right ? 1 : -1),

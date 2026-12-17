@@ -1,6 +1,41 @@
 import AppKit
 import Common
 
+/// A two-tab group is flattened when one window leaves. Keep the link on
+/// the survivor, scoped to the live workspace and original window objects.
+struct DetachedTab {
+    weak var window: Window?
+    weak var workspace: Workspace?
+    let index: Int
+}
+
+@MainActor
+extension Window {
+    /// Only intentional group edits leave a link. Closing, minimizing and
+    /// normalizing a window all use the ordinary tree binding operations.
+    func moveToGroup(_ destination: TilingContainer, index: Int, weight: CGFloat = WEIGHT_AUTO) {
+        if let group = parent as? TilingContainer, group !== destination, group.isTabbed,
+           let members = WindowTabs.members(of: group), members.count == 2,
+           let oldIndex = members.firstIndex(of: self) {
+            members[1 - oldIndex].detachedTab = DetachedTab(window: self, workspace: nodeWorkspace, index: oldIndex)
+            group.isTabbed = false
+        }
+        bind(to: destination, adaptiveWeight: weight, index: index)
+    }
+
+    /// Either window can come back to the other. A new neighbor or a
+    /// populated split keeps its own presentation.
+    func returningTabIndex(with target: TreeNode) -> Int? {
+        guard let workspace = nodeWorkspace, target.nodeWorkspace === workspace else { return nil }
+        let group = target as? TilingContainer
+        guard group == nil || group?.lifeStatus == .alive,
+              let other = (target as? Window) ?? (group?.inhabitedChildren.singleOrNil() as? Window) else { return nil }
+        if let tab = other.detachedTab, tab.window === self, tab.workspace === workspace { return tab.index }
+        if let tab = detachedTab, tab.window === other, tab.workspace === workspace { return 1 - tab.index }
+        return nil
+    }
+}
+
 /// A tab bar projects one existing group in either layout. Its split weights and accordion
 /// settings stay in the normal tree so toggling back is lossless.
 @MainActor
@@ -21,9 +56,14 @@ struct WindowTabs {
         return leaves.count > 1 && leaves.count == live.count ? leaves : nil
     }
 
+    static func contentFrame(in frame: Rect) -> Rect? {
+        guard frame.height >= height + gap + 64, frame.width >= 96 else { return nil }
+        return frame.slice(.v, offset: height + gap, extent: frame.height - height - gap)
+    }
+
     init?(_ node: TreeNode, frame: Rect) {
         guard let group = node as? TilingContainer, group.isTabbed,
-              frame.height >= Self.height + Self.gap + 64, frame.width >= 96,
+              let content = Self.contentFrame(in: frame),
               let windows = Self.members(of: group), let selected = group.mostRecentLiveTilingWindow,
               windows.contains(selected) else { return nil }
         self.group = group
@@ -31,7 +71,7 @@ struct WindowTabs {
         self.windows = windows
         self.selected = selected
         bar = frame.slice(.v, offset: 0, extent: Self.height)
-        content = frame.slice(.v, offset: Self.height + Self.gap, extent: frame.height - Self.height - Self.gap)
+        self.content = content
     }
 
     /// The press can outlive a layout or a Space change. Re-resolve the exact
@@ -52,6 +92,12 @@ struct WindowTabs {
 }
 
 extension TilingContainer {
+    /// An explicit choice or a completed reunion supersedes the old pair.
+    @MainActor func setTabPresentation(_ enabled: Bool) {
+        isTabbed = enabled
+        for case let window as Window in children { window.detachedTab = nil }
+    }
+
     /// Use the actual frame from the last layout. Parked columns and temporary
     /// projections can retain a previous frame but have no clickable strip.
     @MainActor var visibleTabs: WindowTabs? {

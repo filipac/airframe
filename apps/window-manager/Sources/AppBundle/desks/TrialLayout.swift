@@ -60,11 +60,24 @@ struct TrialLayout: Codable, Sendable {
         var recent: UInt64?
         var children: [Node] = []
         var tabs: Bool?
+        var detachedTab: TabLink?
+
+        struct TabLink: Codable, Sendable {
+            let window: UInt64
+            let index: Int
+        }
 
         @MainActor static func capture(_ node: TreeNode) -> Node? {
             let weight = (node.parent as? TilingContainer).map { Double(node.getWeight($0.orientation)) } ?? 1
             if let leaf = node as? Window {
-                return leaf.lifeStatus.isInhabited ? Node(window: leaf.windowId.rawId, weight: max(1, weight)) : nil
+                guard leaf.lifeStatus.isInhabited else { return nil }
+                var saved = Node(window: leaf.windowId.rawId, weight: max(1, weight))
+                if let tab = leaf.detachedTab, let partner = tab.window, let workspace = tab.workspace,
+                   workspace === leaf.nodeWorkspace, workspace === partner.nodeWorkspace,
+                   partner.lifeStatus.isInhabited, partner.parent is TilingContainer {
+                    saved.detachedTab = TabLink(window: partner.windowId.rawId, index: tab.index)
+                }
+                return saved
             }
             guard let branch = node as? TilingContainer else { return nil }
             let children = branch.children.compactMap { capture($0) }
@@ -77,6 +90,9 @@ struct TrialLayout: Codable, Sendable {
         func isValid(_ allowed: Set<UInt64>, used: inout Set<UInt64>, depth: Int = 0) -> Bool {
             guard depth <= 64, weight.isFinite, weight > 0, weight < 1_000_000_000 else { return false }
             if let window {
+                if let tab = detachedTab {
+                    guard tab.window != window, allowed.contains(tab.window), (0...1).contains(tab.index) else { return false }
+                }
                 return depth > 0 && children.isEmpty && allowed.contains(window) && used.insert(window).inserted
             }
             guard let layout, ["h_tiles", "v_tiles", "h_accordion", "v_accordion"].contains(layout) else { return false }

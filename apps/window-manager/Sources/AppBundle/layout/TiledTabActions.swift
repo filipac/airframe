@@ -85,14 +85,14 @@ struct TiledTabActions {
         switch action {
             case .tabs:
                 guard WindowTabs.members(of: group) != nil else { return false }
-                group.isTabbed.toggle()
+                group.setTabPresentation(!group.isTabbed)
                 window.markAsMostRecentChild()
                 return true
             case .tabLeft, .tabRight:
                 guard let (parent, target) = neighbor(right: action == .tabRight) else { return false }
                 return workspace.joinWindow(window, with: target, in: parent, asTabs: true)
             case .popLeft, .popRight:
-                guard group.isTabbed, let windows = WindowTabs.members(of: group) else { return false }
+                guard group.isTabGroup else { return false }
                 let parent: TilingContainer
                 if let split = group.parent as? TilingContainer, split.orientation == .h, split.layout == .tiles {
                     parent = split
@@ -104,8 +104,7 @@ struct TiledTabActions {
                     group.bind(to: parent, adaptiveWeight: WEIGHT_AUTO, index: 0)
                 }
                 guard let index = group.ownIndex(in: .all) else { return false }
-                if windows.count == 2 { group.isTabbed = false }
-                window.bind(to: parent, adaptiveWeight: WEIGHT_AUTO, index: index + (action == .popRight ? 1 : 0))
+                window.moveToGroup(parent, index: index + (action == .popRight ? 1 : 0))
                 workspace.scaleWeightsOnNextLayout = true
                 workspace.normalizeContainers()
                 window.markAsMostRecentChild()

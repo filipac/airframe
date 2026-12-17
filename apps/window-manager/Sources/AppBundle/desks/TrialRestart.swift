@@ -204,7 +204,11 @@ private extension TrialLayout.Node {
         group.isTabbed = tabs == true && children.count >= 2
         for child in children {
             if let id = child.window {
-                matches[id]?.bind(to: group, adaptiveWeight: CGFloat(child.weight), index: INDEX_BIND_LAST)
+                guard let window = matches[id] else { continue }
+                window.bind(to: group, adaptiveWeight: CGFloat(child.weight), index: INDEX_BIND_LAST)
+                window.detachedTab = child.detachedTab.flatMap { tab in
+                    matches[tab.window].map { DetachedTab(window: $0, workspace: group.nodeWorkspace, index: tab.index) }
+                }
             } else {
                 _ = child.rebuild(in: group, index: INDEX_BIND_LAST, matches: matches)
             }

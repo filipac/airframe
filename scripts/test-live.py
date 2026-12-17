@@ -266,8 +266,19 @@ def check_group_zoom_edges(command, events, windows, native):
     command("column", "pop-right")
     after = frames()
     assert after == original, (original, after)
+    # The surviving middle tile must recognize its former partner even
+    # after normalizing away the tab container.
+    command("join-with", "left")
+    rejoined = frames()
+    assert rejoined[native[right]] == pair[native[right]], (rejoined, pair)
+    snapshot = json.loads(command("snapshot"))
+    assert snapshot["focusedWindow"] == right, snapshot
+    assert {w["id"] for w in snapshot["windows"] if w["suppressedByZoom"]} == {middle}, snapshot
+    command("column", "pop-right")
+    after = frames()
+    assert after == original, (original, after)
     command("focus", "--window-id", middle)
-    print("Three tiled tabs · first join, selection and pop-out on both sides passed.", flush=True)
+    print("Three tiled tabs · first join, selection, pop-out on both sides and rejoining passed.", flush=True)
 
 
 def trial(bindir, fixture, events, cfg, checks, reduce_motion):
