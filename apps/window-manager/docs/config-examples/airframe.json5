@@ -166,7 +166,10 @@
         'alt-leftSquareBracket':   'focus-group prev',
         'alt-rightSquareBracket':  'focus-group next',
 
-        // Scrolling  ·  keep the letter keys free for workspaces
+        // Scrolling  ·  Hyper is Control + Option + Command + Shift
+        // Pin the focused column to either edge. Repeat to release it.
+        'alt-ctrl-cmd-shift-left':  'column pin-left',
+        'alt-ctrl-cmd-shift-right': 'column pin-right',
         'alt-shift-comma':          'column cycle-width',
         'alt-shift-period':         'column center',
         'alt-shift-slash':          'column full-width',

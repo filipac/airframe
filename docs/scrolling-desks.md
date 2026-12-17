@@ -49,7 +49,9 @@ A manual resize keeps that column’s preferred width. The limit still applies. 
 
 ### Pin a reference and keep moving
 
-Open **⌥ Return → Up to 2 columns ▾ → Pinning**. Pick **Pin left** or **Pin right** on the window you want to keep. A pin occupies one slot. On a two-column display you now have one fixed column and a moving strip. The bottom indicator counts the moving columns.
+Focus a column and press **Hyper + ←** or **Hyper + →**. Repeat to unpin, or press the opposite arrow with Hyper to move the pin across. The example profile uses **⌃⌥⌘⇧** for Hyper. A Caps Lock key mapped to those four modifiers works too.
+
+You can also open **⌥ Return → Up to 2 columns ▾ → Pinning**. Pick **Pin left** or **Pin right** on the window you want to keep. A pin occupies one slot. On a two-column display you now have one fixed column and a moving strip. The bottom indicator counts the moving columns.
 
 Under **⌥H/L and wheel**, choose how focus moves on this desk and workspace.
 

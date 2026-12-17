@@ -253,6 +253,40 @@ struct ScrollingNavigationTests {
         #expect(first.lastAppliedLayoutPhysicalRect?.minX == 480 && first.lastAppliedLayoutPhysicalRect?.width == 960)
     }
 
+    @Test func hyperArrowsPinSwitchSidesAndReleaseTheFocusedColumn() async throws {
+        defer { DeskActions.reset() }
+        let template = parseConfig(airframeConfigTemplate, json5: true)
+        #expect(template.errors.isEmpty)
+        let bindings = try #require(template.config.modes[mainModeId]?.bindings)
+        let workspace = globalFocus.workspace
+        let root = workspace.rootTilingContainer
+        let a = TestWindow.new(id: 1, parent: root)
+        let b = TestWindow.new(id: 2, parent: root)
+        let c = TestWindow.new(id: 3, parent: root)
+        #expect(b.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+
+        func press(_ direction: String) async throws {
+            let binding = try #require(bindings["alt-ctrl-cmd-shift-\(direction)"])
+            #expect(binding.modifiers == [.option, .control, .command, .shift])
+            let result = await binding.commands.run(.defaultEnv, .emptyStdin)
+            #expect(result.exitCode.rawValue == 0)
+            try await layoutWorkspaces(enabled: true)
+            #expect(globalFocus.windowOrNil === b)
+            #expect(root.children == [a, b, c])
+        }
+
+        try await press("left")
+        #expect(workspace.scrollingPin?.edge == .left && b.lastAppliedLayoutPhysicalRect?.minX == 0)
+        try await press("right")
+        #expect(workspace.scrollingPin?.edge == .right && b.lastAppliedLayoutPhysicalRect?.maxX == 1920)
+        try await press("right")
+        #expect(workspace.scrollingPin == nil)
+        try await press("left")
+        try await press("left")
+        #expect(workspace.scrollingPin == nil)
+    }
+
     @Test func pinStaysAtAnEdgeWithoutReorderingOrLosingTheOriginalWidth() async throws {
         defer { DeskActions.reset() }
         let workspace = globalFocus.workspace
