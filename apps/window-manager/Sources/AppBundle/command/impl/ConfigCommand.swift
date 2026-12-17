@@ -152,6 +152,8 @@ extension Shell<any Command> {
             "width-percent": .scalar(.int(config.agentTerminal.widthPercent)),
             "height-percent": .scalar(.int(config.agentTerminal.heightPercent)),
             "duration-ms": .scalar(.int(config.agentTerminal.durationMS)),
+            "border-width": .scalar(.int(config.agentTerminal.borderWidth)),
+            "shadow-opacity": .scalar(.int(config.agentTerminal.shadowOpacity)),
         ]),
         "center-focus": .map([
             "percent": .scalar(.int(config.centerFocus.percent)),

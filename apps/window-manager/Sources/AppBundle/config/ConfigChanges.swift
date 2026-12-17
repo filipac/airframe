@@ -74,6 +74,8 @@ enum ConfigChanges {
 
         setting("Agent terminal width", old.agentTerminal.widthPercent, new.agentTerminal.widthPercent, "%")
         setting("Agent terminal height", old.agentTerminal.heightPercent, new.agentTerminal.heightPercent, "%")
+        setting("Agent terminal border", old.agentTerminal.borderWidth, new.agentTerminal.borderWidth, " pt")
+        setting("Agent terminal shadow", old.agentTerminal.shadowOpacity, new.agentTerminal.shadowOpacity, "%")
         setting("Agent terminal zoom", old.agentTerminal.durationMS, new.agentTerminal.durationMS, " ms")
         setting("Center Focus", old.centerFocus.percent, new.centerFocus.percent, "%")
         setting("Center Focus on small screens", old.centerFocus.smallPercent, new.centerFocus.smallPercent, "%")

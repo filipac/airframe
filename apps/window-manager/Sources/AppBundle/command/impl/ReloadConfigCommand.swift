@@ -66,7 +66,8 @@ struct ReloadConfigResult {
         if !isUnitTest {
             GroupDrag.shared.cancel()
             GroupDragInput.configure()
-            if !automatic || previous.agentTerminal != config.agentTerminal || previous.autoReloadConfig != config.autoReloadConfig {
+            if !automatic || previous.agentTerminal != config.agentTerminal ||
+                previous.effects.focusColor != config.effects.focusColor || previous.autoReloadConfig != config.autoReloadConfig {
                 AgentTerminal.shared.configure()
             }
             if !automatic || previous.effects != config.effects { AirframeEffects.shared.isEnabled = config.effects.enabled }

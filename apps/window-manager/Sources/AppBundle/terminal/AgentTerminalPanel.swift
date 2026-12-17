@@ -13,6 +13,7 @@ actor AgentTerminalPanel {
     private let app: AXUIElement
     private let pid: pid_t
     private var window: AXUIElement?
+    private var nativeID: CGWindowID?
 
     init(pid: pid_t) {
         self.pid = pid
@@ -25,18 +26,32 @@ actor AgentTerminalPanel {
         guard let windows = app.get(Ax.windowsAttr) else { return nil }
         guard let (native, panel) = windows.first(where: { $0.ax.get(Ax.identifierAttr) == AgentTerminalIdentity.identifier }) else {
             window = nil
+            nativeID = nil
             return .hidden
         }
         guard let row = (CGWindowListCopyWindowInfo(.optionIncludingWindow, native) as? [[String: Any]])?.first,
               let owner = row[kCGWindowOwnerPID as String] as? NSNumber, owner.int32Value == pid else { return nil }
         guard row[kCGWindowIsOnscreen as String] as? Bool == true else {
             window = nil
+            nativeID = nil
             return .hidden
         }
         AXUIElementSetMessagingTimeout(panel, 0.12)
         guard let point = panel.get(Ax.topLeftCornerAttr), let size = panel.get(Ax.sizeAttr) else { return nil }
         window = panel
+        nativeID = native
         return .visible(CGRect(origin: point.asCGPoint, size: size))
+    }
+
+    /// During a mouse resize, follow the last verified panel without
+    /// querying the AX window list or writing geometry back to Ghostty.
+    func liveFrame() -> CGRect? {
+        guard let nativeID,
+              let row = (CGWindowListCopyWindowInfo(.optionIncludingWindow, nativeID) as? [[String: Any]])?.first,
+              (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
+              row[kCGWindowIsOnscreen as String] as? Bool == true,
+              let value = row[kCGWindowBounds as String] as? [String: Any] else { return nil }
+        return CGRect(dictionaryRepresentation: value as CFDictionary)
     }
 
     func apply(_ frame: CGRect, from current: CGRect?) {
@@ -47,7 +62,8 @@ actor AgentTerminalPanel {
         }
     }
 
-    func animate(_ frame: CGRect, from initial: CGRect, opening: Bool, durationMS: Int) async {
+    func animate(_ frame: CGRect, from initial: CGRect, opening: Bool, durationMS: Int,
+                 onFrame: @MainActor @Sendable (CGRect) -> Void) async {
         var current = initial
         let start = ProcessInfo.processInfo.systemUptime
         let duration = Double(durationMS) / 1000
@@ -56,6 +72,7 @@ actor AgentTerminalPanel {
             let progress = duration > 0 && !Task.isCancelled ? min(1, elapsed / duration) : 1
             let next = AgentTerminalGeometry.zoom(frame, progress: opening ? progress : 1 - progress)
             apply(next, from: current)
+            await onFrame(next)
             current = next
             if progress >= 1 { return }
             try? await Task.sleep(for: .milliseconds(12))

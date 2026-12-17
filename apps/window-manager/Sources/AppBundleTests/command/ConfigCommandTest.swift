@@ -76,7 +76,8 @@ struct ConfigCommandTest {
         assertEquals(
             result.stdout,
             [[
-                ".", "agent-terminal", "agent-terminal.duration-ms", "agent-terminal.height-percent", "agent-terminal.width-percent",
+                ".", "agent-terminal", "agent-terminal.border-width", "agent-terminal.duration-ms",
+                "agent-terminal.height-percent", "agent-terminal.shadow-opacity", "agent-terminal.width-percent",
                 "auto-reload-config", "center-focus", "center-focus.percent", "center-focus.small-percent",
                 "center-focus.small-width", "desks", "desks.display", "desks.enabled", "desks.follow-native-spaces",
                 "desks.names", "desks.names.0", "desks.names.1", "effects", "effects.border-width",
@@ -135,6 +136,7 @@ struct ConfigCommandTest {
             "auto-reload-config": .scalar(.bool(false)),
             "agent-terminal": .map([
                 "width-percent": .scalar(.int(64)), "height-percent": .scalar(.int(65)), "duration-ms": .scalar(.int(160)),
+                "border-width": .scalar(.int(4)), "shadow-opacity": .scalar(.int(45)),
             ]),
             "center-focus": .map([
                 "percent": .scalar(.int(60)), "small-percent": .scalar(.int(90)), "small-width": .scalar(.int(1920)),

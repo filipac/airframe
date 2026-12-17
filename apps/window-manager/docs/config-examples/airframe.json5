@@ -99,7 +99,9 @@
   'agent-terminal': {
     'width-percent':  64,      // Initial width on the active display
     'height-percent': 65,      // Initial height before the first manual resize
-    'duration-ms':   160,      // Zoom in and out. Set to 0 for instant toggles.
+    'duration-ms':    160,     // Zoom in and out. Set to 0 for instant toggles.
+    'border-width':     4,     // 0–6 pt in the focus color. Use 0 for no border.
+    'shadow-opacity':  45,     // 0–100 percent. Use 0 for no shadow.
   },
 
   // 06   Desks  ───────────────────────────────────────────────────────────────

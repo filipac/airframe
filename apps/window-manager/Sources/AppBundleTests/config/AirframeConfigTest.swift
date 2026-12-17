@@ -87,6 +87,24 @@ struct AirframeConfigTest {
         }
     }
 
+    @Test func agentTerminalBorderAndShadowCanBeDisabledSeparately() {
+        let defaults = parseConfig("{}", json5: true).config
+        #expect(defaults.agentTerminal.borderWidth == 4 && defaults.agentTerminal.shadowOpacity == 45)
+        for width in [0, 6] {
+            for opacity in [0, 100] {
+                let next = parseConfig("{'agent-terminal':{'border-width':\(width),'shadow-opacity':\(opacity)}}", json5: true)
+                #expect(next.errors.isEmpty)
+                #expect(next.config.agentTerminal.borderWidth == width)
+                #expect(next.config.agentTerminal.shadowOpacity == opacity)
+                #expect(ConfigChanges.describe(from: defaults, to: next.config).count == 2)
+            }
+        }
+        for field in ["'border-width':-1", "'border-width':7", "'border-width':false", "'shadow-opacity':-1",
+                      "'shadow-opacity':101", "'shadow-opacity':0.5"] {
+            #expect(!parseConfig("{'agent-terminal':{\(field)}}", json5: true).errors.isEmpty)
+        }
+    }
+
     @Test func migrationKeepsRealHotkeysAndFallbackGap() {
         let toml = parseConfig("""
             config-version = 2

@@ -5,6 +5,8 @@ struct AgentTerminalConfig: Equatable, Sendable {
     var widthPercent = 64
     var heightPercent = 65
     var durationMS = 160
+    var borderWidth = 4
+    var shadowOpacity = 45
 }
 
 func parseAgentTerminal(_ raw: OrderedJson, _ c: inout ConfigParserContext) -> AgentTerminalConfig {
@@ -24,6 +26,12 @@ func parseAgentTerminal(_ raw: OrderedJson, _ c: inout ConfigParserContext) -> A
                 }
                 if name == "width-percent" { result.widthPercent = amount }
                 else { result.heightPercent = amount }
+            case "border-width":
+                if let pt = value.asIntOrNil, (0...6).contains(pt) { result.borderWidth = pt }
+                else { c.errors.append(.init(field, "Choose 0–6 points")) }
+            case "shadow-opacity":
+                if let percent = value.asIntOrNil, (0...100).contains(percent) { result.shadowOpacity = percent }
+                else { c.errors.append(.init(field, "Choose an integer from 0 to 100")) }
             case "duration-ms":
                 if let ms = value.asIntOrNil, (0...600).contains(ms) { result.durationMS = ms }
                 else { c.errors.append(.init(field, "Choose 0–600 milliseconds")) }

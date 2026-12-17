@@ -12,6 +12,8 @@ final class AgentTerminal: NSObject {
     private static let attentionKey = "airframe.agentTerminal.attention"
     private static let routingKey = "airframe.agentTerminal.routing"
     private let strip = AgentTerminalTabStrip()
+    private let border = AgentTerminalBorder()
+    private var liveResize: Task<Void, Never>?
     private let shortcuts = AgentTerminalShortcuts()
     private var tabs = AgentTerminalTabs()
     private var closePrompt: AgentTerminalIdentity?
@@ -256,6 +258,7 @@ final class AgentTerminal: NSObject {
         let ended = pendingExits
         pendingExits.removeAll()
         for id in ended { sessionEnded(id) }
+        if displayed != nil && display == nil { scheduleRecenter(saveSize: false) }
     }
 
     var isConfirmingClose: Bool { closePrompt != nil && closePrompt == owner && displayed != nil }
@@ -363,15 +366,18 @@ final class AgentTerminal: NSObject {
     private func refreshStrip() {
         guard configured, permitted, let display, let displayed, let selected = tabs.index else {
             strip.hide()
+            border.hide()
             return
         }
+        border.show(around: displayed, in: display.bounds)
         var pins: [Int: AgentTerminalPin] = [:]
         var signals: [Int: AgentSignal] = [:]
         for (index, id) in tabs.order.enumerated() {
             pins[index] = tabs.routing.pins[id]
             signals[index] = tabs.attention[id]
         }
-        let visible = strip.show(above: displayed, in: display.bounds, titles: tabs.titles,
+        let edge = CGFloat(config.agentTerminal.borderWidth)
+        let visible = strip.show(above: displayed.insetBy(dx: -edge, dy: -edge), in: display.bounds, titles: tabs.titles,
                                  selected: selected, pins: pins, signals: signals, confirming: isConfirmingClose)
         if !visible, isConfirmingClose {
             closePrompt = nil
@@ -388,6 +394,9 @@ final class AgentTerminal: NSObject {
     }
 
     private func clearPresentation() {
+        liveResize?.cancel()
+        liveResize = nil
+        border.hide()
         closePrompt = nil
         strip.hide()
         shortcuts.stop()
@@ -533,6 +542,8 @@ final class AgentTerminal: NSObject {
         }
         configure()
         pendingResize?.cancel()
+        liveResize?.cancel()
+        liveResize = nil
         transitioning = true
         defer { endTransition() }
         closePrompt = nil
@@ -595,7 +606,8 @@ final class AgentTerminal: NSObject {
         guard let panel, let process, let owner else { return "The terminal has closed." }
         strip.hide()
         shortcuts.stop()
-        if duration > 0 { await panel.animate(frame, from: frame, opening: false, durationMS: duration) }
+        if duration > 0 { await animate(panel, frame, from: frame, opening: false, duration: duration) }
+        border.hide()
         guard configured, permitted, await AgentTerminalPanel.requestToggle(process, owner: owner, panel: panel, opening: false),
               await waitForPanel(panel, visible: false) != nil else {
             await panel.apply(frame, from: nil)
@@ -637,11 +649,19 @@ final class AgentTerminal: NSObject {
         }
         display = destination
         if !process.isActive { process.activate() }
-        await panel.animate(full, from: frame, opening: true, durationMS: duration)
+        await animate(panel, full, from: frame, opening: true, duration: duration)
         displayed = full
         rememberSelection(owner, in: context)
         refreshStrip()
         return nil
+    }
+
+    private func animate(_ panel: AgentTerminalPanel, _ frame: CGRect, from start: CGRect,
+                         opening: Bool, duration: Int) async {
+        await panel.animate(frame, from: start, opening: opening, durationMS: duration) { [weak self] current in
+            guard let self, self.configured, self.panel === panel, let display = self.display else { return }
+            self.border.show(around: current, in: display.bounds)
+        }
     }
 
     private func waitForPanel(_ panel: AgentTerminalPanel, visible: Bool?) async -> AgentTerminalPanel.State? {
@@ -669,12 +689,30 @@ final class AgentTerminal: NSObject {
     }
 
     @objc private func screenChanged() {
+        border.hide()
         display = nil
         scheduleRecenter(saveSize: false)
     }
 
+    /// Coalesce bursts of AX notifications. Follow a manual resize while
+    /// the mouse is held, but save and recenter only once it is released.
+    private func followResize(_ panel: AgentTerminalPanel) {
+        guard liveResize == nil, displayed != nil, let display, isLeftMouseButtonDown,
+              config.agentTerminal.borderWidth > 0 || config.agentTerminal.shadowOpacity > 0 else { return }
+        liveResize = Task { @MainActor in
+            defer { if !Task.isCancelled { self.liveResize = nil } }
+            while !Task.isCancelled, isLeftMouseButtonDown {
+                guard let frame = await panel.liveFrame(), !Task.isCancelled, !transitioning,
+                      self.panel === panel, self.display == display, configured else { return }
+                border.show(around: frame, in: display.bounds)
+                try? await Task.sleep(for: .milliseconds(24))
+            }
+        }
+    }
+
     private func scheduleRecenter(saveSize: Bool) {
         guard configured, !transitioning, let panel, process?.isTerminated == false else { return }
+        if saveSize { followResize(panel) }
         pendingResize?.cancel()
         pendingResize = Task { @MainActor in
             // Ghostty recenters during live resize. Wait for mouse-up before
