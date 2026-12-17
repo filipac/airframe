@@ -1,71 +1,143 @@
-# Scrolling desks
+# Scrolling one workspace
 
-**Proposal for a future build.** Keep Home and Work tiled. Add a desk called Studio, choose **Screen mode → Scrolling**, and try it on one display or all four. The existing ⌥ H/J/K/L bindings navigate within Studio. macOS keeps its own desktop gestures for switching linked desks across displays. Moving through columns on Studio changes only the display you’re using.
+[Watch the phone demo](0.2.3/07-scrolling-and-drag.mp4) · [Open the interactive example](scrolling-desks.html) · [Back to Airframe](../README.md)
 
-On **Studio · Z**, put two browsers in an accordion beside an editor. Open a terminal from the editor. It gets a new column on the right, with both previous widths intact. On a display that fits two columns, the star marks focus.
+Keep your browser stack and editor side by side. When you need a terminal, bring it into view without making either of the other columns narrower. Airframe borrows the focus-driven navigation of [ChainYourMac](https://chainyourmac.com/) and keeps your existing groups and shortcuts.
 
-```text
-Before       [  Browsers ][ *Editor   ]
-Open         [  Editor   ][ *Terminal ]
-⌥ H          [ *Editor   ][  Terminal ]
-⌥ H again    [ *Browsers ][  Editor   ]
-```
+## Start with Home · C
 
-The first move left only changes focus. The second brings the browsers back. Switching to Work and returning restores that view.
+1. On Home, open C. With the example letter bindings, press **⌥C**.
+2. Open Companion with **⌥ Return**. Find **C · Tiling ▾** on the Desks row.
+3. Under **This workspace · C on Home**, choose **Scrolling**. Work · C keeps its own layout.
+4. Focus an editor next to a stack of browsers. Open a regular terminal window. The popup Agent Terminal stays outside the strip.
+5. Press **⌥H** twice. The first press focuses the visible editor. The second brings the browsers back. Try **⌥J/K** inside the stack and **⌥L** to move right.
 
-## What to borrow
+<a href="0.2.3/06-scrolling.png"><img alt="The Companion mode control and the two successive views of a three-column workspace" src="0.2.3/06-scrolling.png" width="370"></a>
 
-[ChainYourMac](https://chainyourmac.com/) documents independent strips per display and Space, focus-driven scrolling, adjustable widths, stacks, tabs and pinned columns. Its [setup guide](https://chainyourmac.com/setup) recommends separate Spaces and warns about conflicting swipes and windows crossing into adjacent displays. Airframe should keep [shared Spaces](https://support.apple.com/guide/mac-help/change-desktop-dock-settings-mchlp1119/mac) for synchronized desk changes. Use whole columns and keyboard navigation. Leave all trackpad gestures to macOS and the focused app. The trade-off is occasional unused space at an edge.
+To switch back, choose **Tiling** in **C · Scrolling ▾**. **Clear workspace override** follows the screen or desk default again. The same menu lets you set the focused display or a desk default. It appears when desks are enabled and both Airframe and Companion support screen modes.
 
-## Add a desk
+### Keep a column in the middle
 
-**Available today.** With desks enabled, add `'Studio'` to `desks.names` in JSON5. An unlinked desk works on the current desktop. For native swipes, enable `follow-native-spaces`, use the **+** in [Mission Control](https://support.apple.com/guide/mac-help/work-in-multiple-spaces-mh14112/mac) if a third desktop is needed, open it and check **Airframe → Desk → Link Current Space to Desk → Studio**. Verify with `./dist/airframe desk list --json`. Normal launches with the default config path persist explicit links. Trial links last for the process.
+Choose **Center on focus** in the column menu. On a two-column layout, the editor can sit in the middle with part of the previous and next columns on either side. **⌥H/L** keeps the new focus in the middle. Select the same command again to return to ordinary placement.
 
-**Proposed UI.** In Companion, **Add desk** asks for a name and a screen mode, then offers to link an existing ordinary desktop. Show the previous link before rebinding. Allow per-display overrides. Preserve comments when editing the config and show the effective mode in the reload HUD.
+Only complete columns are real interactive windows. A partial column is a clickable snapshot of its most recent window. It stays inside this screen even when another monitor touches its edge. No screen image goes to disk. If Screen Recording permission is unavailable or the app cannot be captured, click the icon or label to focus it.
 
-**Future JSON5 only.** The current parser rejects `screen-modes`. Omitted desks keep the existing layout. Match display overrides by UUID, with a friendly name in the picker.
+| Action | Key | CLI |
+| --- | --- | --- |
+| Center on focus | **⌥⇧.** | `airframe column center` |
+| Cycle width | **⌥⇧,** | `airframe column cycle-width` |
+| Full width or restore | **⌥⇧/** | `airframe column full-width` |
+| Automatic width | Column menu | `airframe column reset-width` |
+
+Full width applies to one column and keeps its stack together. The original size is still there when you toggle it off. This works independently of macOS full screen.
+
+### Choose the visible columns
+
+Next to **C · Scrolling**, choose **Up to 2 columns ▾**. Pick a maximum from 1 to 5. At **Up to 3 columns**, your browser fills the display. Open an editor and each takes half. Open a terminal and each takes a third. Stack two browsers and both share the same column. Close the terminal and the two remaining columns return to halves.
+
+If there are more columns than fit, a small indicator appears at the bottom of that display. **2–3 / 5** means you’re looking at columns 2 and 3 of 5. The bright mark identifies the focused column. Click a mark to focus a column directly, click an arrow, or scroll horizontally over the indicator. A trackpad gesture advances once. Hold **⌥** to cycle columns with the horizontal wheel anywhere on that display. The indicator hides when everything fits, when you change to tiling, or during Group Zoom and Center Focus.
+
+A manual resize keeps that column’s preferred width. The limit still applies. As soon as there’s enough room, Airframe reveals the next whole column, including its gap. If the next is too wide, it checks the preceding one. It won't skip a wide neighbor or shrink another column to make it fit. Choose a count to reset the widths. An app’s own minimum size may limit how narrow a window can get.
+
+### What changes
+
+- Each branch of the top horizontal tile split becomes one column. A vertical split or accordion at the root stays together as a single column. Use a horizontal tile split to see several columns.
+- The default limit is two columns. A horizontal resize changes a column’s preferred width between 20% and 100%. Airframe remembers ordinary tile proportions separately. A resize can reveal a clipped preview in the room left over. Center on focus can show one on both sides.
+- Focus moves the strip only as far as necessary. A stack can contain tiles or an accordion. Group Zoom and Center Focus temporarily cover the view. Horizontal navigation uses your normal focus bindings. Native desktop swipes still belong to macOS.
+- Each desk has its own choices. A workspace rule travels with the workspace across displays. The same workspace name on another desk is independent. A new window that normally floats still floats.
+- The interactive HTML example uses Airframe’s sample artwork and a simplified two-column model. It runs locally and can’t change your desktop. The video uses frames from the native layout engine and the Companion control, with simulated inputs.
+
+### Pin a reference and keep moving
+
+Open **⌥ Return → Up to 2 columns ▾ → Pinning**. Pick **Pin left** or **Pin right** on the window you want to keep. A pin occupies one slot. On a two-column display you now have one fixed column and a moving strip. The bottom indicator counts the moving columns.
+
+Under **⌥H/L and wheel**, choose how focus moves on this desk and workspace.
+
+| Choice | Pin on the left, editor and terminal in the strip |
+| --- | --- |
+| **Include pinned column** (default) | With wrap enabled, **⌥L** goes from the editor to the terminal, then the pin, then the editor. |
+| **Skip pinned column** | **⌥H/L** stays in the strip. Click the pin to work there. Either direction takes you back to the last moving column. |
+| **Use configuration** | Remove this workspace’s temporary selection and follow the JSON5 preference. |
+
+**Hold ⌥ and turn the horizontal thumb wheel** over any app on a scrolling display to cycle in either direction. It wraps even when keyboard navigation stops at a boundary. The pointer chooses the display. Ordinary scrolling, vertical movement and other modifier combinations stay with the app. You can still scroll horizontally over the bottom indicator without a modifier.
+
+The menu changes take effect immediately and survive a trial restart. They leave the JSON5 file alone. For a permanent default, set `'focus-pinned'` in `desks`. A named workspace can override that value as shown below. The corresponding commands are `airframe column focus-pinned include`, `skip` and `config`.
+
+### Share one column between apps
+
+Open the column menu in Companion. **Stacks and tabs** lets a browser and an editor share a column, even though they are separate apps. A stack counts once toward the limit. **Move and focus** works on entire columns.
+
+| Action | Key or menu | Command after `airframe column` |
+| --- | --- | --- |
+| Join an adjacent column as a tab | **⌥⇧[** or **⌥⇧]** | `tab-left` / `tab-right` |
+| Switch a stack between tabs and its previous layout | **⌥⇧'** or **Show as tabs** | `tabs` |
+| Select another tab | Click its title or use **⌥J/K** | `airframe focus down` / `airframe focus up` |
+| Stack with a neighbor | **Stack with left/right** | `stack-left` / `stack-right` |
+| Give the current window its own column | **Pop out to left/right** | `pop-left` / `pop-right` |
+| Match the heights in a vertical stack | **Equal heights** | `balance` |
+| Move a whole column | **⌥⇧H/L** or **Move and focus** | `move first`, `move last` or `move 3` |
+| Go to a column | **Move and focus** | `focus first`, `focus last` or `focus 3` |
+
+Positions start at 1 and exclude the pin. The tab strip remembers the active window. Returning to the stack restores its split proportions. These controls leave browser tabs, macOS tabs and Agent Terminal sessions alone.
+
+## Save a default
+
+In `~/.config/airframe/airframe.json5`, add `'screen-modes'` inside your existing `desks` block. Keep your desk names. If your first desk is Personal, use `Personal` instead of `Home` in the rule.
 
 ```json5
 {
   desks: {
     enabled: true,
-    names: ['Home', 'Work', 'Studio'],
+    names: ['Home', 'Work'],
     'follow-native-spaces': true,
+
+    // Navigation defaults for scrolling workspaces
+    'option-scroll':        true,   // Hold Option and use the horizontal wheel
+    'invert-option-scroll': false,  // Reverse just this shortcut
+    'focus-pinned':         true,   // Include pins in the cycle
+
     'screen-modes': {
-      Studio: {
-        default: 'scrolling',
-        // Optional exception for a presentation screen.
-        displays: { '<display-uuid>': 'tiling' },
+      Home: {
+        default: 'tiling',
+        workspaces: { C: 'scrolling' },
+        'focus-pinned': { C: false },  // Skip pins only on Home · C
+        columns:    { C: 3 },  // Optional. Two is the default.
+        // Optional. A UUID from snapshot --json also works here.
+        // displays: { 'Studio Display': 'scrolling' },
       },
     },
   },
 }
 ```
 
-## Controls
+A workspace choice takes precedence over a display rule. A temporary desk default replaces temporary display choices and keeps workspace rules. **Reset all overrides on this desk** restores the whole desk’s config. Updating the configured modes for one desk clears its temporary overrides on the next successful reload. Other config edits leave them alone.
 
-Keep the existing `focus left`, `focus down`, `focus up` and `focus right` commands and keybindings. Moving focus scrolls just enough to reveal the new selection. No new gesture recognizer or shortcut layer is needed.
+## Use the CLI
 
-| Action | Proposed behavior |
-| --- | --- |
-| ⌥ H / L | Navigate within a nested horizontal split first, then reveal the adjacent column’s most recent window. At the ends, honor existing focus boundary, wrap and monitor rules. Never change desks implicitly. |
-| ⌥ J / K | Navigate the stack or accordion within a column. Preserve nested splits. |
-| ⌥ [ / ] and Group Zoom | Navigate columns directly. Zoom temporarily fills the display with one column. Center Focus takes priority. Restore the previous view on exit, revealing the new focus if needed. |
-| Horizontal resize | Adjust only that column. Offer ⅓, ½, ⅔ and full width presets. Vertical resize keeps adjusting the inner split. |
-| Option-drag | Drag from anywhere in a tile. Drop inside a visible column to join it, or on a divider or outer edge to create a column. Preview the result. Cancel on Escape, desk change or stale target. Respect `option-drag-groups`. |
-| Window Deck / Companion | Include offscreen columns in the workspace list. Choosing a window reveals it. Keep ⌥⌘ and ⌃⌥ free for Deck. |
+Commands target the current desk. They don’t edit the config. `try.sh` can carry temporary choices through a local restart. Use JSON5 to make them survive a new login.
 
-## Implementation path
+```sh
+# Just workspace C
+./dist/airframe desk mode scrolling --workspace C
+./dist/airframe desk mode scrolling --workspace C --columns 3
+./dist/airframe desk mode config --workspace C
 
-1. **Model the viewport in Swift.** Keep one [workspace](../apps/window-manager/Sources/AppBundle/tree/Workspace.swift) tree per desk and workspace. Store preferred column fractions there, plus the first visible column per display UUID. Derive order from the first horizontal tile split. Treat a vertical root or root accordion as one column. [GroupScope](../apps/window-manager/Sources/AppBundle/tree/GroupScope.swift) can descend into a lone stack, so retain the column boundary through normalization. Insert new tiled windows beside the focused column after applying window rules. Background arrivals keep focus and scroll position. Move layout state with `move-workspace`. Recompute frames on the destination display.
-2. **Project visible columns.** A pure planner takes usable bounds, gaps, minimum sizes and focus. Choose the smallest shift that reveals the target. For a 1,600-point area and a 12-point gap, two half-width columns get 794 points each. Extend [WorkspaceProjection](../apps/window-manager/Sources/AppBundle/tree/CenterFocus.swift) and [refresh](../apps/window-manager/Sources/AppBundle/layout/refresh.swift) to reveal visible branches and park the rest. Bypass outer [tile redistribution](../apps/window-manager/Sources/AppBundle/layout/layoutRecursive.swift) and preserve ordinary split weights. Keep floating dialogs and Agent Terminal independent.
-3. **Prove safe motion.** Use existing Accessibility frame writes, effects and Reduce Motion. Animate only within the display. Never interpolate from a parking corner. Cancel stale writes during native slides and wait for [desk confirmation](../apps/window-manager/Sources/AppBundle/desks/DeskActions.swift). Skip unchanged frames. Test parking on every monitor edge before enabling scrolling there. If a window refuses to fit or parking spills, restore ordinary tiling on that display and explain why. No new privileged helper or screen capture is planned.
-4. **Expose state, then polish.** Add optional mode, column and viewport fields to [desktop snapshots](../packages/AirframeProtocol/Sources/AirframeProtocol/State.swift). Keep [MCP](../apps/mcp-server/README.md) read-only by default, titles opt-in and mutations revision-checked. Keep previews local and scoped to the selected desk. Start with session-only strip state. Later evaluate an icon strip, pinning and restart recovery.
+# Just one display. A one-based monitor number also works.
+./dist/airframe desk mode scrolling --monitor focused
+./dist/airframe desk mode tiling --monitor mouse
 
-## Acceptance checks
+# Set a desk default, then return the whole desk to the config
+./dist/airframe desk mode scrolling
+./dist/airframe desk mode config
+```
 
-- Use only ⌥ H/J/K/L to traverse a long strip and its stacked windows. Check that the viewport stays still while the destination is visible and other displays stay put.
-- Open, resize, reorder, stack and close columns. Verify exact widths, deterministic successor focus and unchanged tile ratios after toggling modes.
-- Switch Studio → Work → Studio with the same workspace names on both. Check independent anchors on four displays, no writes during the native slide and no second animation afterward.
-- Test side-by-side and stacked displays, negative origins, mixed scaling, disconnect/reconnect, rapid reversals, fullscreen and minimum-size apps. Confirm no parked window appears on a neighbor.
-- Verify idle refreshes issue zero frame writes, stale MCP actions fail, and a rejected config reload preserves the previous mode and all windows.
+There’s no default global mode toggle. To add your own keys, put two free bindings in `mode.main.binding`. These examples target C on whichever desk is active.
+
+```json5
+'ctrl-alt-s': 'desk mode scrolling --workspace C',
+'ctrl-alt-t': 'desk mode tiling --workspace C',
+```
+
+## Check the result
+
+Run `./dist/airframe snapshot --json`. Each workspace reports `screenMode`. With an active scrolling layout, `scrollingFirst` is a zero-based column index, `scrollingVisibleCount` and `scrollingColumnCount` describe the range, and `scrollingWidths` reports width preferences. `scrollingCapacity` reports the maximum number of whole columns, even after you resize one or close some of your windows. Monitor UUIDs appear when macOS supplies them. The sample walkthrough uses three columns, so moving to the last column changes the range from 1–2 to 2–3.
