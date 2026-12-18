@@ -61,7 +61,9 @@ Under **⌥H/L and wheel**, choose how focus moves on this desk and workspace.
 | **Skip pinned column** | **⌥H/L** stays in the strip. Click the pin to work there. Either direction takes you back to the last moving column. |
 | **Use configuration** | Remove this workspace’s temporary selection and follow the JSON5 preference. |
 
-**Hold ⌥ and turn the horizontal thumb wheel** over any app on a scrolling display to cycle in either direction. It wraps even when keyboard navigation stops at a boundary. The pointer chooses the display. Ordinary scrolling, vertical movement and other modifier combinations stay with the app. You can still scroll horizontally over the bottom indicator without a modifier.
+**Hold ⌥ and turn the horizontal thumb wheel** over any app on a scrolling display to move one column at a time in either direction. The pointer chooses the display. Ordinary scrolling, vertical movement and other modifier combinations stay with the app. You can still scroll horizontally over the bottom indicator without a modifier.
+
+The wheel loops by default. From build 23, uncheck **⌥ Return → Up to … columns → Scrolling preferences → Loop ⌥ scroll at ends** to stop at the first and last columns. If you skip the pin, the first and last moving columns are the limits. **⌥H/L** keeps its own boundary behavior. Set `'wrap-option-scroll': false` under `desks` to make this the default.
 
 The menu changes take effect immediately and survive a trial restart. They leave the JSON5 file alone. For a permanent default, set `'focus-pinned'` in `desks`. A named workspace can override that value as shown below. The corresponding commands are `airframe column focus-pinned include`, `skip` and `config`.
 
@@ -108,10 +110,11 @@ Positions start at 1 and exclude the pin. The tab strip remembers the active win
 | Centering → Center once | Centers the current column until you focus a different moving column. | `center-once` |
 | Centering → Center on overflow | Centers when the focused column and its left neighbor are too wide to fit together. | `center-overflow` |
 | Scrolling preferences → Show app icons in the bar | Replaces the dots with app icons. Keeps the bar available when two or more moving columns all fit. | `icons` |
+| Loop ⌥ scroll at ends | Toggle whether the horizontal wheel with Option wraps to the opposite end of the strip. | `wrap-option-scroll` |
 | Keep widths when windows close | With a limit of three, two automatic columns each use a third. Switch this off for the usual halves. | `fixed-widths` |
 | Keep focus border visible | Leaves the outline on the focused tile after motion finishes. | `focus-border` |
 | Dim inactive windows | Darkens the other visible tiles on this workspace. They remain clickable. | `dim-inactive` |
-| Use configured preferences | Resets centering, automatic sizing, appearance and pin navigation. Keeps the layout, pin and manual sizes. | `reset-options` |
+| Use configured preferences | Resets centering, automatic sizing, appearance, wheel and pin navigation. Keeps the layout, pin and manual sizes. | `reset-options` |
 
 The width shortcut **⌥⇧,** steps through the configured percentages. Use 1 to 12 increasing values from 20 to 100. The values 33 and 67 use exact thirds. A pin can occupy up to two thirds.
 
@@ -129,6 +132,7 @@ In `~/.config/airframe/airframe.json5`, add `'screen-modes'` inside your existin
     // Navigation defaults for scrolling workspaces
     'option-scroll':        true,   // Hold Option and use the horizontal wheel
     'invert-option-scroll': false,  // Reverse just this shortcut
+    'wrap-option-scroll':   true,   // Build 23+. Set to false to stop at either end
     'focus-pinned':         true,   // Include pins in the cycle
 
     // Optional in build 13. Leave this block out on earlier builds.
