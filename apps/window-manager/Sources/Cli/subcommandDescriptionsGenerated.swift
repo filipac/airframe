@@ -9,6 +9,7 @@ let subcommandDescriptions = [
     ["  close", "Close the focused window"],
     ["  column", "Manage scrolling columns, stacks and tabs"],
     ["  config", "Query AeroSpace config options"],
+    ["  debug-layout", "Outline the focused workspace and show its live layout tree"],
     ["  debug-windows", "Interactive command to record Accessibility API debug information to create bug reports"],
     ["  desk", "Switch the workspace layout across all displays"],
     ["  echo", "Print arguments and interpolation variables to stdout"],

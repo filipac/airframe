@@ -139,6 +139,25 @@ final class StoreTests: XCTestCase {
     }
 
     @MainActor
+    func testLayoutDebugFollowsManagerCapabilityAndCustomBindings() throws {
+        let client = Fixtures.airframeClient()
+        let store = Store(client: client, interactive: false)
+        var snapshot = client.fetch()
+        snapshot.capabilities.insert("debug-layout")
+        store.apply(snapshot)
+        let debug = try XCTUnwrap(store.commandGroups.flatMap(\.commands).first { $0.title == "Layout debug" })
+        XCTAssertEqual(store.shortcut(for: debug), "I")
+        guard case .run(["debug-layout", "toggle"], true) = debug.action else { return XCTFail("Should dismiss the panel and toggle the overlay") }
+        var config = Config()
+        config.commands = [CustomCommand(title: "Mine", key: "i", aerospace: "focus left")]
+        store.prepareForShow(snapshot, config: config)
+        XCTAssertNil(store.shortcut(for: debug))
+        snapshot.capabilities.remove("debug-layout")
+        store.apply(snapshot)
+        XCTAssertFalse(store.commandGroups.flatMap(\.commands).contains { $0.title == "Layout debug" })
+    }
+
+    @MainActor
     func testGroupShortcutsAndTargeting() throws {
         let script = Script(.connected(Fixtures.airframe))
         let state = Fixtures.desktop()

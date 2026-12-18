@@ -199,7 +199,8 @@ final class Store: ObservableObject {
             }
             return
         }
-        let commandsChanged = switched || snapshot.modes != modes || snapshot.supportsGroups != snap.supportsGroups
+        let commandsChanged = switched || snapshot.modes != modes || snapshot.supportsGroups != snap.supportsGroups ||
+            snapshot.capabilities.contains("debug-layout") != snap.capabilities.contains("debug-layout")
         let changedDesk = snapshot.desks?.active != snap.desks?.active
         let transition = deskSwitch
         let arrived = !switched && transition != nil && transition?.target == snapshot.desks?.active &&
@@ -280,7 +281,7 @@ final class Store: ObservableObject {
 
     private func rebuildCommands() {
         groups = Catalog.groups(modes: modes, managerName: snap.session?.name ?? "Manager",
-                                custom: config.commands ?? [])
+                                custom: config.commands ?? [], layoutDebug: snap.capabilities.contains("debug-layout"))
         keyMap = [:]
         // Lay down built-ins first, preserving the user's custom-key precedence.
         for command in Catalog.sceneCommands + groupCommands + groups.flatMap(\.commands) {

@@ -193,7 +193,7 @@ enum Catalog {
         Command("Next group", Key("]", .cmd), "focus-group next"),
     ]
 
-    static func groups(modes: [String], managerName: String, custom: [CustomCommand]) -> [CommandGroup] {
+    static func groups(modes: [String], managerName: String, custom: [CustomCommand], layoutDebug: Bool = false) -> [CommandGroup] {
         var groups = [
             CommandGroup(title: "Workspace", commands: [
                 Command("Go to…", Key("w"), .pending(.goWorkspace)),
@@ -264,7 +264,8 @@ enum Catalog {
                 Command("Run command…", Key(";", .shift), .pending(.raw)),
                 Command("Reload config", Key("r", .cmd), "reload-config"),
                 Command("Enable / disable", nil, "enable toggle"),
-            ] + modes.map { Command("Mode: \($0)", nil, .run(["mode", $0])) }),
+            ] + (layoutDebug ? [Command("Layout debug", Key("i"), .run(["debug-layout", "toggle"], closes: true))] : [])
+                + modes.map { Command("Mode: \($0)", nil, .run(["mode", $0])) }),
         ]
         let customCommands = custom.compactMap { entry -> Command? in
             let key = entry.key.flatMap(Key.init(config:))

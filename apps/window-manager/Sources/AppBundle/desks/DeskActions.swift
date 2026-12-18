@@ -317,6 +317,7 @@ enum DeskActions {
             WindowDeck.shared.dismiss()
             AirframeEffects.shared.reset()
             ScrollingIndicators.reset()
+            LayoutDebugOverlay.shared.dismiss()
             for app in MacApp.allAppsMap.values { app.cancelPendingGeometry() }
         }
         name = target
@@ -451,6 +452,7 @@ enum DeskActions {
             WindowDeck.shared.dismiss()
             AirframeEffects.shared.reset()
             ScrollingIndicators.reset()
+            LayoutDebugOverlay.shared.dismiss()
             for app in MacApp.allAppsMap.values { app.cancelPendingGeometry() }
         }
         pendingChange?.cancel()

@@ -1,0 +1,30 @@
+= aerospace-debug-layout(1)
+include::util/man-attributes.adoc[]
+:manname: aerospace-debug-layout
+// tag::purpose[]
+:manpurpose: Outline the focused workspace and show its live layout tree
+// end::purpose[]
+
+== Synopsis
+[verse]
+// tag::synopsis[]
+aerospace debug-layout [-h|--help] [toggle|on|off]
+
+// end::synopsis[]
+
+== Description
+
+// tag::body[]
+{manpurpose}
+
+The overlay follows keyboard focus across displays. Container numbers describe
+the current tree. Window numbers are Airframe window IDs. Hidden tabs and
+offscreen columns stay in the tree. Only visible tiles get outlines.
+
+The overlay lets clicks pass through and turns off when Airframe quits.
+Run the command without an argument to toggle it.
+
+include::./util/conditional-options-header.adoc[]
+
+-h, --help:: Print help
+// end::body[]

@@ -22,6 +22,8 @@ extension CmdArgs {
                 command = ColumnCommand(args: self as! ColumnCmdArgs)
             case .config:
                 command = ConfigCommand(args: self as! ConfigCmdArgs)
+            case .debugLayout:
+                command = DebugLayoutCommand(args: self as! DebugLayoutCmdArgs)
             case .debugWindows:
                 command = DebugWindowsCommand(args: self as! DebugWindowsCmdArgs)
             case .echo:

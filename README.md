@@ -59,6 +59,14 @@ In the [example profile](apps/window-manager/docs/config-examples/airframe.json5
 
 **Center Focus** uses 60% of the usable width and height on large external displays, and 90% on a built-in display or one up to 1920 logical points wide. The original tile, floating frame or zoomed group remains available when you exit.
 
+## Layout Debug
+
+Press **⌥ Return**, then **I**, or choose **Layout Debug** from the Airframe menu. Repeat to hide it. The overlay follows the focused workspace and lets clicks pass through. It turns off when you pause or quit Airframe.
+
+The tree lists splits and tab groups as **N** nodes and windows as **W** leaves. Dashed outlines mark containers. The focused window has a solid mint outline and the other visible windows have solid blue outlines. The numbers next to **W** are Airframe window IDs. Dimensions are in points. Hidden tabs and offscreen columns stay in the tree without outlines.
+
+Run `./dist/airframe debug-layout on`, `off` or `toggle` from the command line. To assign a direct shortcut, bind `debug-layout toggle` in your main mode.
+
 ## Drag between groups
 
 Hold **⌥** and drag from inside a tiled window. The highlight shows where the window will land. Release the mouse first to place it. Press **Esc**, release **⌥** first or drop outside a target to cancel.

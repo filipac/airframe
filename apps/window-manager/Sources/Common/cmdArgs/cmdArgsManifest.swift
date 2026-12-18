@@ -8,6 +8,7 @@ public enum CmdKind: String, CaseIterable, Equatable, Sendable {
     case closeAllWindowsButCurrent = "close-all-windows-but-current"
     case column
     case config
+    case debugLayout = "debug-layout"
     case debugWindows = "debug-windows"
     case echo
     case enable
@@ -77,6 +78,8 @@ func initSubcommands() -> [String: any SubCommandParserProtocol] {
                 result[kind.rawValue] = SubCommandParser(parseColumnCmdArgs)
             case .config:
                 result[kind.rawValue] = SubCommandParser(parseConfigCmdArgs)
+            case .debugLayout:
+                result[kind.rawValue] = SubCommandParser(DebugLayoutCmdArgs.init)
             case .debugWindows:
                 result[kind.rawValue] = SubCommandParser(DebugWindowsCmdArgs.init)
             case .echo:

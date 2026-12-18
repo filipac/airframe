@@ -20,6 +20,7 @@ public func menuBar(viewModel: TrayMenuModel) -> some Scene {
 private struct AirframeMenu: View {
     @ObservedObject var model: TrayMenuModel
     @ObservedObject private var effects = AirframeEffects.shared
+    @ObservedObject private var layoutDebug = LayoutDebugOverlay.shared
 
     var body: some View {
         if model.axPermissionStatus == .granted {
@@ -45,6 +46,10 @@ private struct AirframeMenu: View {
                     WorkspaceInspectorPanel.shared.show()
                 }
                 .keyboardShortcut("i")
+                if serverArgs.onlyPID == nil && !serverArgs.isReadOnly {
+                    Toggle("Layout Debug", systemImage: "point.3.connected.trianglepath.dotted",
+                           isOn: $layoutDebug.isEnabled)
+                }
                 workspaceMenu
                 if let desks = model.desks {
                     DesksMenu(state: desks)

@@ -21,6 +21,7 @@ aerospace -h;
     | config --all-keys
     | config --config-path
 
+    | debug-layout [toggle|on|off]
     | debug-windows [--window-id <window_id>]
 
     | echo [--stderr|--window <window_id>]... --
