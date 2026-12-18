@@ -1,14 +1,21 @@
 import AppKit
 import Common
 
-/// Only intercept the left button in a managing session. The annotated
-/// stream identifies the actual receiver even when a panel covers a tile.
+/// Intercept before WindowServer interprets an Option-press on another
+/// application as a request to hide every window of the active app.
 @MainActor
 enum GroupDragInput {
     enum Delivery {
         case forward
         case consume
         case click(CGEvent)
+        case focus(Window)
+
+        /// Replaying Option-down across apps would trigger the hide we just
+        /// prevented. Activate the original tile without clicking its controls.
+        @MainActor static func shortClick(_ press: CGEvent, on window: Window, frontmostPID: pid_t?) -> Delivery {
+            window.app.pid == frontmostPID ? .click(press) : .focus(window)
+        }
     }
 
     private static var tap: CFMachPort?
@@ -30,7 +37,7 @@ enum GroupDragInput {
         let mask: CGEventMask = 1 << CGEventType.leftMouseDown.rawValue |
             1 << CGEventType.leftMouseDragged.rawValue | 1 << CGEventType.leftMouseUp.rawValue
         guard let port = unsafe CGEvent.tapCreate(
-            tap: .cgAnnotatedSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
             eventsOfInterest: mask, callback: { proxy, type, event, _ in
                 if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
                     MainActor.assumeIsolated {
@@ -44,6 +51,9 @@ enum GroupDragInput {
                     switch GroupDrag.shared.capture(type, event) {
                         case .forward: return false
                         case .consume: return true
+                        case .focus(let window):
+                            Task { @MainActor in window.nativeFocus() }
+                            return true
                         case .click(let press):
                             // Deliver immediately before the real up, after
                             // this tap, with click count and modifiers intact.
@@ -62,26 +72,16 @@ enum GroupDragInput {
         if !enabled { configure() }
     }
 
-    /// Keep a native resize rim. Never substitute a tile by geometry alone
-    /// when a popup, sheet, the Deck or a floating window is in front of it.
-    static func receiver(_ event: CGEvent) -> CGWindowID? {
-        for field in [CGEventField.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, .mouseEventWindowUnderMousePointer] {
-            let id = event.getIntegerValueField(field)
-            if id != 0 { return CGWindowID(exactly: id) }
-        }
-        guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
-                                                     kCGNullWindowID) as? [[String: Any]] else { return nil }
-        return frontWindow(rows, at: event.location)
-    }
-
-    static func frontWindow(_ rows: [[String: Any]], at point: CGPoint) -> CGWindowID? {
-        for row in rows {
-            guard (row[kCGWindowAlpha as String] as? Double ?? 1) > 0,
-                  let raw = row[kCGWindowBounds as String] as? [String: Any],
-                  let frame = CGRect(dictionaryRepresentation: raw as CFDictionary),
-                  frame.contains(point) else { continue }
-            return row[kCGWindowNumber as String] as? CGWindowID
-        }
-        return nil
+    /// The early tap has no annotated window ID. Use AppKit's mouse-down
+    /// hit test so click-through overlays are transparent but a popup blocks
+    /// the tile underneath. AppKit expects the global bottom-left origin.
+    static func receiver(
+        _ event: CGEvent,
+        hitTest: (CGPoint) -> Int = { NSWindow.windowNumber(at: $0, belowWindowWithWindowNumber: 0) },
+    ) -> CGWindowID? {
+        let annotated = event.getIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent)
+        if annotated != 0 { return CGWindowID(exactly: annotated) }
+        let number = hitTest(event.unflippedLocation)
+        return number > 0 ? CGWindowID(exactly: number) : nil
     }
 }

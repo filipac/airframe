@@ -144,7 +144,7 @@ final class GroupDrag {
             stop(drag)
             guard decision == .click, drag.valid, drag.target.origin.isCurrent, !IsSecureEventInputEnabled(),
                   GroupDragInput.receiver(event) == drag.native else { return .consume }
-            return .click(press)
+            return .shortClick(press, on: drag.window, frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier)
         }
         // Never synthesize a click on a real drag, even if it ended before
         // the first frame tick or the destination was rejected.

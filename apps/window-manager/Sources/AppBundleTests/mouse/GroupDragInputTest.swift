@@ -47,16 +47,44 @@ struct GroupDragInputTest {
         }
     }
 
-    @Test func frontmostPanelBlocksTheTileUnderneath() {
-        func row(_ number: CGWindowID, _ rect: CGRect, _ alpha: Double = 1) -> [String: Any] {
-            [kCGWindowNumber as String: number, kCGWindowAlpha as String: alpha,
-             kCGWindowBounds as String: rect.dictionaryRepresentation]
+    @Test func earlyPressUsesMouseDownHitTestingEvenOnAnOffsetDisplay() throws {
+        let event = try #require(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left))
+        event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: 0)
+        // The raw window under the pointer may be a click-through border.
+        event.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: 100)
+        let popup = GroupDragInput.receiver(event) { point in
+            #expect(point.x == start.x)
+            #expect(point == event.unflippedLocation)
+            return 101
         }
-        let popup = CGRect(x: start.x - 15, y: start.y - 5, width: 130, height: 80)
-        let stack = [row(100, frame, 0), row(101, popup), row(102, frame)]
-        #expect(GroupDragInput.frontWindow(stack, at: start) == 101)
-        #expect(GroupDragInput.frontWindow(stack, at: CGPoint(x: frame.minX + 120, y: 0)) == 102)
-        #expect(GroupDragInput.frontWindow(stack, at: .zero) == nil)
+        #expect(popup == 101)
+        #expect(GroupDragInput.receiver(event, hitTest: { _ in 0 }) == nil)
+        #expect(GroupDragInput.receiver(event, hitTest: { _ in -1 }) == nil)
+        event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: 102)
+        #expect(GroupDragInput.receiver(event, hitTest: { _ in 101 }) == 102)
+    }
+
+    @Test func onlyOptionClicksInsideTheActiveAppReplayTheOriginalPress() throws {
+        DeskActions.reset()
+        setUpWorkspacesForTests()
+        let window = TestWindow.new(id: 1, parent: globalFocus.workspace.rootTilingContainer)
+        let press = try #require(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left))
+        press.flags = [.maskAlternate, .maskAlphaShift]
+        press.setIntegerValueField(.mouseEventClickState, value: 2)
+        guard case .click(let original) = GroupDragInput.Delivery.shortClick(press, on: window, frontmostPID: window.app.pid) else {
+            Issue.record("Lost the active app’s Option-click")
+            return
+        }
+        #expect(original === press)
+        #expect(original.flags.contains(.maskAlternate))
+        #expect(original.getIntegerValueField(.mouseEventClickState) == 2)
+        for pid: pid_t? in [42, nil] {
+            guard case .focus(let target) = GroupDragInput.Delivery.shortClick(press, on: window, frontmostPID: pid) else {
+                Issue.record("A cross-app Option-down would hide the previous application")
+                return
+            }
+            #expect(target === window)
+        }
     }
 
     @Test(arguments: [false, true])
@@ -84,5 +112,44 @@ struct GroupDragInputTest {
         let remaining: TreeNode = flatten ? first : column
         #expect(root.children == [remaining, editor, source])
         #expect(root.allInhabitedLeafWindowsRecursive == [first, editor, source])
+    }
+
+    @Test(arguments: [true, false])
+    func grabbingTheBackgroundBrowserKeepsBothEditorWindowsVisible(editorsTogether: Bool) async throws {
+        DeskActions.reset()
+        setUpWorkspacesForTests()
+        config.enableNormalizationFlattenContainers = true
+        config.enableNormalizationOppositeOrientationForNestedContainers = true
+        let ws = globalFocus.workspace
+        let root = ws.rootTilingContainer
+        let left = TestWindow.new(id: 1, parent: root, adaptiveWeight: 900)
+        let right = TilingContainer(parent: root, adaptiveWeight: 900, .v, .tiles, index: INDEX_BIND_LAST)
+        let upper = TestWindow.new(id: 2, parent: right)
+        let lower = TestWindow.new(id: 3, parent: right)
+        let browser = editorsTogether ? left : upper
+        let editor = editorsTogether ? upper : left
+        #expect(editor.focusWindow())
+        try await ws.layoutWorkspace()
+        let a = try #require(browser.lastAppliedLayoutPhysicalRect)
+        let b = try #require(editor.lastAppliedLayoutPhysicalRect)
+        let frame = CGRect(origin: a.topLeftCorner.asCGPoint, size: a.size)
+        let end = b.center
+        var motion = GroupDragMotion(start: a.center.asCGPoint, frame: frame)
+        var target = try GroupDragTarget(#require(GroupDragOrigin(browser)), press: a.center)
+        #expect(motion.capture(at: a.center.asCGPoint, flags: .option) == .click)
+        #expect(target.release(at: a.center, motion: motion, flags: .option) == nil)
+        #expect(globalFocus.windowOrNil === editor)
+        _ = motion.capture(at: end.asCGPoint, flags: .option)
+        #expect(target.preview(at: end) != nil)
+        #expect(globalFocus.windowOrNil === editor)
+        let drop = try #require(target.release(at: end, motion: motion, flags: .option))
+        #expect(drop.commit())
+        try await ws.layoutWorkspace()
+        #expect(root.allInhabitedLeafWindowsRecursive.count == 3)
+        for window in [editor, lower, browser] {
+            #expect(window.nodeWorkspace === ws)
+            #expect(!window.isHiddenInCorner)
+            #expect(window.lastAppliedLayoutPhysicalRect != nil)
+        }
     }
 }

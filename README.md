@@ -69,7 +69,7 @@ With two browsers in a left accordion and an editor on the right, grab the front
 - **Place a column at the far side.** Move to the right edge until **New column** appears. The other browser stays on the left and the editor sits in the middle. Move to the divider instead to put the browser between them. The left edge works too. With groups arranged in rows, use the top, bottom or a horizontal divider.
 - **Join a group.** Drop over the lower half of the editor to put the browser below it. An existing group keeps its tile or accordion layout. [Watch the 7-second example](docs/0.2.2/06-option-drag.mp4).
 
-Use this gesture within the same visible workspace, outside Group Zoom, Center Focus and fullscreen. A short Option-click still reaches the app. A seven-point rim stays available for native resizing. If the macOS tiling preview gets in the way, turn off **Hold ⌥ key while dragging windows to tile** in System Settings.
+Use this gesture within the same visible workspace, outside Group Zoom, Center Focus and fullscreen. A short Option-click inside the active app still reaches it. On a tile in another app, a short Option-click focuses that window and keeps the previous app visible. A seven-point rim stays available for native resizing. If the macOS tiling preview gets in the way, turn off **Hold ⌥ key while dragging windows to tile** in System Settings.
 
 Airframe takes priority over in-app Option-drags such as copying files in a managed tile. Set `'option-drag-anywhere': false` for title-bar dragging only, or `'option-drag-groups': false` to turn the entire gesture off. Both default to on in JSON5 and off in legacy TOML.
 
