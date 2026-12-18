@@ -66,6 +66,7 @@ enum ColumnAction: String, CaseIterable {
     case centerOnce = "center-once"
     case centerOverflow = "center-overflow"
     case fixedWidths = "fixed-widths"
+    case wrapOptionScroll = "wrap-option-scroll"
     case icons
     case focusBorder = "focus-border"
     case dimInactive = "dim-inactive"
@@ -97,6 +98,7 @@ enum ColumnAction: String, CaseIterable {
         case .centerOnce: "Center once"
         case .centerOverflow: "Center on overflow"
         case .fixedWidths: "Keep widths when windows close"
+        case .wrapOptionScroll: "Loop ⌥ scroll at ends"
         case .icons: "Show app icons in the bar"
         case .focusBorder: "Keep focus border visible"
         case .dimInactive: "Dim inactive windows"
@@ -134,6 +136,7 @@ enum ColumnAction: String, CaseIterable {
         case .center, .centerOnce: "align.horizontal.center"
         case .centerOverflow: "arrow.left.and.right.square"
         case .fixedWidths: "rectangle.split.3x1"
+        case .wrapOptionScroll: "repeat"
         case .icons: "square.grid.2x2"
         case .focusBorder: "rectangle.dashed"
         case .dimInactive: "circle.lefthalf.filled"
@@ -193,6 +196,7 @@ struct ScrollingColumns: Equatable {
         (action == .focusBorder && controls?.style?.focusBorder == true) ||
         (action == .dimInactive && (controls?.style?.dim ?? 0) > 0) ||
         (action == .fixedWidths && controls?.style?.fixedWidths == true) ||
+        (action == .wrapOptionScroll && controls?.style?.wrapOptionScroll == true) ||
         (action == .fullWidth && fullWidth) ||
         (pinFocused && ((action == .pinLeft && pinSide == "left") || (action == .pinRight && pinSide == "right")))
     }
@@ -201,6 +205,7 @@ struct ScrollingColumns: Equatable {
         switch action {
         case .includePin, .skipPin, .configuredPin: return controls != nil
         case .centerOnce: return controls?.style != nil && !pinFocused
+        case .wrapOptionScroll: return controls?.style?.wrapOptionScroll != nil
         case .centerOverflow, .fixedWidths, .icons, .focusBorder, .dimInactive, .resetOptions:
             return controls?.style != nil
         case .tabs: return (controls?.stackSize ?? 0) > 1
@@ -416,7 +421,7 @@ struct DeskScreenModeMenu: View {
                         Menu("Centering") { actions([.centerOnce, .center, .centerOverflow], columns) }
                         actions([.fullWidth, .cycleWidth, .resetWidth, .tabs], columns)
                         Menu("Scrolling preferences") {
-                            actions([.fixedWidths, .icons, .focusBorder, .dimInactive], columns)
+                            actions([.wrapOptionScroll, .fixedWidths, .icons, .focusBorder, .dimInactive], columns)
                             Divider()
                             actions([.resetOptions], columns)
                         }

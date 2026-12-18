@@ -239,7 +239,8 @@ struct TrialRestartTests {
         let editor = TestWindow.new(id: 3, parent: root)
         group.isTabbed = true
         workspace.pinFocusOverride = true
-        workspace.scrollingOverrides = .init(center: .overflow, fixedWidths: true, icons: true, focusBorder: true, dim: 29)
+        workspace.scrollingOverrides = .init(center: .overflow, fixedWidths: true, icons: true, focusBorder: true, dim: 29,
+                                             wrapOptionScroll: false)
         #expect(first.focusWindow() && editor.focusWindow())
         _ = workspace.prepareScrollingViewport()
         let saved = try capture().desks[0]
@@ -258,6 +259,7 @@ struct TrialRestartTests {
         #expect(tabs.selected === a && tabs.windows == [a, b])
         #expect(!restored.focusPinned && restored.pinFocusOverride == nil)
         #expect(restored.columnCenter == .overflow && restored.fixedColumnWidths && restored.showColumnIcons)
+        #expect(!restored.wrapOptionScroll)
         #expect(restored.showFocusBorder && restored.dimPercent == 42 && restored.scrollingOverrides.dim == nil)
     }
 

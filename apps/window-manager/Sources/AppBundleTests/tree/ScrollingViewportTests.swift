@@ -338,6 +338,10 @@ struct ScrollingViewportTests {
             let rightTarget = try #require(ScrollingWheelInput.Target(main, rightView))
             let point = CGPoint(x: -320, y: 120)
             let underPointer = try #require([rightTarget, leftTarget].first { $0.bounds.contains(point) })
+            other.scrollingOverrides.wrapOptionScroll = false
+            #expect(!underPointer.navigate(-1))
+            #expect(globalFocus.windowOrNil === c && other.scrollingViewport?.firstIndex == 0)
+            other.scrollingOverrides.wrapOptionScroll = nil
             #expect(globalFocus.windowOrNil === c && underPointer.navigate(-1))
             try await layoutWorkspaces(enabled: true)
             #expect(globalFocus.windowOrNil === z && main.scrollingViewport?.firstIndex == 1)

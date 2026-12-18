@@ -27,6 +27,7 @@ public struct ColumnCmdArgs: CmdArgs {
         case centerOnce = "center-once"
         case centerOverflow = "center-overflow"
         case fixedWidths = "fixed-widths"
+        case wrapOptionScroll = "wrap-option-scroll"
         case focusBorder = "focus-border"
         case dimInactive = "dim-inactive"
         case icons

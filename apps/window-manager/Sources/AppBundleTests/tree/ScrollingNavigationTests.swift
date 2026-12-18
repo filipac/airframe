@@ -414,11 +414,79 @@ struct ScrollingNavigationTests {
         try await layoutWorkspaces(enabled: true)
         #expect(target.navigate(-1) && globalFocus.windowOrNil === b)
         config.desks.optionScroll = false
+        #expect(ws.scrollingViewport?.controls(in: ws, focused: b).style?.wrapOptionScroll == nil)
         #expect(!target.navigate(1))
         config.desks.optionScroll = true
         #expect(Workspace.get(byName: "X").focusWorkspace())
         #expect(!target.navigate(1))
         #expect(globalFocus.workspace.name == "X")
+    }
+
+    @Test func optionWheelStopsAtBothEndsAndReversesWithoutChangingKeyboardWrap() async throws {
+        defer { DeskActions.reset() }
+        let ws = globalFocus.workspace
+        let first = TestWindow.new(id: 1, parent: ws.rootTilingContainer)
+        let middle = TestWindow.new(id: 2, parent: ws.rootTilingContainer)
+        let last = TestWindow.new(id: 3, parent: ws.rootTilingContainer)
+        #expect(first.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        let view = try #require(ws.scrollingViewport)
+        let target = try #require(ScrollingWheelInput.Target(ws, view))
+        #expect(view.controls(in: ws, focused: first).style?.wrapOptionScroll == true)
+        try await run("column wrap-option-scroll --window-id 2", ok: false)
+        #expect(ws.wrapOptionScroll)
+        try await run("column wrap-option-scroll --window-id 1")
+        #expect(view.controls(in: ws, focused: first).style?.wrapOptionScroll == false)
+        #expect(!target.navigate(-1) && globalFocus.windowOrNil === first)
+        for window in [middle, last] {
+            #expect(target.navigate(1))
+            try await layoutWorkspaces(enabled: true)
+            #expect(globalFocus.windowOrNil === window && !window.isHiddenInCorner)
+        }
+        for _ in 0..<3 { #expect(!target.navigate(1)) }
+        #expect(globalFocus.windowOrNil === last)
+        #expect(target.navigate(-1) && globalFocus.windowOrNil === middle)
+        try await layoutWorkspaces(enabled: true)
+        #expect(target.navigate(-1) && globalFocus.windowOrNil === first)
+        try await layoutWorkspaces(enabled: true)
+        #expect(!target.navigate(-1))
+        try await run("focus --boundaries-action wrap-around-the-workspace left")
+        #expect(globalFocus.windowOrNil === last)
+        try await run("column reset-options")
+        #expect(target.navigate(1) && globalFocus.windowOrNil === first)
+    }
+
+    @Test(arguments: ["left", "right"])
+    func boundedOptionWheelHonorsBothPinPolicies(side: String) async throws {
+        defer { DeskActions.reset() }
+        config.desks.scrolling.wrapOptionScroll = false
+        let ws = globalFocus.workspace
+        let a = TestWindow.new(id: 1, parent: ws.rootTilingContainer)
+        let pin = TestWindow.new(id: 2, parent: ws.rootTilingContainer)
+        let b = TestWindow.new(id: 3, parent: ws.rootTilingContainer)
+        #expect(pin.focusWindow())
+        try await run("column pin-\(side)")
+        let view = try #require(ws.scrollingViewport)
+        let target = try #require(ScrollingWheelInput.Target(ws, view))
+        let step = side == "left" ? -1 : 1
+        let near = side == "left" ? a : b
+        let far = side == "left" ? b : a
+        #expect(far.focusWindow())
+        try await layoutWorkspaces(enabled: true)
+        #expect(!target.navigate(-step))
+        #expect(target.navigate(step) && globalFocus.windowOrNil === near)
+        try await layoutWorkspaces(enabled: true)
+        #expect(target.navigate(step) && globalFocus.windowOrNil === pin)
+        try await layoutWorkspaces(enabled: true)
+        #expect(!target.navigate(step) && globalFocus.windowOrNil === pin)
+        #expect(target.navigate(-step) && globalFocus.windowOrNil === near)
+        try await run("column focus-pinned skip")
+        #expect(!target.navigate(step) && globalFocus.windowOrNil === near)
+        #expect(target.navigate(-step) && globalFocus.windowOrNil === far)
+        try await layoutWorkspaces(enabled: true)
+        #expect(!target.navigate(-step) && globalFocus.windowOrNil === far)
+        try await run("column wrap-option-scroll")
+        #expect(target.navigate(-step) && globalFocus.windowOrNil === near)
     }
 
     @Test func skipPinWrapsOnlyMovingColumnsAndClickingThePinReturnsToTheLastOne() async throws {
@@ -441,14 +509,14 @@ struct ScrollingNavigationTests {
                 let step = direction == "right" ? 1 : -1
                 for expected in [c, a, c] {
                     let view = try #require(ws.scrollingViewport)
-                    #expect(view.wrappedColumn(from: globalFocus.windowOrNil, step: step) === expected)
+                    #expect(view.optionScrollDestination(from: globalFocus.windowOrNil, step: step) === expected)
                     try await run("focus --boundaries-action wrap-around-the-workspace \(direction)")
                     #expect(globalFocus.windowOrNil === expected)
                     #expect(!expected.isHiddenInCorner && !pin.isHiddenInCorner && pin.lastAppliedLayoutPhysicalRect?.minX == fixed?.minX)
                 }
                 #expect(pin.focusWindow())
                 try await layoutWorkspaces(enabled: true)
-                #expect(ws.scrollingViewport?.wrappedColumn(from: pin, step: step) === c)
+                #expect(ws.scrollingViewport?.optionScrollDestination(from: pin, step: step) === c)
                 try await run("focus --boundaries-action wrap-around-the-workspace \(direction)")
                 #expect(globalFocus.windowOrNil === c)
                 #expect(a.focusWindow())

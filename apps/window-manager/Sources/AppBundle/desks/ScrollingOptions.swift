@@ -10,6 +10,7 @@ struct ScrollingOptions: Equatable, Codable, Sendable {
     var icons: Bool?
     var focusBorder: Bool?
     var dim: Int?
+    var wrapOptionScroll: Bool?
 
     mutating func followNewDefaults(from old: Self, to new: Self) {
         if old.center != new.center { center = nil }
@@ -17,6 +18,7 @@ struct ScrollingOptions: Equatable, Codable, Sendable {
         if old.icons != new.icons { icons = nil }
         if old.focusBorder != new.focusBorder { focusBorder = nil }
         if old.dim != new.dim { dim = nil }
+        if old.wrapOptionScroll != new.wrapOptionScroll { wrapOptionScroll = nil }
     }
 
     /// The common third and two-thirds presets must fit a full display exactly.
@@ -47,6 +49,9 @@ extension Workspace {
     @MainActor var scrollingCentered: Bool {
         get { columnCenter == .always }
         set { scrollingOverrides.center = newValue ? .always : .never }
+    }
+    @MainActor var wrapOptionScroll: Bool {
+        scrollingOverrides.wrapOptionScroll ?? config.desks.scrolling.wrapOptionScroll ?? true
     }
     @MainActor var fixedColumnWidths: Bool { scrollingOverrides.fixedWidths ?? config.desks.scrolling.fixedWidths ?? false }
     @MainActor var showColumnIcons: Bool { scrollingOverrides.icons ?? config.desks.scrolling.icons ?? false }

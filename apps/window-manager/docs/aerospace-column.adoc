@@ -9,7 +9,7 @@ include::util/man-attributes.adoc[]
 [verse]
 // tag::synopsis[]
 aerospace column [-h|--help] (center|center-once|center-overflow|full-width|cycle-width|reset-width|pin-left|pin-right|unpin) [--window-id <window-id>]
-aerospace column (icons|fixed-widths|focus-border|dim-inactive|reset-options) [--window-id <window-id>]
+aerospace column (icons|fixed-widths|focus-border|dim-inactive|wrap-option-scroll|reset-options) [--window-id <window-id>]
 aerospace column focus-pinned (include|skip|config) [--window-id <window-id>]
 aerospace column (focus|move) (first|last|left|right|<number>) [--window-id <window-id>]
 aerospace column (stack-left|stack-right|tab-left|tab-right|tabs|pop-left|pop-right|balance) [--window-id <window-id>]
@@ -41,7 +41,8 @@ icons:: Toggle app icons in the bottom bar. Drag an icon or a dot onto another t
 fixed-widths:: Toggle sizing automatic columns by the selected limit even when fewer windows are open.
 focus-border:: Toggle a persistent focus outline.
 dim-inactive:: Toggle a tint on the other visible tiles. Uses the configured percentage or 22 percent.
-reset-options:: Follow the configured centering, automatic sizing, appearance and pin navigation defaults.
+wrap-option-scroll:: Toggle whether Option + horizontal scroll loops between the first and last columns on this workspace. Keyboard focus keeps its own boundary behavior.
+reset-options:: Follow the configured centering, automatic sizing, appearance, wheel and pin navigation defaults.
 pin-left:: Keep this column at the left edge while other columns scroll. Repeat to release it.
 pin-right:: Keep this column at the right edge instead. A pin occupies one of the maximum columns.
 unpin:: Release the pinned column and return it to its original position.

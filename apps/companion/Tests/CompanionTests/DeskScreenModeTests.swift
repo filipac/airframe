@@ -465,7 +465,7 @@ final class DeskScreenModeTests: XCTestCase {
         var source = Fixtures.airframeClient(Self.tourDesktop(capacity: 3)).fetch()
         source.capabilities.insert("column-tools")
         let actions: [ColumnAction] = [.centerOnce, .centerOverflow, .fixedWidths, .icons, .focusBorder,
-                                       .dimInactive, .resetOptions]
+                                       .dimInactive, .wrapOptionScroll, .resetOptions]
         source.workspaces[0].columnControls = .init(focusPinned: false, followsConfig: false,
                                                     tabbed: true, stackSize: 2, canBalance: false)
         let legacy = try XCTUnwrap(DeskScreenModeState(source))
@@ -473,7 +473,7 @@ final class DeskScreenModeTests: XCTestCase {
         source.workspaces[0].columnControls = .init(focusPinned: false, followsConfig: false, tabbed: true,
                                                     stackSize: 2, canBalance: false,
                                                     style: .init(center: "overflow", fixedWidths: true,
-                                                                 icons: true, focusBorder: true, dim: 23))
+                                                                 icons: true, focusBorder: true, dim: 23, wrapOptionScroll: true))
         let state = try XCTUnwrap(DeskScreenModeState(source))
         let columns = try XCTUnwrap(state.columns)
         for action in actions {
@@ -485,6 +485,24 @@ final class DeskScreenModeTests: XCTestCase {
         let pinned = try XCTUnwrap(DeskScreenModeState(source))
         XCTAssertNil(pinned.columnCommand(.centerOnce))
         XCTAssertNotNil(pinned.columnCommand(.centerOverflow))
+    }
+
+    @MainActor
+    func testWheelLoopRemainsSelectableWhenOffAndHiddenOnOlderManagers() throws {
+        var source = Fixtures.airframeClient(Self.tourDesktop(capacity: 3)).fetch()
+        source.capabilities.insert("column-tools")
+        for wrap in [nil, false, true] as [Bool?] {
+            source.workspaces[0].columnControls = .init(focusPinned: true, followsConfig: true, tabbed: false,
+                                                        stackSize: 1, canBalance: false,
+                                                        style: .init(center: "never", fixedWidths: false,
+                                                                     icons: false, focusBorder: false, dim: 0,
+                                                                     wrapOptionScroll: wrap))
+            let state = try XCTUnwrap(DeskScreenModeState(source))
+            let columns = try XCTUnwrap(state.columns)
+            XCTAssertEqual(columns.isSelected(.wrapOptionScroll), wrap == true)
+            XCTAssertEqual(state.columnCommand(.wrapOptionScroll),
+                           wrap == nil ? nil : ["column", "wrap-option-scroll", "--window-id", "23"])
+        }
     }
 
     @MainActor

@@ -55,14 +55,12 @@ struct OptionScrollGesture {
 
 extension ScrollingViewport {
     /// One horizontal tick moves focus once, including columns already visible.
-    /// The fixed column occupies its physical edge of the cycle.
-    func wrappedColumn(from window: Window?, step: Int) -> Window? {
+    /// Resolve the wheel preference on the display under the pointer for each step.
+    func optionScrollDestination(from window: Window?, step: Int) -> Window? {
         guard step == 1 || step == -1, columns.count + (pin == nil ? 0 : 1) > 1 else { return nil }
         let current = window.flatMap { $0.childBelow(root) == nil ? nil : $0 } ?? focusedWindow
-        guard let current else { return nil }
-        if pin != nil { return horizontalDestination(from: current, right: step > 0, wrap: true) }
-        guard let i = columnIndex(of: current) else { return nil }
-        return columns[(i + step + columns.count) % columns.count].mostRecentLiveTilingWindow
+        guard let current, let workspace = root.nodeWorkspace else { return nil }
+        return horizontalDestination(from: current, right: step > 0, wrap: workspace.wrapOptionScroll)
     }
 }
 
@@ -92,7 +90,7 @@ enum ScrollingWheelInput {
                   workspace.zoomedGroupScope == nil, workspace.centerFocusedWindow == nil,
                   workspace.toLiveFocus().windowOrNil?.isFullscreen != true,
                   let view = workspace.scrollingViewport,
-                  let next = view.wrappedColumn(from: workspace.toLiveFocus().windowOrNil, step: step),
+                  let next = view.optionScrollDestination(from: workspace.toLiveFocus().windowOrNil, step: step),
                   next.nodeWorkspace === workspace, DeskActions.canRestore(next) else { return false }
             return next.focusWindow()
         }

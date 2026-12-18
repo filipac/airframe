@@ -13,7 +13,8 @@ extension ScrollingViewport {
                      tabbed: tabbed, stackSize: members, canBalance: members > 1 && !tabbed &&
                         group?.orientation == .v && group?.layout == .tiles,
                      style: .init(center: workspace.columnCenter.rawValue, fixedWidths: workspace.fixedColumnWidths,
-                                  icons: workspace.showColumnIcons, focusBorder: workspace.showFocusBorder, dim: workspace.dimPercent))
+                                  icons: workspace.showColumnIcons, focusBorder: workspace.showFocusBorder, dim: workspace.dimPercent,
+                                  wrapOptionScroll: config.desks.optionScroll ? workspace.wrapOptionScroll : nil))
     }
 
     func position(_ value: String, from current: Int?) -> Int? {

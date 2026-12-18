@@ -187,6 +187,8 @@ func parseDesks(_ raw: OrderedJson, _ c: inout ConfigParserContext) -> DesksConf
                 config.focusPinned = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.focusPinned
             case "option-scroll":
                 config.optionScroll = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.optionScroll
+            case "wrap-option-scroll":
+                config.scrolling.wrapOptionScroll = parseBool(value, field).getOrNil(appendErrorTo: &c.errors)
             case "invert-option-scroll":
                 config.invertOptionScroll = parseBool(value, field).getOrNil(appendErrorTo: &c.errors) ?? config.invertOptionScroll
             case "follow-native-spaces":

@@ -80,8 +80,7 @@ extension ScrollingViewport {
     /// would trap a two-slot strip in a loop between the pin and its last page.
     /// Without wrap, return to the visible neighbor when leaving the pin.
     func horizontalDestination(from window: Window, right: Bool, wrap: Bool) -> Window? {
-        guard let pin else { return nil }
-        if root.nodeWorkspace?.focusPinned == false {
+        guard let pin, root.nodeWorkspace?.focusPinned != false else {
             // A direct click can still enter the pin. Either arrow returns to
             // the previous moving column without advancing it by an extra step.
             if isPinned(window) { return focusedWindow ?? columns.first?.mostRecentLiveTilingWindow }

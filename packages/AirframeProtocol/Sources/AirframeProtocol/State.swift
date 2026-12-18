@@ -71,13 +71,17 @@ public struct DesktopSnapshot: Codable, Equatable, Sendable {
         public let icons: Bool
         public let focusBorder: Bool
         public let dim: Int
+        /// Absent on older managers and when the Option wheel shortcut is disabled.
+        public let wrapOptionScroll: Bool?
 
-        public init(center: String, fixedWidths: Bool, icons: Bool, focusBorder: Bool, dim: Int) {
+        public init(center: String, fixedWidths: Bool, icons: Bool, focusBorder: Bool, dim: Int,
+                    wrapOptionScroll: Bool? = nil) {
             self.center = center
             self.fixedWidths = fixedWidths
             self.icons = icons
             self.focusBorder = focusBorder
             self.dim = dim
+            self.wrapOptionScroll = wrapOptionScroll
         }
     }
 

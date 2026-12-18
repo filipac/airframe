@@ -22,13 +22,18 @@ struct DeskScreenModeTests {
         #expect(reply.exitCode.rawValue == 0, "\(command)")
     }
 
-    @Test func optionScrollCanBeDisabledOrReversedWithoutChangingTheIndicator() {
+    @Test func optionScrollDefaultsCanBeDisabledReversedOrBounded() {
         defer { DeskActions.reset() }
         let base = parseConfig("{}", json5: true).config.desks
         #expect(base.optionScroll && !base.invertOptionScroll)
-        let parsed = parseConfig("{desks:{'option-scroll':false,'invert-option-scroll':true}}", json5: true)
+        #expect(globalFocus.workspace.wrapOptionScroll)
+        let parsed = parseConfig("""
+        {desks:{'option-scroll':false,'invert-option-scroll':true,'wrap-option-scroll':false}}
+        """, json5: true)
         #expect(parsed.errors.isEmpty && !parsed.config.desks.optionScroll && parsed.config.desks.invertOptionScroll)
+        #expect(parsed.config.desks.scrolling.wrapOptionScroll == false)
         #expect(!parseConfig("{desks:{'option-scroll':42}}", json5: true).errors.isEmpty)
+        #expect(!parseConfig("{desks:{'wrap-option-scroll':'false'}}", json5: true).errors.isEmpty)
     }
 
     @Test func modeBelongsToTheNamedWorkspaceOnThisDesk() async {
@@ -336,10 +341,16 @@ struct DeskScreenModeTests {
         c.scrollingOverrides = .init(center: .always, fixedWidths: false, icons: false, focusBorder: false, dim: 50)
         #expect(!c.fixedColumnWidths && !c.showColumnIcons && c.showFocusBorder == false)
         #expect(z.fixedColumnWidths && z.showColumnIcons && z.showFocusBorder)
+        c.scrollingOverrides.wrapOptionScroll = false
         config.desks.scrolling.dim = 15
         DeskActions.configure()
         #expect(c.columnCenter == .always && c.dimPercent == 15 && !c.showColumnIcons && !c.fixedColumnWidths)
         #expect(z.columnCenter == .overflow && z.dimPercent == 15)
+        #expect(!c.wrapOptionScroll && z.wrapOptionScroll)
+        config.desks.scrolling.wrapOptionScroll = false
+        DeskActions.configure()
+        #expect(c.scrollingOverrides.wrapOptionScroll == nil && !z.wrapOptionScroll)
+        #expect(c.columnCenter == .always && !c.showColumnIcons)
         #expect(c.scrollingCapacity == 3)
     }
 }

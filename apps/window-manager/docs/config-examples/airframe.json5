@@ -118,6 +118,7 @@
     // Vertical scrolling and normal horizontal scrolling stay with your app.
     'option-scroll':        true,
     'invert-option-scroll': false,  // Reverse just this shortcut.
+    'wrap-option-scroll':   true,   // Set to false to stop at the first and last columns.
 
     // Include the pin when cycling with ⌥H/L or the wheel. False skips it.
     'focus-pinned':         true,

@@ -95,6 +95,8 @@ struct ColumnCommand: Command {
             case .dimInactive:
                 let amount = config.desks.scrolling.dim ?? 0
                 workspace.scrollingOverrides.dim = workspace.dimPercent > 0 ? 0 : (amount > 0 ? amount : 22)
+            case .wrapOptionScroll:
+                workspace.scrollingOverrides.wrapOptionScroll = !workspace.wrapOptionScroll
             case .fixedWidths:
                 workspace.scrollingOverrides.fixedWidths = !workspace.fixedColumnWidths
             case .resetOptions:
