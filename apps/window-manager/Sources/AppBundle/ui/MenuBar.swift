@@ -76,6 +76,9 @@ private struct AirframeMenu: View {
             getExperimentalUISettingsMenu(viewModel: model)
             Divider()
             openConfigButton()
+            Button("Compare with Default Config…", systemImage: "doc.on.doc") {
+                Task.startUnstructured { await ConfigComparison.show() }
+            }
             if hasSeparateConfig {
                 Button("Create Airframe Config…") { openAirframeConfig() }
             }

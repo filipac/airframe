@@ -56,6 +56,11 @@ struct ReloadConfigResult {
     let valid = errors.isEmpty && (!warningsAsErrors || !containsWarnings)
     let differences = valid && automatic ? ConfigChanges.describe(from: previous, to: parseResult.config) : []
     let apply = valid && !args.dryRun && (!automatic || !differences.isEmpty)
+    // A comment-only save changes the file we compare without needing to
+    // rebind shortcuts or lay out windows. Never accept a dry run or a failed edit.
+    if valid && !args.dryRun && !apply && configUrl == result.configUrl {
+        config.sourceText = parseResult.config.sourceText
+    }
     if apply {
         let keysChanged = !automatic || previous.modes != parseResult.config.modes
         TrayMenuModel.shared.lastReloadConfigContainedWarnings = containsWarnings

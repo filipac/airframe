@@ -307,17 +307,24 @@ struct AirframeConfigTest {
         let valid = "{'config-version':2,effects:{'duration-ms':320}}"
         let initial = await edit(valid)
         #expect(initial.isOk && initial.appliedChanges)
+        #expect(config.sourceText == valid)
         #expect(config.effects.durationMS == 320)
         for invalid in ["{", "{effects:{'duration-ms':1}}", "{mode:{main:{binding:{'alt-5':'unknown-command'}}}}"] {
             let result = await edit(invalid)
             #expect(!result.isOk && !result.appliedChanges)
             #expect(config.effects.durationMS == 320)
-            #expect(configUrl == url)
+            #expect(configUrl == url && config.sourceText == valid)
         }
+        var dryRun = ReloadConfigCmdArgs(rawArgs: [])
+        dryRun.dryRun = true
+        let checked = await reloadConfig_nonCancellable(args: dryRun, forceConfigUrl: url, observed: Data("{}".utf8))
+        #expect(checked.isOk && !checked.appliedChanges && config.sourceText == valid)
         let noOp = await edit(valid + " // same")
         #expect(noOp.isOk && !noOp.appliedChanges)
+        #expect(config.sourceText == valid + " // same")
         let next = await edit(valid.replacingOccurrences(of: "320", with: "190"))
         #expect(next.isOk && next.appliedChanges)
+        #expect(config.sourceText == valid.replacingOccurrences(of: "320", with: "190"))
         #expect(config.effects.durationMS == 190)
     }
 

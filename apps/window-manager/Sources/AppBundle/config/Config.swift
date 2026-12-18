@@ -34,6 +34,8 @@ var defaultConfigUrl: URL {
 @MainActor var configUrl: URL = defaultConfigUrl
 
 struct Config: Withable {
+    // The file on disk may have been edited since the last successful load.
+    var sourceText = ""
     var configVersion: ConfigVersion = ._1
     var _afterLoginCommand: [any Command] = []
     var startupWorkspace: String?

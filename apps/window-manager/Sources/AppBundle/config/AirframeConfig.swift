@@ -7,10 +7,13 @@ var airframeConfigURL: URL {
     return home.appending(path: "airframe/airframe.json5")
 }
 
-var airframeConfigTemplate: String {
-    let source = Bundle.main.url(forResource: "airframe", withExtension: "json5")
+var airframeConfigTemplateURL: URL {
+    Bundle.main.url(forResource: "airframe", withExtension: "json5")
         ?? defaultConfigUrl.deletingLastPathComponent().appending(path: "airframe.json5")
-    return Result { try String(contentsOf: source, encoding: .utf8) }.getOrDie()
+}
+
+var airframeConfigTemplate: String {
+    Result { try String(contentsOf: airframeConfigTemplateURL, encoding: .utf8) }.getOrDie()
 }
 
 /// Make unqualified script calls target the running manager only within its own hooks.

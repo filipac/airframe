@@ -279,6 +279,7 @@ struct ParseConfigResult {
     let desks = rawTable.removeValue(forKey: "desks")
     let shortcuts = rawTable.removeValue(forKey: "workspace-shortcuts")
     var defaults = Config()
+    defaults.sourceText = rawToml
     defaults.autoReloadConfig = json5
     defaults.optionDragGroups = json5
     defaults.optionDragAnywhere = json5
