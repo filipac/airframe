@@ -277,6 +277,8 @@ Airframe prefers `~/.config/airframe/airframe.json5` (or `$XDG_CONFIG_HOME/airfr
 
 Startup placement is resolved before Airframe adopts existing windows. Explicit window rules still apply. Saving the file reloads the config and shows a summary on the active display. A failed reload keeps the last valid settings. Run `./dist/airframe doctor` to validate offline.
 
+Choose **Compare with Default Config…** in the Airframe menu bar to open a side-by-side diff in VS Code or VS Code Insiders. The left side is a read-only copy of the bundled JSON5 or TOML defaults. On the right you can edit your active file. If the file changed since the last successful load, Airframe shows a read-only **Last Loaded** copy instead. Without VS Code, Airframe displays a unified diff.
+
 For instant window changes set `effects.motion` to `'none'`. To hide the focus outline as well, set `effects.enabled` to `false`. **Window Effects** in the menu toggles a temporary override. Airframe respects Reduce Motion. Mouse drags stay direct.
 
 ## Development
