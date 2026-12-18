@@ -2,12 +2,15 @@ import AppKit
 import Common
 
 struct SplitCommand: Command {
+    static let flattenConflict = "'split' is unavailable when 'enable-normalization-flatten-containers' is true. " +
+        "Airframe would remove the new one-window group. Use 'join-with' to group windows or set flattening to false."
+
     let args: SplitCmdArgs
     /*conforms*/ let shouldResetClosedWindowsCache = true
 
     func run(_ env: CmdEnv, _ io: CmdIo) -> BinaryExitCode {
         if config.enableNormalizationFlattenContainers {
-            return .fail(io.err("'split' has no effect when 'enable-normalization-flatten-containers' normalization enabled. My recommendation: keep the normalizations enabled, and prefer 'join-with' over 'split'."))
+            return .fail(io.err(Self.flattenConflict))
         }
         guard let target = args.resolveTargetOrReportError(env, io) else { return .fail }
         guard let window = target.windowOrNil else {

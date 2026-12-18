@@ -274,15 +274,15 @@ struct ConfigTest {
                 alt-s = 'split horizontal'
             """,
         ).strErrors
-        let expected = """
-            [ERROR] The config contains:
-            1. usage of 'split' command
-            2. enable-normalization-flatten-containers = true
-            These two settings don't play nicely together. 'split' command has no effect when enable-normalization-flatten-containers is disabled.
-
-            My recommendation: keep the normalizations enabled, and prefer 'join-with' over 'split'.
-            """
+        let expected = "[ERROR] 'split' is unavailable when 'enable-normalization-flatten-containers' is true. " +
+            "Airframe would remove the new one-window group. Use 'join-with' to group windows or set flattening to false."
         assertEquals(errors, [expected])
+        let explicit = parseConfig("""
+            enable-normalization-flatten-containers = false
+            [mode.main.binding]
+                alt-s = 'split horizontal'
+            """)
+        #expect(explicit.errors.isEmpty)
     }
 
     @Test func testParseWorkspaceToMonitorAssignment() {
