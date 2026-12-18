@@ -2,9 +2,9 @@
 
 A Swift window manager for macOS, built on [AeroSpace](https://github.com/nikitabobko/AeroSpace). Keep your familiar shortcuts and layouts. Zoom a whole group, bring one window to the center, or switch between independent desks on every display.
 
-**[Try the interactive playground](docs/index.html)** · [68-second overview](docs/tour/highlights.mp4) · [Full tour (17:27)](docs/tour/airframe.mp4) · [Pocket guide](docs/tour/pocket-guide.pdf) · [Transcript](docs/tour/transcript.md)
+**[Try the interactive playground](https://filipac.github.io/airframe/)** · [68-second overview](docs/tour/highlights.mp4) · [Full tour (17:27)](docs/tour/airframe.mp4) · [Pocket guide](docs/tour/pocket-guide.pdf) · [Transcript](docs/tour/transcript.md)
 
-Open `docs/index.html` from a local checkout in your browser. Try a shortcut with the on-screen buttons, play a guided example or search the 325-entry reference. The 13 topics use sample windows, so you can practice without installing Airframe. Both videos include English captions and chapter markers. [How to rebuild the tour](scripts/tour/README.md)
+For offline use, open [`docs/index.html`](docs/index.html) from a local checkout. Try a shortcut with the on-screen buttons, play a guided example or search the 325-entry reference. The 13 topics use sample windows, so you can practice without installing Airframe. Both videos include English captions and chapter markers. [How to rebuild the tour](scripts/tour/README.md)
 
 [0.2.3 walkthrough](docs/0.2.3/README.md) · [Run the trial](#run-the-trial) · [Shortcuts](#shortcuts) · [Drag between groups](#drag-between-groups) · [Scrolling](#scrolling) · [Window Deck](#window-deck) · [Agent Terminal](#agent-terminal) · [Move a layout](#move-a-layout) · [Desks and Spaces](#desks-and-spaces) · [Configuration](#configuration) · [MCP](apps/mcp-server/README.md)
 

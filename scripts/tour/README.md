@@ -4,6 +4,10 @@
 
 The tour uses the Airframe 0.2.3 build 24 JSON5 bindings. The 13 chapters cover the work you can do with the app, including combinations such as zooming a split, moving a tab group, scrolling beside a pin, opening Companion over a shell, and sending a layout to a workspace and back. The demonstrations use a finite set of sample windows. The [shortcut reference](../../docs/tour/reference.js) also describes configuration, permissions and CLI operations that the simulation cannot perform.
 
+## GitHub Pages
+
+[The public site](https://filipac.github.io/airframe/) serves `/docs` from the `airframe-tour` branch. The `docs/.nojekyll` file keeps the HTML, scripts, transcripts and media intact. Use paths relative to `docs/index.html` for assets so they work from both the project URL and a local checkout. The renderer is only needed when the presentation changes.
+
 ## Edit a demonstration
 
 - Start in [chapters.js](../../docs/tour/chapters.js) for the controls and guided examples. [model.js](../../docs/tour/model.js) tracks the desktop. [screen.js](../../docs/tour/screen.js) draws the layout, and [panels.js](../../docs/tour/panels.js) handles Window Deck, Companion and Agent Terminal.
