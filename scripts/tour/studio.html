@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Airframe · Tour renderer</title>
+  <link rel="stylesheet" href="../../docs/tour/screen.css">
+  <link rel="stylesheet" href="../../docs/tour/windows.css">
+  <link rel="stylesheet" href="../../docs/tour/panels.css">
+  <link rel="stylesheet" href="../../docs/tour/tools.css">
+  <link rel="stylesheet" href="studio.css">
+</head>
+<body>
+  <div id="canvas">
+    <div class="tint"></div>
+    <div class="ribbon"></div>
+    <div class="ribbon far"></div>
+    <div id="brand"><img src="../../docs/tour/assets/airframe.png" width="72" height="72" alt="">Airframe</div>
+    <div id="section"><span id="chapterNum"></span><span id="chapterTitle"></span></div>
+    <div id="copy">
+      <h1 id="label"></h1>
+      <div id="keys"></div>
+      <p id="note"></p>
+    </div>
+    <div id="stage">
+      <div id="glass"><div id="desktop" class="af-display"></div></div>
+      <div id="pointer">
+        <b id="pulse"></b>
+        <svg viewBox="0 0 42 52" width="42" height="52"><path d="M3 3v38l9-9 7 15 7-3-7-15h14z" stroke="white" fill="#141527" stroke-width="2.8" stroke-linejoin="round"/></svg>
+      </div>
+    </div>
+    <div id="meter"></div>
+    <div id="slate">
+      <div id="slateLabel"><b><img src="../../docs/tour/assets/airframe.png" width="114" height="114" alt="">Airframe</b>
+        <h1 id="headline"></h1>
+        <p id="tagline"></p>
+      </div>
+      <div id="fan">
+        <div class="device panel-back"></div>
+        <div class="device panel-mid"></div>
+        <div class="device panel-front"></div>
+      </div>
+    </div>
+  </div>
+  <script src="../../docs/tour/icons.js"></script>
+  <script src="../../docs/tour/panels.js"></script>
+  <script src="../../docs/tour/tools.js"></script>
+  <script src="../../docs/tour/chapters.js"></script>
+  <script src="../../docs/tour/model.js"></script>
+  <script src="../../docs/tour/windows.js"></script>
+  <script src="../../docs/tour/screen.js"></script>
+  <script src="studio.js"></script>
+</body>
+</html>

@@ -1,0 +1,305 @@
+/* Native-style mock windows. Sizes refer to the 1280 × 800 simulated display. */
+.aft-stage {
+  --aft-mono: "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --aft-mint: #76e4cf;
+  --aft-blue: #1673e9;
+  position: absolute;
+  inset: 32px 0 0;
+  pointer-events: none;
+  color: #e8ebf3;
+  font: 400 21px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  text-align: left;
+  letter-spacing: normal;
+  -webkit-font-smoothing: antialiased;
+}
+.aft-stage * {box-sizing: border-box}
+.aft-shade {background: rgb(10 18 42 / 20%)}
+.aft-window,
+.aft-finder,
+.aft-menu,
+.aft-hud {
+  position: absolute;
+  pointer-events: auto;
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 30px 67px #11101f55, 0 9px 23px #17112533, 0 0 0 1px #11101f54;
+}
+.aft-window {
+  background: #1b2030;
+  box-shadow: 0 28px 68px #10122559, 0 12px 27px #10112533, inset 0 0 0 1px #ffffff38, 0 0 0 1px #0f112c80;
+}
+.aft-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 55px;
+  font-size: 21px;
+  line-height: 1;
+  font-weight: 570;
+  letter-spacing: -.3px;
+  background: linear-gradient(#ffffff16,#ffffff0b);
+  border-bottom: 1px solid #0e1321;
+}
+.aft-title .sim-dots {position: absolute;left: 21px}
+.aft-title .sim-dots b {width: 15px;height: 15px}
+.aft-stage .aft-button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border: none;
+  padding: 0 17px;
+  margin: 0;
+  min-height: 39px;
+  border-radius: 9px;
+  font: inherit;
+  font-weight: 510;
+  color: #f3f6fe;
+  line-height: 1;
+  letter-spacing: -.15px;
+  white-space: nowrap;
+  background: #ffffff19;
+  box-shadow: inset 0 1px #fff1;
+  cursor: pointer;
+}
+.aft-stage .aft-primary {background: var(--aft-blue);color: white}
+.aft-button:hover {filter: brightness(1.19)}
+.aft-button:active {filter: brightness(.9)}
+.aft-stage .aft-button:focus-visible {outline: 3px solid #69b4ff;outline-offset: 2px}
+.aft-footer,
+.aft-footer>span,
+.aft-heading,
+.aft-hud,
+.aft-map-title,
+.aft-agent,
+.aft-agent-status,
+.aft-tools>div {display: flex;align-items: center;gap: 11px}
+.aft-footer {
+  min-height: 67px;
+  padding: 0 21px;
+  background: #ffffff0a;
+  border-top: 1px solid #ffffff0d;
+  font-size: 19px;
+  font-weight: 470;
+}
+.aft-footer>span {margin-right: auto;color: #c4cce1;white-space: nowrap}
+.aft-footer>span>b {color: #ffb096}
+.aft-dot {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--aft-mint);
+  box-shadow: 0 0 0 5px #76e4cf12;
+  margin: 0 3px;
+}
+.aft-diff {left: 59px;top: 52px;width: 1162px}
+.aft-columns {display: grid;grid-template-columns: repeat(2, minmax(0, 1fr))}
+.aft-columns>div+div {border-left: 1px solid #ffffff23}
+.aft-filename {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  height: 52px;
+  padding: 0 22px;
+  background: #10152380;
+  font-size: 21px;
+  font-weight: 500;
+  letter-spacing: -.28px;
+}
+.aft-filename b {font: 600 18px var(--aft-mono);color: #ffd289}
+.aft-filename span {display: inline-flex;align-items: center;gap: 6px;margin-left: auto;color: #b7c1d9;font-size: 17px}
+.aft-source {font: 21px/32px var(--aft-mono);padding: 20px 0}
+.aft-line {display: flex;white-space: pre}
+.aft-line>i {width: 64px;text-align: right;font-style: normal;font-size: .88em;color: #919cb5}
+.aft-line>b {width: 37px;text-align: center;font-weight: 500}
+.aft-line.aft-minus {background: #973f563e;border-left: 4px solid #f47e87}
+.aft-line.aft-plus {background: #1f8d6840;border-left: 4px solid #53deb9}
+.aft-line.aft-edit {background: #5081ec2c;border-left: 4px solid #7cafff}
+.aft-line.aft-error {background: #db5f5738;border-left: 4px solid #ff886e}
+.aft-line:is(.aft-minus,.aft-plus,.aft-edit,.aft-error)>i {width: 60px}
+.aft-line.aft-minus>b,
+.aft-line.aft-error>b {color: #ff9a94}
+.aft-line.aft-plus>b {color: var(--aft-mint)}
+.aft-line.aft-error .aft-string {text-decoration: underline wavy #ff8074;text-underline-offset: 6px}
+.aft-key {color: #94d8ff}
+.aft-string {color: #ffcc95}
+.aft-value {color: #d6adff}
+.aft-comment {color: #a0adc9}
+.aft-plus .aft-value {color: #8dffda}
+.aft-minus .aft-value {color: #ffabb7}
+.aft-editor {top: 156px;left: 170px;width: 940px}
+.aft-open {top: 92px;left: 68px;width: 917px}
+.aft-editor .aft-source,.aft-open .aft-source {font-size: 23px;line-height: 35px;padding: 17px 0}
+.aft-rule {top: 70px;left: 52px;width: 700px}
+.aft-rule .aft-source {font-size: 22px;line-height: 41px}
+.aft-rule .aft-footer {padding-right: 96px}
+.aft-finder {top: 254px;right: 53px;width: 542px;height: 426px;color: #1c2231;background: #fff}
+.aft-finder .sim-gallery {grid-template-columns: repeat(3,1fr);gap: 21px 16px}
+.aft-finder .sim-gallery img {height: 128px}
+.aft-login {left: 124px;top: 144px;width: 1032px}
+.aft-login .aft-source {padding: 30px 0;font-size: 24px;line-height: 42px}
+.aft-recover {left: 216px;bottom: 65px;width: 848px}
+.aft-menu,
+.aft-hud {
+  background: #f6f7fbef;
+  -webkit-backdrop-filter: saturate(170%) blur(34px);
+  backdrop-filter: saturate(170%) blur(34px);
+  color: #20232e;
+  border: 1px solid #ffffffd6;
+  box-shadow: 0 19px 55px #12112e36, 0 5px 15px #16142732, 0 0 0 1px #19193526;
+}
+.aft-menu {right: 110px;top: 3px;padding: 8px 7px;width: 424px;font-size: 21px;border-radius: 16px}
+.aft-heading {padding: 4px 15px 8px;font-size: 23px;font-weight: 620}
+.aft-heading span {margin-left: auto;color: #606778;font-size: 19px;font-weight: 500}
+.aft-subheading {padding: 0 16px;font-size: 18px;color: #585f6e;letter-spacing: -.16px}
+.aft-menu hr {margin: 8px 15px;border: 0;border-top: 1px solid #24283329}
+.aft-menu .aft-row {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 42px;
+  padding: 0 15px 0 5px;
+  color: inherit;
+  box-shadow: none;
+  background: none;
+  font-weight: 460;
+  border-radius: 8px;
+}
+.aft-row i {width: 32px;display: flex}
+.aft-row span {margin-left: auto;color: #575d69;letter-spacing: 1px}
+.aft-menu .aft-row:is(:hover,.aft-active) {background: var(--aft-blue);color: white;filter: none}
+.aft-row:is(:hover,.aft-active) span {color: inherit}
+.aft-menu .aft-button:focus-visible {outline-color: #0055c6}
+.aft-hud {
+  left: 50%;
+  transform: translateX(-50%);
+  top: 24px;
+  padding: 15px 28px 15px 22px;
+  gap: 17px;
+  white-space: nowrap;
+}
+.aft-hud b {display: block;font-size: 24px;letter-spacing: -.35px}
+.aft-hud span {font-size: 20px}
+.aft-check,.aft-question {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #22aa62;
+  color: #fff;
+}
+.aft-hud .aft-warn {background: #ee8428;font-size: 31px;font-weight: 680}
+
+/* Terminal sessions and the MCP client editor */
+.aft-terminal {top: 57px;left: 80px;width: 1120px}
+.aft-session-tabs {display: flex;align-items: stretch;background: #0c111ea6}
+.aft-session-tabs .aft-button {
+  flex: 1;
+  border-radius: 0;
+  background: transparent;
+  min-height: 47px;
+  color: #b2bad0;
+  font-size: 19px;
+  box-shadow: none;
+  border-left: 1px solid #ffffff0f;
+  border-bottom: 3px solid transparent;
+}
+.aft-session-tabs .aft-button:first-child {border-left: none}
+.aft-session-tabs .aft-selected {background: #ffffff10;color: white;border-bottom-color: var(--aft-mint)}
+.aft-session-tabs .aft-button:focus-visible {outline-offset: -4px}
+.aft-console {
+  position: relative;
+  padding: 27px 37px;
+  background: #101623b3;
+  color: #cdd7ec;
+  font: 21px/1.53 var(--aft-mono);
+  white-space: normal;
+}
+.aft-terminal .aft-console {height: 482px;font-size: 22px}
+.aft-command,
+.aft-filter,
+.aft-output {white-space: pre}
+.aft-command,
+.aft-filter {color: #fbfcff}
+.aft-command b {color: var(--aft-mint)}
+.aft-console strong {color: #88e8bd;font-weight: 500}
+.aft-cursor {display: inline-block;width: .61em;height: 1.18em;vertical-align: -.2em;background: #dde4f7}
+.aft-output {margin: 8px 0}
+.aft-map {
+  position: absolute;
+  right: 43px;
+  bottom: 40px;
+  width: 430px;
+  font: 520 20px/1.2 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  color: #e1e6f4;
+}
+.aft-map-title {margin: 0 0 14px;letter-spacing: -.2px}
+.aft-map-title span {margin-left: auto;color: #b0bcd5}
+.aft-tiles {
+  display: grid;
+  grid-template-columns: repeat(2,1fr);
+  grid-template-rows: 1fr 1fr;
+  height: 224px;
+  gap: 10px;
+}
+.aft-tiles.aft-zoom {grid-template-columns: 1fr}
+.aft-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  border-radius: 14px;
+  background: linear-gradient(140deg,#384060,#2a3048);
+  box-shadow: inset 0 0 0 1px #ffffff16;
+}
+.aft-tile.aft-browser {
+  grid-row: span 2;
+  flex-direction: column;
+  gap: 16px;
+  background: linear-gradient(150deg,#365979,#263953);
+}
+.aft-tile.aft-notes {
+  background: linear-gradient(130deg,#364c50,#263641);
+  box-shadow: inset 0 0 0 3px var(--aft-mint);
+}
+.aft-agent {gap: 17px;font: 580 25px/1.3 -apple-system, BlinkMacSystemFont, sans-serif;margin: 6px 0 39px}
+.aft-agent>span:last-child {color: #f9cc58;font-size: 22px}
+.aft-question {background: #ffcd52;color: #39290d;font-size: 27px;font-weight: 690;width: 35px;height: 35px}
+.aft-agent-status {
+  position: absolute;
+  bottom: 48px;
+  left: 37px;
+  right: 37px;
+  padding: 23px 25px;
+  gap: 10px;
+  border-radius: 15px;
+  background: linear-gradient(120deg,#ffffff12,#ffffff08);
+  border: 1px solid #ffffff14;
+  font: 460 21px/1.48 -apple-system, BlinkMacSystemFont, sans-serif;
+}
+.aft-agent-status div {margin-left: 10px;margin-right: auto}
+.aft-agent-status b {display: block;font-size: 24px;color: white}
+.aft-agent-status kbd {
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  width: 47px;
+  height: 46px;
+  background: #ffffff1a;
+  box-shadow: inset 0 0 0 1px #ffffff2e,0 3px #090d1d;
+  font: 510 27px -apple-system,BlinkMacSystemFont,sans-serif;
+  color: white;
+}
+.aft-mcp {left: 76px;top: 112px;width: 1072px}
+.aft-mcp .aft-source {line-height: 37px}
+.aft-mcp-menu {width: 439px;right: 75px}
+.aft-tools {padding: 20px 34px 25px;background: #0c111d74;color: #d3dae9}
+.aft-tools>div+div {margin-top: 15px;gap: 22px}
+.aft-tools code {font: 20px var(--aft-mono);color: #91e2d5}

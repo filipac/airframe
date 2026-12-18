@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Airframe — A window manager for macOS</title>
+  <meta name="description" content="Try Group Zoom, scrolling, tab groups, Window Deck and more in a simulated Mac desktop. Explore Airframe’s shortcuts, watch the full tour and set it up on your Mac.">
+  <meta name="theme-color" content="#f6f7ff">
+  <meta property="og:title" content="Airframe · A window manager for macOS">
+  <meta property="og:description" content="Explore a simulated Mac, watch the walkthrough and find a shortcut.">
+  <meta property="og:image" content="tour/assets/poster.jpg">
+  <link rel="icon" href="tour/assets/airframe.png" type="image/png">
+  <link rel="stylesheet" href="tour/screen.css">
+  <link rel="stylesheet" href="tour/windows.css">
+  <link rel="stylesheet" href="tour/panels.css">
+  <link rel="stylesheet" href="tour/tools.css">
+  <link rel="stylesheet" href="tour/site.css">
+  <noscript><style>
+    #watch,#menu,.site-nav nav,.selector,.demo-body,#simulationNote,#shortcuts,#credits,[data-copy],.intro p span{display:none!important}
+    .static-tour{max-width:780px;margin:0 auto 54px;font-size:17px}
+    .static-tour a{font-weight:600;color:var(--blue)}
+    .static-tour h2{font-size:clamp(25px,6vw,36px);letter-spacing:-.04em;margin:28px 0 8px}
+    .static-tour p{margin:12px auto}
+    .static-tour img{display:block;width:100%;margin:16px 0;border-radius:12px;box-shadow:0 10px 24px -8px #2b256955}
+    .static-tour small{font-size:16px;color:var(--blue);font-weight:500;letter-spacing:0}
+    .static-tour dl{display:grid;grid-template-columns:1fr auto;margin:12px 0 44px}
+    .static-tour dt,.static-tour dd{margin:0;padding:7px 0;border-bottom:1px solid var(--line);font-size:16px}
+    .static-tour dd{text-align:right;font-family:var(--copy);color:var(--blue)}
+  </style></noscript>
+</head>
+<body>
+  <a class="skip" href="#demo">Skip to the simulated desktop</a>
+  <div class="sky" aria-hidden="true"></div>
+  <header id="top" class="site-nav container">
+    <a class="wordmark" href="#top"><img src="tour/assets/airframe.png" width="46" height="46" alt="">Airframe</a>
+    <nav aria-label="Main">
+      <a href="#playground" class="here">Playground</a>
+      <a href="#shortcuts">Shortcuts</a>
+      <a href="#setup">Setup</a>
+    </nav>
+    <div class="nav-buttons">
+      <a class="repo" href="https://github.com/filipac/airframe" target="_blank" rel="noopener" aria-label="Airframe on GitHub"><i data-icon="github" data-size="18"></i><span>GitHub</span><i data-icon="external" data-size="13"></i></a>
+      <button class="watch primary" id="watch"><i data-icon="play" data-size="14"></i>Watch tour</button>
+    </div>
+    <button class="just-icon" id="menu" aria-label="Navigation" aria-expanded="false"><i data-icon="menu"></i></button>
+  </header>
+  <main>
+    <section class="intro container" aria-labelledby="headline">
+      <h1 id="headline">Every window <em>in its place.</em></h1>
+      <p>Airframe is a keyboard-first window manager for macOS. <span>Try it right here.</span></p>
+    </section>
+    <section id="playground" class="container playground" aria-label="Airframe playground">
+      <noscript>
+        <div class="static-tour">
+          <p>Open this page in a browser with JavaScript to try the controls. You can also <a href="tour/highlights.mp4">watch the overview</a>, <a href="tour/airframe.mp4">play the full tour</a> or <a href="tour/pocket-guide.pdf">read the pocket guide</a>.</p>
+          <img class="static-poster" src="tour/assets/poster.jpg" alt="Airframe tour">
+        </div>
+      </noscript>
+      <nav class="selector" aria-label="Demo topics">
+        <div id="topicTabs"></div>
+        <button id="allTopics" aria-haspopup="dialog"><i data-icon="list" data-size="18"></i> All topics <i data-icon="down" data-size="15"></i></button>
+      </nav>
+      <div class="demo-body">
+        <div class="desktop-column">
+          <div class="desktop-holder" id="demo" aria-label="Simulated Mac desktop" tabindex="0" role="region">
+            <div class="display-inner"><div id="desktop" class="af-display"></div></div>
+          </div>
+          <div class="desktop-tools">
+            <button type="button" class="plain" id="reset" title="Reset this example"><i data-icon="reset" data-size="16"></i> Reset</button>
+            <span id="feedback" aria-live="polite" aria-atomic="true"></span>
+            <button type="button" class="plain" id="expand" aria-label="Expand desktop" title="Expand desktop"><i data-icon="expand" data-size="17"></i></button>
+          </div>
+        </div>
+        <aside class="remote" aria-label="Demo controls">
+          <div class="remote-top">
+            <div><span id="count"></span><button type="button" id="playSteps" title="Play a guided sequence"></button></div>
+            <div><button id="previous" class="round" aria-label="Previous topic"><i data-icon="left" data-size="16"></i></button>
+            <button id="next" class="round" aria-label="Next topic"><i data-icon="right" data-size="16"></i></button></div>
+          </div>
+          <div class="remote-intro"><h2 id="chapterTitle"></h2><p id="description"></p></div>
+          <div id="actions"></div>
+          <div class="command-footer">
+            <button class="plain" id="showActions"></button>
+            <button class="plain" id="watchChapter"><i data-icon="play" data-size="11"></i> Watch chapter</button>
+          </div>
+        </aside>
+      </div>
+      <div id="simulationNote"><i data-icon="bulb" data-size="16"></i><span>These are sample windows. The buttons work even when macOS uses the same keys.</span></div>
+    </section>
+    <div class="paper">
+      <section id="shortcuts" class="container book" aria-labelledby="shortHeading">
+        <div class="section-caption"><span>Shortcut reference</span><div></div><b>0.2.3 &nbsp; / &nbsp; Build 24</b></div>
+        <div class="book-intro">
+          <div><h2 id="shortHeading">Find a <em>shortcut.</em></h2>
+            <p>Use the bundled Airframe JSON5 bindings. Custom profiles and legacy TOML files can assign different keys.</p></div>
+          <div class="legend"><span><kbd>⌥</kbd> Option</span><span><kbd>⇧</kbd> Shift</span><span><kbd>⌘</kbd> Command</span><span><kbd>⌃</kbd> Control</span><span><kbd>Hyper</kbd> All four together</span></div>
+        </div>
+        <div class="finder">
+          <label><i data-icon="search" data-size="20"></i><input id="query" type="search" placeholder="Search actions, keys or commands" aria-label="Search shortcuts"><kbd>/</kbd></label>
+          <label><select aria-label="Topic" id="section"><option value="">All topics</option></select><i data-icon="down" data-size="17"></i></label>
+          <label><select aria-label="Control type" id="via"><option value="">All controls</option></select><i data-icon="down" data-size="17"></i></label>
+        </div>
+        <div class="results-bar"><span id="total" role="status"></span><button id="clear" class="plain">Clear filters</button></div>
+        <div id="results"></div>
+        <div class="paging"><button id="pageBack" aria-label="Previous results"><i data-icon="back" data-size="17"></i> Previous</button><span id="pages"></span><button id="pageNext" aria-label="Next results">Next <i data-icon="next" data-size="17"></i></button></div>
+      </section>
+      <section id="setup" class="container setup" aria-labelledby="setupHeading">
+        <div class="section-caption"><span>Quick start</span><div></div><b>macOS 14+</b></div>
+        <div class="setup-body">
+          <div><img src="tour/assets/airframe.png" width="78" height="78" loading="lazy" alt="">
+            <h2 id="setupHeading">Try it on <em>your Mac.</em></h2>
+            <p>Airframe builds on <a href="https://github.com/nikitabobko/AeroSpace">AeroSpace</a>. Build from source using the prerequisites in the repository. The trial manages real windows.</p>
+            <a class="primary" href="https://github.com/filipac/airframe#run-the-trial"><i data-icon="github" data-size="18"></i> View on GitHub <i data-icon="external" data-size="14"></i></a>
+          </div>
+          <div class="instructions">
+            <details open><summary>Run the trial</summary><p>In the Airframe checkout, run the launcher. Allow Accessibility access when prompted. Quit AeroSpace before starting Airframe.</p>
+              <div class="copy-code"><code>./scripts/try.sh</code><button aria-label="Copy trial command" data-copy="./scripts/try.sh"><i data-icon="copy" data-size="18"></i></button></div>
+              <p>On subsequent trial restarts, Airframe saves the layout and restores windows that are still open.</p></details>
+            <details><summary>Choose a workspace layout</summary><p>Open Airframe Config from the menu bar. Enable <code>desks.enabled</code>, then open Companion with <kbd>⌥</kbd> <kbd>↵</kbd>. Pick Scrolling for this workspace. Other desks keep their own layout.</p>
+              <a href="https://github.com/filipac/airframe/blob/main/docs/scrolling-desks.md">Scrolling guide ↗</a></details>
+            <details><summary>Customize the shortcuts</summary><p>Choose Compare with Default Config from the menu bar to see the last loaded file alongside the bundled defaults. A rejected edit leaves the previous settings active.</p>
+              <a href="https://github.com/filipac/airframe/blob/main/apps/window-manager/docs/config-examples/airframe.json5">Example JSON5 profile ↗</a></details>
+            <details><summary>Enable the optional tools</summary><p>Install Ghostty for Agent Terminal. Window previews use Screen Recording access. Browser search can request Automation for each supported browser. The MCP server on macOS 15+ starts with read-only tools.</p>
+              <a href="https://github.com/filipac/airframe/tree/main/apps/mcp-server">Local agent setup ↗</a></details>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <footer class="container"><a class="wordmark" href="#top"><img src="tour/assets/airframe.png" alt="" width="34" height="34">Airframe</a>
+    <span>Made for macOS</span><a href="tour/pocket-guide.pdf" target="_blank" rel="noopener">Pocket guide ↗</a><button class="plain" id="credits">Credits</button><a href="https://github.com/filipac/airframe">Source <i data-icon="external" data-size="13"></i></a><a href="#top">Back to top ↑</a>
+  </footer>
+  <dialog id="topics" aria-labelledby="topics-heading"><div class="modal-head"><h2 id="topics-heading">Explore Airframe</h2><button class="round close" aria-label="Close topics"><i data-icon="close"></i></button></div><div id="chooser"></div></dialog>
+  <dialog id="cinema" aria-label="Airframe narrated tour">
+    <div class="modal-head">
+      <div class="editions" role="group" aria-label="Choose a tour">
+        <button data-movie="short">Overview</button>
+        <button data-movie="full">Full tour</button>
+      </div>
+      <a href="tour/highlights.mp4" download id="saveFilm" aria-label="Save video"><i data-icon="download" data-size="16"></i> Save video</a>
+      <button class="round close" aria-label="Close video"><i data-icon="close"></i></button>
+    </div>
+    <video id="film" aria-label="Airframe narrated walkthrough" playsinline controls preload="none" poster="tour/assets/poster.jpg"></video>
+    <p id="filmError" hidden>Playback failed. Save the video to open it in a media player.</p>
+    <div class="film-chapters" id="filmChapters" role="group" aria-label="Video chapters"></div>
+    <div class="film-base">
+      <div class="film-tools"><button id="cc" aria-label="English captions" aria-pressed="false">CC</button><a href="tour/transcript.md" target="_blank" rel="noopener">Full transcript ↗</a></div>
+      <button id="filmTry">Try this topic <i data-icon="next" data-size="15"></i></button>
+    </div>
+  </dialog>
+  <dialog id="sources" aria-label="Tour credits"><div class="modal-head"><h2>Credits</h2><button class="round close" aria-label="Close credits"><i data-icon="close"></i></button></div>
+    <p>Airframe by Filip Pacurar, built on AeroSpace. The walkthrough uses simulated windows, shortcuts and sample data. No live desktop was recorded.</p>
+    <p>The tour pairs an original instrumental score with a synthetic English voice generated locally using <a href="https://huggingface.co/hexgrad/Kokoro-82M">Kokoro</a>.</p>
+    <p>Instrument Sans and Instrument Serif are distributed under the SIL Open Font License. Landscapes come from <a href="https://unsplash.com/license">Unsplash</a>.</p>
+    <a href="tour/CREDITS.md">Sources and licenses ↗</a>
+  </dialog>
+  <script src="tour/icons.js"></script>
+  <script src="tour/panels.js"></script><script src="tour/tools.js"></script>
+  <script src="tour/chapters.js"></script><script src="tour/model.js"></script><script src="tour/windows.js"></script><script src="tour/screen.js"></script>
+  <script src="tour/reference.js"></script><script src="tour/film-data.js"></script><script src="tour/highlights-data.js"></script>
+  <script src="tour/site.js"></script>
+</body>
+</html>

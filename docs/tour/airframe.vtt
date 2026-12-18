@@ -1,0 +1,1031 @@
+WEBVTT
+
+00:00:01.167 --> 00:00:04.759
+Meet Airframe, a keyboard-first
+window manager for the Mac.
+
+00:00:06.292 --> 00:00:09.802
+We’re building a trail guide. The
+map is on the left. On the right,
+
+00:00:09.802 --> 00:00:14.287
+we’ve grouped our field notes with
+the code that turns them into a page.
+
+00:00:15.000 --> 00:00:19.620
+Let’s give that pair some room. Option
+and backslash expand the entire group.
+
+00:00:19.620 --> 00:00:22.999
+The line between the windows
+stays right where we left it.
+
+00:00:23.708 --> 00:00:25.968
+Option J takes us down to Code.
+
+00:00:25.968 --> 00:00:29.525
+Add eighty points to give the
+editor a few extra lines.
+
+00:00:30.250 --> 00:00:34.330
+Use the brackets with Option to visit
+the other group, then come back.
+
+00:00:34.330 --> 00:00:37.073
+Airframe remembers which
+window we used last.
+
+00:00:37.792 --> 00:00:42.832
+Sometimes a single document needs your
+attention. Add Shift to the zoom shortcut.
+
+00:00:42.832 --> 00:00:47.367
+As you change focus, the next
+window takes the same central spot.
+
+00:00:48.083 --> 00:00:51.063
+Repeat Center Focus to
+return to both windows.
+
+00:00:51.063 --> 00:00:54.745
+Undo Group Zoom, and the guide
+comes back alongside them.
+
+00:00:55.458 --> 00:00:57.938
+Airframe fullscreen takes over from zoom.
+
+00:00:57.938 --> 00:01:00.758
+Toggling it off brings
+back the tile layout,
+
+00:01:00.758 --> 00:01:02.942
+without creating a new Mac desktop.
+
+00:01:04.500 --> 00:01:08.200
+Here are the four directions
+you’ll use throughout Airframe.
+
+00:01:08.200 --> 00:01:12.991
+Hold Option. H goes left, L goes
+right, J goes down, and K goes up.
+
+00:01:13.708 --> 00:01:16.478
+Hold Shift as well, and
+the window itself moves.
+
+00:01:16.478 --> 00:01:19.782
+Let’s put the notes below the
+code, then bring them back.
+
+00:01:20.500 --> 00:01:22.780
+Option and slash switch to tiles.
+
+00:01:22.780 --> 00:01:26.611
+Repeat to change the direction
+of the split inside this group.
+
+00:01:27.333 --> 00:01:30.553
+An accordion leaves a thin
+edge of each neighbor showing.
+
+00:01:30.553 --> 00:01:34.737
+Focus the next one to open it.
+Switch back to tiles to see both.
+
+00:01:35.458 --> 00:01:38.038
+Adjust the nearest split
+in eighty point steps.
+
+00:01:38.038 --> 00:01:40.792
+The other windows share
+the space you give back.
+
+00:01:41.500 --> 00:01:46.450
+Option, Shift and semicolon enter
+service mode. Press F to float a window.
+
+00:01:46.450 --> 00:01:50.316
+The same movement keys now
+nudge it across the desktop.
+
+00:01:51.042 --> 00:01:54.642
+You can center a floating window,
+return it to its old position,
+
+00:01:54.642 --> 00:01:57.948
+and use the same service
+command to tile it again.
+
+00:01:58.667 --> 00:01:59.857
+In service mode, Option,
+
+00:01:59.857 --> 00:02:03.927
+Shift and a direction join the
+focused window with its neighbor.
+
+00:02:03.927 --> 00:02:07.671
+Here, we’ll put the editor
+beside the guide in one group.
+
+00:02:08.375 --> 00:02:11.605
+Service mode, then R,
+removes the nested groups.
+
+00:02:11.605 --> 00:02:16.477
+Each window gets its own tile. Escape
+from service mode reloads your profile.
+
+00:02:18.042 --> 00:02:22.772
+Prefer the mouse? Hold Option and pull
+a window sideways inside its stack.
+
+00:02:22.772 --> 00:02:26.815
+Even on a wide display, about
+ninety-six points can be enough.
+
+00:02:27.542 --> 00:02:30.862
+Drop on the lower half of a
+tile to join underneath it.
+
+00:02:30.862 --> 00:02:33.009
+An existing group keeps its layout.
+
+00:02:33.708 --> 00:02:36.600
+Aim between groups to make
+a new column right there.
+
+00:02:37.333 --> 00:02:39.873
+Drop at the outside edge to change sides.
+
+00:02:39.873 --> 00:02:43.575
+In a vertical layout, use the
+top or bottom for a new row.
+
+00:02:44.292 --> 00:02:48.442
+Press Escape, let go of Option
+early, or miss the target to cancel.
+
+00:02:48.442 --> 00:02:50.491
+A drag stays on this display.
+
+00:02:51.208 --> 00:02:54.688
+For a simple swap, drag a
+title bar onto another tile.
+
+00:02:54.688 --> 00:02:56.719
+The two windows trade places.
+
+00:02:58.250 --> 00:03:01.460
+We can also give two apps
+exactly the same space.
+
+00:03:01.460 --> 00:03:06.584
+Start with a split, then press Option,
+Shift and apostrophe to turn it into tabs.
+
+00:03:07.292 --> 00:03:10.932
+Click a title or move through
+the tabs with Option J and K.
+
+00:03:10.932 --> 00:03:12.808
+The other group stays visible.
+
+00:03:13.542 --> 00:03:18.324
+Step out with the horizontal keys. Coming
+back selects the tab you last used.
+
+00:03:19.042 --> 00:03:21.852
+With Shift held, the entire
+group travels together.
+
+00:03:21.852 --> 00:03:24.316
+Notice how the tab strip moves with it.
+
+00:03:25.042 --> 00:03:28.602
+To move just one tab, pop it
+out with Hyper and a bracket.
+
+00:03:28.602 --> 00:03:32.483
+Hyper holds Control, Option,
+Command and Shift together.
+
+00:03:33.208 --> 00:03:35.468
+Join it back to the remaining window.
+
+00:03:35.468 --> 00:03:38.269
+Airframe remembers its
+position in the tab strip.
+
+00:03:39.000 --> 00:03:43.140
+The remaining tile remembers tabs even
+if we drop a different app onto it.
+
+00:03:43.140 --> 00:03:45.064
+The new tab goes at the end.
+
+00:03:45.792 --> 00:03:49.192
+To join the next tile directly
+as a tab, use Option,
+
+00:03:49.192 --> 00:03:51.556
+Shift and the bracket pointing toward it.
+
+00:03:52.292 --> 00:03:55.682
+Repeat the apostrophe shortcut
+to return to a split.
+
+00:03:55.682 --> 00:04:00.729
+A converted stack can even remember its
+accordion and the original proportions.
+
+00:04:02.292 --> 00:04:07.282
+Enable desks, then open Companion.
+Set workspace C on Home to scrolling.
+
+00:04:07.282 --> 00:04:09.996
+The same letter on Work can stay tiled.
+
+00:04:10.708 --> 00:04:14.888
+Choose up to three columns. Two windows
+still split the display evenly.
+
+00:04:14.888 --> 00:04:17.476
+When we open Notes, each gets a third.
+
+00:04:18.208 --> 00:04:22.228
+Prefer to reserve space? Fixed
+widths keep the columns at a third,
+
+00:04:22.228 --> 00:04:26.237
+even while one is missing.
+Automatic sizing is the default.
+
+00:04:26.958 --> 00:04:28.568
+Let’s add Mail and Design.
+
+00:04:28.568 --> 00:04:32.548
+The indicator tells us which three
+of the five columns we can see.
+
+00:04:32.548 --> 00:04:34.686
+Each dot stands for one column.
+
+00:04:35.417 --> 00:04:39.077
+Back at two columns, Option H
+and L move through the strip.
+
+00:04:39.077 --> 00:04:42.275
+A neighbor slides into view
+when focus reaches it.
+
+00:04:43.000 --> 00:04:45.220
+Drag an edge to make a column narrower.
+
+00:04:45.220 --> 00:04:48.654
+See that slice of the next app?
+It’s a preview you can click.
+
+00:04:49.375 --> 00:04:52.005
+Click the slice to focus the real window.
+
+00:04:52.005 --> 00:04:56.033
+Without thumbnail access, an app
+label still lets you jump there.
+
+00:04:56.750 --> 00:04:59.850
+Option, Shift and comma
+cycle through preset widths,
+
+00:04:59.850 --> 00:05:02.885
+from a quarter of the screen
+up to three quarters.
+
+00:05:03.583 --> 00:05:06.323
+Keep the current column in
+the middle as you move.
+
+00:05:06.323 --> 00:05:10.265
+On a two-column layout, you can see
+part of the window on either side.
+
+00:05:11.000 --> 00:05:14.590
+For a longer read, let that
+column fill the available width.
+
+00:05:14.590 --> 00:05:17.814
+Press the same shortcut
+again to restore its size.
+
+00:05:18.542 --> 00:05:21.462
+Turn automatic centering
+off. Now center once.
+
+00:05:21.462 --> 00:05:25.576
+As soon as you focus another
+column, normal scrolling resumes.
+
+00:05:26.292 --> 00:05:29.022
+Another option centers the
+current window only when
+
+00:05:29.022 --> 00:05:32.433
+it and its left neighbor are
+too wide to fit together.
+
+00:05:33.167 --> 00:05:35.317
+Automatic width clears one preference.
+
+00:05:35.317 --> 00:05:38.840
+Choose a column count to reset
+all of the widths together.
+
+00:05:39.542 --> 00:05:42.422
+Stack neighbors to put two
+windows in one column.
+
+00:05:42.422 --> 00:05:46.975
+Move between them with the vertical keys,
+or match their heights in Companion.
+
+00:05:47.708 --> 00:05:51.708
+Switch this stack to tabs and drag
+its mark along the indicator.
+
+00:05:51.708 --> 00:05:55.107
+Both apps travel with it,
+including the selected tab.
+
+00:05:55.833 --> 00:06:00.113
+Replace the dots with app icons, keep
+a border around the focused window,
+
+00:06:00.113 --> 00:06:03.797
+or dim the others. These
+are workspace preferences.
+
+00:06:04.500 --> 00:06:07.330
+Switch back to tiling, and
+the apps stay together.
+
+00:06:07.330 --> 00:06:10.724
+The tab strip is still there
+when we return to scrolling.
+
+00:06:12.292 --> 00:06:14.302
+Let’s keep the trail guide handy.
+
+00:06:14.302 --> 00:06:18.265
+Hyper and the left arrow pin the
+entire tabbed column to the left.
+
+00:06:19.000 --> 00:06:23.350
+Hold Option and use the horizontal
+thumb wheel anywhere on this display.
+
+00:06:23.350 --> 00:06:26.994
+The reference stays put while
+the other columns pass by.
+
+00:06:27.708 --> 00:06:30.548
+By default, the wheel can
+loop back to the pin.
+
+00:06:30.548 --> 00:06:34.230
+We can switch to our notes without
+disturbing the column beside them.
+
+00:06:34.958 --> 00:06:37.968
+Use the opposite arrow to
+move the pin to the right.
+
+00:06:37.968 --> 00:06:40.766
+Cycle its width to make
+more room for the rest.
+
+00:06:41.500 --> 00:06:44.860
+Choose Skip pinned column.
+Both the horizontal focus keys
+
+00:06:44.860 --> 00:06:48.517
+and the Option wheel now stay
+among the moving windows.
+
+00:06:49.250 --> 00:06:52.150
+Full width on a moving
+column respects the pin.
+
+00:06:52.150 --> 00:06:55.125
+Toggle it again to get
+your preferred width back.
+
+00:06:55.833 --> 00:06:58.523
+If you like a firm
+boundary, disable looping.
+
+00:06:58.523 --> 00:07:02.876
+Now the Option wheel stops at the
+last column, just like the keyboard.
+
+00:07:03.583 --> 00:07:07.835
+You can reverse just this gesture. The
+rest of your scrolling stays the same.
+
+00:07:08.542 --> 00:07:12.122
+Select the reference and repeat
+its pin shortcut to release it.
+
+00:07:12.122 --> 00:07:15.910
+Now you can move it, pop out
+a tab, or make it full width.
+
+00:07:17.458 --> 00:07:21.298
+On a multi-display desk, switch
+numbered workspaces with Option.
+
+00:07:21.298 --> 00:07:24.468
+Option Tab returns to
+the one you just left.
+
+00:07:25.167 --> 00:07:27.487
+Add Shift to send a window and stay here.
+
+00:07:27.487 --> 00:07:31.972
+Use Control and Shift with the number
+to send the next window and follow it.
+
+00:07:32.708 --> 00:07:37.068
+Click the second display to focus it. You
+can choose a layout for the whole desk,
+
+00:07:37.068 --> 00:07:39.835
+a particular display, or one workspace.
+
+00:07:40.542 --> 00:07:44.032
+With Companion open, hold
+Control and use the brackets.
+
+00:07:44.032 --> 00:07:48.879
+Home and Work have separate windows,
+even on workspaces with the same name.
+
+00:07:49.583 --> 00:07:52.673
+Move just the browser to
+the same workspace on Work.
+
+00:07:52.673 --> 00:07:54.935
+It waits there until we switch desks.
+
+00:07:55.667 --> 00:07:58.027
+Need this whole arrangement
+somewhere else?
+
+00:07:58.027 --> 00:08:00.457
+Choose an empty workspace on this desk.
+
+00:08:00.457 --> 00:08:04.075
+The groups travel together, and
+monitor rules stay in place.
+
+00:08:04.792 --> 00:08:09.202
+Press U in Companion to put the layout
+back while the windows are unchanged.
+
+00:08:09.917 --> 00:08:13.247
+You can link desks to native
+Spaces from the menu bar.
+
+00:08:13.247 --> 00:08:17.700
+Once linked, swiping to the other desktop
+brings the matching desk with it.
+
+00:08:19.250 --> 00:08:21.330
+We’ve lost track of the editor.
+
+00:08:21.330 --> 00:08:26.160
+Hold Option and Command to open Window
+Deck on the display under the pointer.
+
+00:08:26.160 --> 00:08:29.356
+The workspace filter still
+follows keyboard focus.
+
+00:08:30.083 --> 00:08:34.373
+One shows this workspace. Two
+searches this desk across displays.
+
+00:08:34.373 --> 00:08:39.024
+Three includes known windows on other
+desks. The number pad works too.
+
+00:08:39.750 --> 00:08:42.640
+Control and Option open
+All Windows directly.
+
+00:08:42.640 --> 00:08:45.558
+Press A to jump between All and Workspace.
+
+00:08:46.292 --> 00:08:48.982
+Use Tab or the arrows to select a card.
+
+00:08:48.982 --> 00:08:52.152
+Hover for a moment and the
+card opens a thumbnail.
+
+00:08:52.875 --> 00:08:57.035
+Hold Space for a bigger peek.
+Release Space to return to the list.
+
+00:08:57.035 --> 00:09:00.360
+Releasing a modifier during
+the peek cancels the switch.
+
+00:09:01.083 --> 00:09:02.083
+There’s our file.
+
+00:09:02.083 --> 00:09:07.495
+Release a modifier after navigating and
+the editor gets focus. Escape cancels.
+
+00:09:08.208 --> 00:09:11.808
+If you prefer the side, choose
+the right rail in your profile.
+
+00:09:11.808 --> 00:09:16.320
+The tiles keep their sizes. You can
+show the deck on every display too.
+
+00:09:17.042 --> 00:09:20.572
+Without Screen Recording access,
+Space shows window details.
+
+00:09:20.572 --> 00:09:22.969
+You can still navigate and switch.
+
+00:09:23.667 --> 00:09:26.947
+Include running apps to find
+one that has no open windows.
+
+00:09:26.947 --> 00:09:29.734
+Select it to ask the app for a new window.
+
+00:09:30.458 --> 00:09:35.228
+Dock badges help identify apps. Quit
+Windowless Apps opens a review,
+
+00:09:35.228 --> 00:09:38.831
+and Airframe checks again before
+requesting a normal quit.
+
+00:09:39.542 --> 00:09:42.042
+Only confirmed apps receive that request.
+
+00:09:42.042 --> 00:09:45.736
+You can exclude an app by
+name or bundle identifier.
+
+00:09:47.292 --> 00:09:51.062
+Option and Return open Companion.
+Here’s the current desk,
+
+00:09:51.062 --> 00:09:54.723
+the displays it spans, and the
+windows in each workspace.
+
+00:09:55.458 --> 00:10:00.098
+Brackets cycle through workspaces.
+Name one with W to go directly there.
+
+00:10:00.098 --> 00:10:03.078
+You can also pin favorites
+and jump by number.
+
+00:10:03.792 --> 00:10:05.872
+Use Z to zoom a group from here.
+
+00:10:05.872 --> 00:10:10.501
+Command and the brackets step through
+its neighbors. Z brings the layout back.
+
+00:10:11.208 --> 00:10:15.658
+The direction keys do several jobs.
+On their own they move a window.
+
+00:10:15.658 --> 00:10:19.969
+Shift changes focus, Option swaps,
+and Control joins neighbors.
+
+00:10:20.667 --> 00:10:23.987
+Press slash to search by
+title. Escape goes back.
+
+00:10:23.987 --> 00:10:27.525
+If you just used the window,
+try Tab for recent windows.
+
+00:10:28.250 --> 00:10:31.500
+We want the browser and
+field notes together.
+
+00:10:31.500 --> 00:10:35.406
+Press V, then pick the labeled
+windows. Command-click also works.
+
+00:10:36.125 --> 00:10:39.985
+Press M and choose a destination.
+U reverses that transfer.
+
+00:10:39.985 --> 00:10:43.437
+Close and join commands
+can’t be undone this way.
+
+00:10:44.167 --> 00:10:46.797
+Shift M sends a window
+and follows it there.
+
+00:10:46.797 --> 00:10:49.920
+Use P to pull in another
+window from this desk.
+
+00:10:50.625 --> 00:10:53.115
+Save this set of assignments as Trails.
+
+00:10:53.115 --> 00:10:56.255
+After moving a window,
+restore the scene with Y.
+
+00:10:56.255 --> 00:10:59.712
+Scenes remember which workspace
+each window belongs to.
+
+00:11:00.417 --> 00:11:03.387
+Tidy applies your window
+rules to the current desk.
+
+00:11:03.387 --> 00:11:06.656
+It reports how many windows
+moved and which it skipped.
+
+00:11:07.375 --> 00:11:11.845
+Use the workspace menu to move a
+complete layout to an empty destination,
+
+00:11:11.845 --> 00:11:15.842
+including split sizes and
+zoom. Undo brings it back.
+
+00:11:16.542 --> 00:11:19.412
+Send the guide to Work.
+When you change desks,
+
+00:11:19.412 --> 00:11:22.882
+Companion shows a preview while
+Airframe completes the switch.
+
+00:11:23.583 --> 00:11:29.073
+Need a particular web page? Option, Shift
+and Return open browser tabs directly.
+
+00:11:29.073 --> 00:11:32.737
+Allow Automation for each
+browser you want to search.
+
+00:11:33.458 --> 00:11:37.018
+Choose a browser, then search
+by page title or address.
+
+00:11:37.018 --> 00:11:41.159
+A preview is available for pages
+captured while they were active.
+
+00:11:41.875 --> 00:11:44.845
+Escape clears the query
+first, then the filter.
+
+00:11:44.845 --> 00:11:47.906
+Arrows or Tab move through
+the remaining pages.
+
+00:11:48.625 --> 00:11:53.185
+Command W closes a browser tab.
+Command R refreshes the results.
+
+00:11:53.185 --> 00:11:56.554
+Press Return to bring the
+selected page forward.
+
+00:11:58.083 --> 00:12:01.063
+With Ghostty installed, Option
+and backtick bring a terminal
+
+00:12:01.063 --> 00:12:05.056
+over the workspace. The windows
+underneath stay in place.
+
+00:12:05.792 --> 00:12:07.772
+Command T starts a separate shell.
+
+00:12:07.772 --> 00:12:11.395
+Let’s call this one Trails. You
+can run up to nine of them.
+
+00:12:12.125 --> 00:12:14.065
+Pin this shell to the workspace.
+
+00:12:14.065 --> 00:12:18.515
+The tab menu can also pin it to an
+entire desk, or share it everywhere.
+
+00:12:19.250 --> 00:12:21.370
+Use Control Tab in either direction,
+
+00:12:21.370 --> 00:12:24.708
+or Command and a number to
+choose a shell directly.
+
+00:12:25.417 --> 00:12:29.637
+Here’s a shell pinned to Home. Even
+when we switch desks and workspaces,
+
+00:12:29.637 --> 00:12:32.366
+the open panel keeps the
+session we’re using.
+
+00:12:33.083 --> 00:12:37.253
+Hide the terminal and reopen it.
+Airframe remembers your choice here.
+
+00:12:37.253 --> 00:12:41.676
+Otherwise it looks for a workspace
+pin, a desk pin, then a shared shell.
+
+00:12:42.375 --> 00:12:44.825
+Open Window Deck while
+the shell is running.
+
+00:12:44.825 --> 00:12:49.107
+Pick a different window, then hide the
+panel. You’re already in the new window.
+
+00:12:49.833 --> 00:12:53.623
+Companion opens above the
+terminal, including its tab strip.
+
+00:12:53.623 --> 00:12:57.946
+You can also search browser pages
+from here without ending a shell.
+
+00:12:58.667 --> 00:13:01.807
+A shell hook can report
+that an agent needs input.
+
+00:13:01.807 --> 00:13:06.672
+The badge appears in the menu bar, so the
+task can wait without interrupting you.
+
+00:13:07.375 --> 00:13:11.945
+Option, Shift and backtick take you to
+the next waiting session available here.
+
+00:13:11.945 --> 00:13:14.937
+The hook can mark the job
+done when it finishes.
+
+00:13:15.667 --> 00:13:19.797
+Failures have their own badge. Clear
+the status when you’ve handled it.
+
+00:13:19.797 --> 00:13:23.436
+Copy the session identifier to
+report from a detached job.
+
+00:13:24.167 --> 00:13:28.857
+Resizing keeps the panel centered and
+remembers its size on each display.
+
+00:13:28.857 --> 00:13:33.194
+Set the outline and shadow
+independently, or turn either one off.
+
+00:13:33.917 --> 00:13:36.697
+Reload Ghostty settings
+across running tabs.
+
+00:13:36.697 --> 00:13:41.319
+For Herdr, a small key binding lets
+Command K reach the active pane.
+
+00:13:42.042 --> 00:13:44.912
+Watch the selected pane.
+Its history clears,
+
+00:13:44.912 --> 00:13:47.734
+and the other pane and
+both sessions stay intact.
+
+00:13:48.458 --> 00:13:52.538
+Command W asks before ending
+a shell. Return confirms.
+
+00:13:52.538 --> 00:13:56.867
+Escape keeps the job alive, and we
+can just hide the panel instead.
+
+00:13:58.417 --> 00:14:00.967
+To see why a window lands where it does,
+
+00:14:00.967 --> 00:14:03.857
+open Workspace Inspector
+from the menu bar.
+
+00:14:03.857 --> 00:14:06.495
+This map follows the focused workspace.
+
+00:14:07.208 --> 00:14:09.578
+Click a window in the map to focus it.
+
+00:14:09.578 --> 00:14:13.228
+Turn on Layout Debug to see
+the tree on the actual tiles.
+
+00:14:13.228 --> 00:14:16.517
+N marks a container. W marks a window.
+
+00:14:17.250 --> 00:14:20.940
+Drag a window to a plus sign in
+the map. The two-window stack
+
+00:14:20.940 --> 00:14:25.046
+is gone because a container with
+one child collapses by default.
+
+00:14:25.750 --> 00:14:28.390
+Drop onto another window
+to create a group.
+
+00:14:28.390 --> 00:14:32.853
+Inside a left-to-right split, the new
+split normally runs top to bottom.
+
+00:14:33.583 --> 00:14:35.713
+Drag within a group to reorder it.
+
+00:14:35.713 --> 00:14:39.942
+Even in tab mode, the tree shows
+the windows behind the active tab.
+
+00:14:40.667 --> 00:14:43.757
+Command and Return zoom
+the group from Inspector.
+
+00:14:43.757 --> 00:14:48.156
+Restore it before editing. A drop
+outside the map cancels the move.
+
+00:14:48.875 --> 00:14:53.533
+Hide the outlines and close the map. All
+of our changes stay in the workspace.
+
+00:14:55.083 --> 00:14:58.523
+Open the active configuration
+from the Airframe menu.
+
+00:14:58.523 --> 00:15:00.983
+The preferred format is JSON five.
+
+00:15:00.983 --> 00:15:04.924
+You can also keep a compatible
+AeroSpace profile in TOML.
+
+00:15:05.625 --> 00:15:09.355
+Choose Compare with Default
+Config. Visual Studio Code opens
+
+00:15:09.355 --> 00:15:13.225
+the shipped defaults on the left
+and your profile on the right.
+
+00:15:13.958 --> 00:15:16.958
+Here’s how to stop the
+horizontal wheel at either end.
+
+00:15:16.958 --> 00:15:22.120
+Set wrap option scroll to false and
+save. Airframe shows a reload summary.
+
+00:15:22.833 --> 00:15:27.143
+What if you save an invalid value?
+The previous settings keep working.
+
+00:15:27.143 --> 00:15:31.286
+The comparison can show a snapshot
+of the last accepted profile.
+
+00:15:32.000 --> 00:15:34.480
+Set rules for the windows you open next.
+
+00:15:34.480 --> 00:15:38.383
+For example, route an app to a
+chosen workspace or let it float.
+
+00:15:39.083 --> 00:15:42.493
+Adjust the focus color,
+outline and animation timing.
+
+00:15:42.493 --> 00:15:47.211
+You can switch window effects off,
+and Airframe respects Reduce Motion.
+
+00:15:47.917 --> 00:15:51.787
+Pause window management from
+the menu. To start at sign-in,
+
+00:15:51.787 --> 00:15:55.825
+opt in with a signed copy of
+Airframe installed in Applications.
+
+00:15:56.542 --> 00:15:58.502
+When you restart through the trial script,
+
+00:15:58.502 --> 00:16:01.992
+Airframe saves a private
+layout without window titles.
+
+00:16:01.992 --> 00:16:06.246
+It restores surviving windows,
+their groups, sizes and pins.
+
+00:16:07.792 --> 00:16:10.462
+The command line can
+check a profile offline.
+
+00:16:10.462 --> 00:16:14.072
+Doctor reports what’s ready and
+what still needs your attention.
+
+00:16:14.792 --> 00:16:19.422
+Ask for a snapshot to see displays,
+workspaces, and window identifiers.
+
+00:16:19.422 --> 00:16:22.690
+Use fresh identifiers
+when automating a change.
+
+00:16:23.417 --> 00:16:25.377
+Subscribe to desktop changes,
+
+00:16:25.377 --> 00:16:30.290
+or start an observer to inspect the system
+without taking over window management.
+
+00:16:31.000 --> 00:16:34.810
+The same actions we used with the
+keyboard can run from scripts.
+
+00:16:34.810 --> 00:16:37.279
+Here’s a command for controlling a group.
+
+00:16:38.000 --> 00:16:42.700
+To connect an assistant, copy the
+read-only configuration from the menu.
+
+00:16:42.700 --> 00:16:46.802
+The local M C P server keeps
+titles private by default.
+
+00:16:47.500 --> 00:16:49.690
+If you enable control for a client,
+
+00:16:49.690 --> 00:16:53.570
+it can request a supported window
+action with a current state token.
+
+00:16:53.570 --> 00:16:56.211
+It gets a fresh view after the change.
+
+00:16:56.917 --> 00:16:59.657
+Here’s that terminal hook
+again. A detached job can use
+
+00:16:59.657 --> 00:17:03.675
+its session identifier to send
+a status to the right tab.
+
+00:17:04.375 --> 00:17:07.285
+Start with the trial
+check in the repository.
+
+00:17:07.285 --> 00:17:09.955
+When you’re ready, quit
+other window managers,
+
+00:17:09.955 --> 00:17:15.024
+start the trial and allow Accessibility.
+The trial manages real windows.
+
+00:17:16.583 --> 00:17:19.473
+Try the same moves in the
+interactive playground,
+
+00:17:19.473 --> 00:17:22.694
+look up a shortcut, or
+get Airframe on GitHub.
