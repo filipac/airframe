@@ -51,7 +51,9 @@ final class WindowDeckQuit {
 
     var help: String {
         guard case .ready(let apps) = state else { return "Checking for apps without open windows…" }
-        guard !apps.isEmpty else { return "No windowless apps to quit." }
+        guard !apps.isEmpty else {
+            return "No apps to quit. Airframe skips hidden apps, apps with minimized windows or windows on other desktops, and apps it can’t verify."
+        }
         let names = apps.prefix(6).map(\.name).joined(separator: ", ")
         return "Review before quitting \(names)\(apps.count > 6 ? " and \(apps.count - 6) more" : "")."
     }

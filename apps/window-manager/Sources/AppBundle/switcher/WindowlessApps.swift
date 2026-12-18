@@ -93,6 +93,7 @@ enum WindowlessApps {
         let level: Int
         let onScreen: Bool
         let bounds: CGRect?
+        var explicitlyUntitled = false
     }
 
     nonisolated static func surfaces(_ windows: [[String: Any]]?, checking pids: Set<pid_t>) -> [Surface]? {
@@ -106,7 +107,8 @@ enum WindowlessApps {
             // Offscreen windows omit kCGWindowIsOnscreen entirely.
             let shown = item[kCGWindowIsOnscreen as String]
             result.append(Surface(pid: pid, id: (item[kCGWindowNumber as String] as? NSNumber).flatMap(UInt32.init(exactly:)), level: level,
-                                  onScreen: shown == nil ? false : (shown as? Bool ?? true), bounds: bounds))
+                                  onScreen: shown == nil ? false : (shown as? Bool ?? true), bounds: bounds,
+                                  explicitlyUntitled: (item[kCGWindowName as String] as? String) == ""))
         }
         return result
     }
@@ -115,6 +117,7 @@ enum WindowlessApps {
         _ surfaces: [Surface],
         visibleDesktops: Set<UInt64>,
         screenWidths: Set<CGFloat>,
+        primaryHeight: CGFloat?,
         membership: (UInt32) -> Set<UInt64>?,
     ) -> Set<pid_t> {
         var result = Set<pid_t>()
@@ -124,8 +127,14 @@ enum WindowlessApps {
                 // A retained last window on a visible desktop still has a full
                 // frame. The subsequent AX check must independently report zero.
                 if spaces.count == 1, spaces.isSubset(of: visibleDesktops) { continue }
-                // AppKit maintains an unassigned, menu-sized surface per display.
-                if spaces.isEmpty, bounds.height <= 64, screenWidths.contains(bounds.width) { continue }
+                if spaces.isEmpty {
+                    // AppKit maintains an unassigned, menu-sized surface per display.
+                    if bounds.height <= 64, screenWidths.contains(bounds.width) { continue }
+                    // Chromium can retain a square helper at AppKit's (0, 0).
+                    // Require an explicit empty name. A missing name is ambiguous.
+                    if item.explicitlyUntitled, let primaryHeight, bounds.minX == 0, bounds.maxY == primaryHeight,
+                       bounds.width == bounds.height { continue }
+                }
             }
             result.insert(item.pid)
         }
@@ -161,8 +170,9 @@ enum WindowlessApps {
             let visible = NativeSpaces.inventory()?.displays.compactMap { display in
                 display.spaces.first { $0.id == display.current && $0.type == 0 }?.id
             } ?? []
+            let screens = NSScreen.screens
             return windowOwners(items, visibleDesktops: Set(visible),
-                                screenWidths: Set(NSScreen.screens.map(\.frame.width)),
+                                screenWidths: Set(screens.map(\.frame.width)), primaryHeight: screens.first?.frame.height,
                                 membership: NativeSpaces.surfaceSpaces(for:))
         }
 

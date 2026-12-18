@@ -32,6 +32,8 @@ struct WindowDeckQuitTest {
         fake.apps = []
         await action.refresh()?.value
         #expect(action.count == 0)
+        #expect(action.help.contains("minimized"))
+        #expect(action.help.contains("other desktops"))
         #expect(!action.canReview)
         action.review()
         #expect(action.confirm() == nil)

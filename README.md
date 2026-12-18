@@ -127,7 +127,7 @@ Both shortcuts open on the display under the pointer. The workspace filter still
 
 **Dock badges** appear on the app icon in every view and in the quit review. Each window of an app shares its count, dot or text. Hover over the row to read a longer label. Airframe reads the app’s Dock label when the deck opens and once a second while visible. Apps without an accessible Dock label show no badge. No notification messages are read. Set `'show-badges': false` to turn this off.
 
-With `'include-running-apps'` enabled, selecting an app without a window asks macOS to reopen it. The app decides which window to create. **Quit Windowless Apps** opens a review list before requesting a normal quit. Airframe rechecks each candidate and skips apps with hidden or minimized windows, uncertain window state, or changed process identity. To exclude a background app from both lists, add its exact name or bundle ID to `'hide-windowless-apps'`. Its open windows still appear.
+With `'include-running-apps'` enabled, selecting an app without a window asks macOS to reopen it. The app decides which window to create. **Quit Windowless Apps** opens a review list before requesting a normal quit. An app qualifies only when Airframe finds no windows across desks and macOS Accessibility reports an empty window list. A background helper left by Chrome after its last window closes can be ignored. Hidden apps, minimized windows, windows on other desktops and uncertain results keep an app off the list. Airframe rechecks the windows and process identity before each quit. To exclude a background app from both lists, add its exact name or bundle ID to `'hide-windowless-apps'`. Its open windows still appear.
 
 ## Agent Terminal
 

@@ -63,7 +63,7 @@ struct WindowlessAppsTests {
              kCGWindowIsOnscreen as String: false, kCGWindowAlpha as String: 0]
         }
         let items = try #require(WindowlessApps.surfaces(windows, checking: [10, 11, 12, 13]))
-        #expect(WindowlessApps.windowOwners(items, visibleDesktops: [1], screenWidths: [3840], membership: { _ in nil }) == [10, 11, 12])
+        #expect(WindowlessApps.windowOwners(items, visibleDesktops: [1], screenWidths: [3840], primaryHeight: 2160, membership: { _ in nil }) == [10, 11, 12])
     }
 
     @Test func retainedLastWindowsOnAnActiveDesktopRequireAnIndependentEmptyAXList() async throws {
@@ -84,7 +84,7 @@ struct WindowlessAppsTests {
         let items = try #require(WindowlessApps.surfaces(rows, checking: [501, 502]))
         #expect(items.count == 10)
         func owners(_ desktops: Set<UInt64>) -> Set<pid_t> {
-            WindowlessApps.windowOwners(items, visibleDesktops: desktops, screenWidths: [3840]) { $0 % 10 == 0 ? [1] : [] }
+            WindowlessApps.windowOwners(items, visibleDesktops: desktops, screenWidths: [3840], primaryHeight: 2160) { $0 % 10 == 0 ? [1] : [] }
         }
         source.windowPIDs = owners([1])
         #expect(source.windowPIDs == [])
@@ -109,7 +109,7 @@ struct WindowlessAppsTests {
             .init(pid: 15, id: 1, level: 0, onScreen: false, bounds: nil),
             .init(pid: 16, id: nil, level: 0, onScreen: false, bounds: frame),
         ]
-        let owners = WindowlessApps.windowOwners(items, visibleDesktops: [1], screenWidths: [3840]) { id in
+        let owners = WindowlessApps.windowOwners(items, visibleDesktops: [1], screenWidths: [3840], primaryHeight: 2160) { id in
             switch id {
                 case 1: [1]
                 case 2: []
@@ -181,5 +181,59 @@ struct WindowlessAppsTests {
         }
         #expect(await WindowlessApps.quit(reviewed, in: fake) == 0)
         #expect(fake.quitting.isEmpty)
+    }
+
+    @Test func chromeAfterClosingItsLastWindowStillRequiresAXAndRechecksBeforeQuitting() async throws {
+        let source = Fake()
+        source.running = [app(501, id: "com.google.Chrome", name: "Google Chrome")]
+        var rows: [[String: Any]] = (1...4).map { id in
+            [kCGWindowOwnerPID as String: 501, kCGWindowNumber as String: id, kCGWindowLayer as String: 0,
+             kCGWindowBounds as String: ["X": 0, "Y": 0, "Width": 3840, "Height": 30]]
+        }
+        rows.append([kCGWindowOwnerPID as String: 501, kCGWindowNumber as String: 5, kCGWindowLayer as String: 0,
+                     kCGWindowName as String: "", kCGWindowBounds as String: ["X": 0, "Y": 1660, "Width": 500, "Height": 500]])
+        let items = try #require(WindowlessApps.surfaces(rows, checking: [501]))
+        #expect(items.count == 5)
+        source.windowPIDs = WindowlessApps.windowOwners(items, visibleDesktops: [1], screenWidths: [3840], primaryHeight: 2160) { _ in [] }
+        #expect(source.windowPIDs == [])
+        #expect(await WindowlessApps.candidates(in: source).isEmpty)
+        source.axClear = [501]
+        let reviewed = await WindowlessApps.candidates(in: source)
+        #expect(reviewed == source.running)
+        source.axClear = []
+        #expect(await WindowlessApps.quit(reviewed, in: source) == 0)
+        source.axClear = [501]
+        source.windowPIDs = WindowlessApps.windowOwners(items, visibleDesktops: [1], screenWidths: [3840], primaryHeight: 2160) {
+            $0 == 5 ? [29] : []
+        }
+        #expect(source.windowPIDs == [501])
+        #expect(await WindowlessApps.quit(reviewed, in: source) == 0)
+        #expect(source.quitting.isEmpty)
+    }
+
+    @Test func onlyAnExplicitlyUntitledUnassignedHelperAtTheAppKitOriginIsDiscounted() throws {
+        var row: [String: Any] = [kCGWindowOwnerPID as String: 501, kCGWindowNumber as String: 5, kCGWindowLayer as String: 0,
+                                  kCGWindowBounds as String: ["X": 0, "Y": 1660, "Width": 500, "Height": 500]]
+        func owners(_ row: [String: Any], height: CGFloat? = 2160, visible: Set<UInt64> = [1], spaces: Set<UInt64>? = []) throws -> Set<pid_t> {
+            let items = try #require(WindowlessApps.surfaces([row], checking: [501]))
+            return WindowlessApps.windowOwners(items, visibleDesktops: visible, screenWidths: [3840], primaryHeight: height) { _ in spaces }
+        }
+        #expect(try owners(row) == [501])
+        row[kCGWindowName as String] = "Document"
+        #expect(try owners(row) == [501])
+        row[kCGWindowName as String] = ""
+        #expect(try owners(row) == [])
+        #expect(try owners(row, height: nil) == [501])
+        #expect(try owners(row, height: 2330) == [501])
+        #expect(try owners(row, visible: []) == [501])
+        #expect(try owners(row, spaces: nil) == [501])
+        #expect(try owners(row, spaces: [2]) == [501])
+        row[kCGWindowIsOnscreen as String] = true
+        #expect(try owners(row) == [501])
+        row[kCGWindowIsOnscreen as String] = false
+        row[kCGWindowBounds as String] = ["X": 10, "Y": 1660, "Width": 500, "Height": 500]
+        #expect(try owners(row) == [501])
+        row[kCGWindowBounds as String] = ["X": 0, "Y": 1660, "Width": 600, "Height": 500]
+        #expect(try owners(row) == [501])
     }
 }
