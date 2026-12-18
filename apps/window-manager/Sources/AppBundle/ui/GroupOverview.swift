@@ -100,7 +100,7 @@ struct GroupOverview: Equatable {
             let layout: String
             if let container = branch as? TilingContainer {
                 let direction = container.orientation == .h ? "Horizontal" : "Vertical"
-                layout = direction + (container.layout == .accordion ? " accordion" : " tiles")
+                layout = container.isTabGroup ? "Tabs" : direction + (container.layout == .accordion ? " accordion" : " tiles")
             } else {
                 layout = "Single window"
             }

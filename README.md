@@ -59,11 +59,26 @@ In the [example profile](apps/window-manager/docs/config-examples/airframe.json5
 
 **Center Focus** uses 60% of the usable width and height on large external displays, and 90% on a built-in display or one up to 1920 logical points wide. The original tile, floating frame or zoomed group remains available when you exit.
 
+## Workspace Inspector
+
+Open **Airframe → Workspace Inspector…** to rearrange the focused workspace. Click a window in the map to focus it. The **W** number matches Layout Debug, which you can switch on at the bottom of the Inspector.
+
+- Drag a window onto another window to group them. The line shows where it will go. Drag within a group to reorder its windows or tabs.
+- Drop on a **+** between groups or at either end to make a separate column or row. Drag a single tile to a **+** to move it. You can pull a window out of the last stack on either side.
+- Release outside the map to cancel. A change of workspace or group during the drag also cancels it.
+
+Dragging in the Inspector needs no modifier. Restore Group Zoom, Center Focus or fullscreen before rearranging windows. Unpin a pinned column before editing its contents. Floating windows stay outside the map.
+
 ## Layout Debug
 
 Press **⌥ Return**, then **I**, or choose **Layout Debug** from the Airframe menu. Repeat to hide it. The overlay follows the focused workspace and lets clicks pass through. It turns off when you pause or quit Airframe.
 
 The tree lists splits and tab groups as **N** nodes and windows as **W** leaves. Dashed outlines mark containers. The focused window has a solid mint outline and the other visible windows have solid blue outlines. The numbers next to **W** are Airframe window IDs. Dimensions are in points. Hidden tabs and offscreen columns stay in the tree without outlines.
+
+Two default settings explain how the tree changes when you drop a window.
+
+- **`enable-normalization-flatten-containers`** removes a group when only one child remains. Pull one of two windows out of a stack and the remaining window takes its place. The extra **N** disappears.
+- **`enable-normalization-opposite-orientation-for-nested-containers`** alternates the split direction at each level. Inside a left/right split, a new group splits top/bottom. The next level splits left/right again.
 
 Run `./dist/airframe debug-layout on`, `off` or `toggle` from the command line. To assign a direct shortcut, bind `debug-layout toggle` in your main mode.
 

@@ -12,6 +12,7 @@ public final class TrayMenuModel: ObservableObject {
     @Published var isEnabled: Bool = true
     @Published var workspaces: [WorkspaceViewModel] = []
     @Published var overview: GroupOverview?
+    @Published var inspector: InspectorLayout?
     @Published var desks: DeskMenuState?
     @Published var experimentalUISettings = ExperimentalUISettings()
     @Published var lastReloadConfigContainedWarnings = false
@@ -70,6 +71,10 @@ enum AxPermissionStatus: Equatable {
 
     // AX delivers many redundant notifications. Avoid repeatedly rasterizing identical menu labels.
     if model.overview != overview { model.overview = overview }
+    if let current = model.inspector {
+        let next = InspectorLayout(focus.workspace)
+        if current != next { model.inspector = next }
+    }
     if model.desks != desks { model.desks = desks }
     if model.workspaces != workspaces { model.workspaces = workspaces }
     if model.trayItems != items { model.trayItems = items }

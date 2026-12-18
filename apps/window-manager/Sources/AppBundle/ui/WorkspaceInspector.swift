@@ -6,20 +6,21 @@ import SwiftUI
     static let shared = WorkspaceInspectorPanel()
 
     private init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 376, height: 448),
-                   styleMask: [.titled, .closable, .nonactivatingPanel, .utilityWindow],
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 512, height: 576),
+                   styleMask: [.titled, .closable, .resizable, .nonactivatingPanel, .utilityWindow],
                    backing: .buffered, defer: true)
         title = "Airframe · Workspace Inspector"
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
         isFloatingPanel = true
-        isMovableByWindowBackground = true
+        contentMinSize = NSSize(width: 414, height: 488)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     }
 
     func show() {
         let model = TrayMenuModel.shared
         if !isVisible {
+            model.inspector = InspectorLayout(globalFocus.workspace)
             contentView = NSHostingView(rootView: WorkspaceInspector(model: model))
             let index = model.overview?.screenIndex ?? 0
             if let screen = NSScreen.screens.getOrNil(atIndex: index) ?? NSScreen.main {
@@ -36,11 +37,13 @@ import SwiftUI
         super.close()
         // Stop observing the tray and looking up application icons when dismissed.
         contentView = nil
+        TrayMenuModel.shared.inspector = nil
     }
 }
 
 struct WorkspaceInspector: View {
     @ObservedObject var model: TrayMenuModel
+    @ObservedObject private var layoutDebug = LayoutDebugOverlay.shared
     @ObservedObject private var effects = AirframeEffects.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -66,14 +69,22 @@ struct WorkspaceInspector: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             Divider()
-            Toggle("Window Effects", isOn: $effects.isEnabled)
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .help("Highlight the focused window and show group changes")
-                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
+            HStack {
+                Toggle("Window Effects", isOn: $effects.isEnabled)
+                    .help("Highlight the focused window and show group changes")
+                Spacer()
+                if serverArgs.onlyPID == nil && !serverArgs.isReadOnly {
+                    Toggle("Layout Debug", isOn: $layoutDebug.isEnabled)
+                        .disabled(!model.isEnabled)
+                        .help("Outline groups and windows on the focused display")
+                }
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
         }
-        .frame(width: 376, height: 448)
+        .frame(minWidth: 414, idealWidth: 512, maxWidth: .infinity, minHeight: 488, idealHeight: 576, maxHeight: .infinity)
         .tint(.indigo)
     }
 
@@ -111,11 +122,12 @@ struct WorkspaceInspector: View {
             Group {
                 if let target = overview.centerTarget, let percent = overview.centerPercent {
                     CenterMap(target: target, percent: percent)
-                } else {
-                    GroupMap(overview: overview)
+                } else if let snapshot = model.inspector {
+                    InspectorLayoutMap(layout: snapshot)
+                        .transaction { $0.animation = nil }
                 }
             }
-            .frame(height: 124)
+            .frame(minHeight: 168, idealHeight: 222, maxHeight: 320)
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
             ScrollViewReader { reader in
@@ -262,61 +274,3 @@ private struct CenterMap: View {
         .accessibilityLabel("\(target.name) centered at \(percent) percent")
     }
 }
-
-/// The map always exposes the other groups, including the ones parked during zoom.
-private struct GroupMap: View {
-    let overview: GroupOverview
-
-    var body: some View {
-        GeometryReader { proxy in
-            let axis = overview.horizontal ? proxy.size.width : proxy.size.height
-            let total = overview.groups.reduce(0) { $0 + $1.weight }
-            let reserved = min(28, axis / CGFloat(overview.groups.count) * 0.6)
-            let free = axis - reserved * CGFloat(overview.groups.count)
-            let stack = overview.horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-            stack {
-                ForEach(overview.groups) { group in
-                    let selected = overview.activeGroup?.id == group.id
-                    let ratio = overview.isZoomed ? (selected ? 1.0 : 0.0) : group.weight / total
-                    let length = reserved + free * ratio
-                    Button { overview.select(group) } label: {
-                        tile(group, selected: selected, showNumber: length > 21)
-                    }
-                    .buttonStyle(.plain)
-                    .frame(width: overview.horizontal ? length : nil, height: overview.horizontal ? nil : length)
-                    .accessibilityLabel("Focus \(group.label)")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .help("Focus \(group.label)")
-                }
-            }
-        }
-        .padding(4)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func tile(_ group: GroupOverview.Branch, selected: Bool, showNumber: Bool) -> some View {
-        let color = selected ? Color.indigo : .secondary
-        let stack = group.horizontal ? AnyLayout(HStackLayout(spacing: 3)) : AnyLayout(VStackLayout(spacing: 3))
-        return stack {
-            ForEach(0 ..< min(group.windowCount, 6), id: \.self) { _ in
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(color.opacity(selected ? 0.24 : 0.1))
-            }
-        }
-        .padding(4)
-        .overlay {
-            RoundedRectangle(cornerRadius: 9)
-                .strokeBorder(color.opacity(selected ? 1 : 0.4), lineWidth: selected ? 2 : 1)
-            if showNumber {
-                Text("\(group.number)")
-                    .font(.caption.weight(.bold).monospacedDigit())
-                    .foregroundStyle(selected ? .white : Color.primary)
-                    .frame(width: 19, height: 19)
-                    .background(selected ? Color.indigo : Color(nsColor: .windowBackgroundColor), in: Circle())
-            }
-        }
-        .padding(2)
-        .contentShape(Rectangle())
-    }
-}
-

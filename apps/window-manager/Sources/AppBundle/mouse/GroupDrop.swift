@@ -62,13 +62,7 @@ struct GroupDrop {
     let preview: GroupDropPreview
     private let location: Point
     private let press: Point?
-    private let action: Action
-
-    private enum Action: Equatable {
-        case join(TreeNode, TilingContainer?, Int)
-        case insert(into: TilingContainer, between: TreeNode?, and: TreeNode?)
-        case separate([TreeNode])
-    }
+    private let action: GroupPlacement
 
     init?(_ origin: GroupDragOrigin, at point: Point, from press: Point? = nil) {
         guard origin.isCurrent, let scope = origin.workspace.groupScope else { return nil }
@@ -129,7 +123,7 @@ struct GroupDrop {
         guard frame.width > 0, frame.height > 0 else { return nil }
         // Hidden native tabs take up a real child index but no visual slot.
         let index = slot == children.count ? INDEX_BIND_LAST : (container == nil ? 0 : children[slot].ownIndex(in: .all) ?? INDEX_BIND_LAST)
-        action = .join(target, container, index)
+        action = .join(target, container, index, axis: axis, tabs: joinsTabs)
         preview = GroupDropPreview(
             group: CGRect(origin: bounds.topLeftCorner.asCGPoint, size: bounds.size),
             slot: CGRect(origin: frame.topLeftCorner.asCGPoint, size: frame.size),
@@ -151,7 +145,7 @@ struct GroupDrop {
     }
 
     private static func newGroup(_ origin: GroupDragOrigin, scope: GroupScope, at point: Point, from press: Point?,
-                                 gaps: ResolvedGaps) -> (GroupDropPreview, Action)? {
+                                 gaps: ResolvedGaps) -> (GroupDropPreview, GroupPlacement)? {
         let split = scope.container
         guard let bounds = split.lastAppliedLayoutPhysicalRect,
               origin.workspace.workspaceMonitorInfo.visibleRect.contains(point) else { return nil }
@@ -160,7 +154,7 @@ struct GroupDrop {
         let index: Int
         let count: Int
         let axis: Orientation
-        let action: Action
+        let action: GroupPlacement
 
         if let view = origin.workspace.scrollingViewport {
             // The first visible divider can be several columns into the strip.
@@ -185,7 +179,7 @@ struct GroupDrop {
                                  and: slot < view.columns.count ? view.columns[slot] : nil)
             } else {
                 guard view.root === split else { return nil }
-                action = .separate(groups)
+                action = .separate(split, groups, index: slot)
             }
         } else if split.layout == .tiles, origin.branch is TilingContainer,
            origin.branch.allInhabitedLeafWindowsRecursive.count > 1 {
@@ -209,7 +203,7 @@ struct GroupDrop {
             axis = .h
             index = slot
             count = 2
-            action = .separate(groups)
+            action = .separate(split, groups, index: slot)
         }
         guard frame.width > 0, frame.height > 0 else { return nil }
         let slot = CGRect(origin: frame.topLeftCorner.asCGPoint, size: frame.size)
@@ -286,35 +280,7 @@ struct GroupDrop {
     @discardableResult
     func commit() -> Bool {
         guard let current = GroupDrop(origin, at: location, from: press), current.action == action, current.preview == preview else { return false }
-        resetClosedWindowsCache()
-        switch action {
-            case .join(let destination, let receiver, let insertionIndex):
-                let group: TilingContainer
-                let width = origin.scrolling ? destination.scrollingFraction : nil
-                if let receiver {
-                    group = receiver
-                } else {
-                    let binding = destination.unbindFromParent()
-                    group = TilingContainer(parent: binding.parent, adaptiveWeight: binding.adaptiveWeight,
-                                            preview.axis, .tiles, index: binding.index)
-                    destination.bind(to: group, adaptiveWeight: WEIGHT_AUTO, index: 0)
-                }
-                origin.source.moveToGroup(group, index: insertionIndex)
-                if preview.joinsTabs { group.setTabPresentation(true) }
-                if origin.scrolling { group.scrollingFraction = width }
-            case .insert(let parent, _, let next):
-                let index = next?.ownIndex(in: .all) ?? INDEX_BIND_LAST
-                origin.source.moveToGroup(parent, index: index)
-            case .separate:
-                let old = origin.split.unbindFromParent()
-                let columns = TilingContainer.newHTiles(parent: old.parent, adaptiveWeight: old.adaptiveWeight, index: old.index)
-                origin.split.bind(to: columns, adaptiveWeight: 1, index: 0)
-                origin.source.moveToGroup(columns, index: preview.index, weight: 1)
-        }
-        origin.workspace.scaleWeightsOnNextLayout = true
-        origin.workspace.normalizeContainers()
-        origin.source.markAsMostRecentChild()
-        _ = origin.source.focusWindow()
+        action.apply(to: origin.source, in: origin.workspace)
         return true
     }
 }
